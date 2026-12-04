@@ -583,7 +583,7 @@ function ColorPickerSheet({ label, color, onClose, onChange, onRemove }: { label
           <span style={{ backgroundColor: color }} className="h-12 w-12 rounded-xl border border-border" aria-hidden />
           <span className="text-sm text-muted">{color.toUpperCase()}</span>
         </div>
-        {onRemove && <Button type="button" variant="secondary" onClick={onRemove} className="mt-5 w-full text-red-700">Eliminar color</Button>}
+        {onRemove && <Button type="button" variant="secondary" onClick={onRemove} className="mt-5 w-full border-red-600 text-red-700 hover:bg-red-50">Eliminar color</Button>}
       </div>
     </FullSheetMenu>
   )

@@ -9,6 +9,7 @@ import { contrastTextColor } from '@/helpers/imageTone'
 import { Button } from '@/ui/components/Button'
 import { FullSheetMenu } from '@/ui/components/FullSheetMenu'
 import { Input } from '@/ui/components/Input'
+import { LoadingBackdrop } from '@/ui/components/LoadingBackdrop'
 import { useDebounce } from '@/ui/hooks/useDebounce'
 import { useImageTone } from '@/ui/hooks/useImageTone'
 import { useKeyboardInset } from '@/ui/hooks/useKeyboardInset'
@@ -65,6 +66,7 @@ export function BusinessProfileEditPage({ profile, businessTypes, isBusinessType
   const [showScheduleSheet, setShowScheduleSheet] = useState<number | null>(null)
   const [showBusinessModeSheet, setShowBusinessModeSheet] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
+  const [isUpdating, setIsUpdating] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [transitionDirection, setTransitionDirection] = useState<'forward' | 'backward'>('forward')
   const hasChanges = useRef(false)
@@ -136,16 +138,17 @@ export function BusinessProfileEditPage({ profile, businessTypes, isBusinessType
     }
   }
   const finishSummary = () => {
-    setIsSaving(true)
+    setIsUpdating(true)
     setSaveError(null)
     void onSave(draft)
       .then(onBack)
       .catch((error: unknown) => setSaveError(error instanceof Error ? error.message : 'No se pudieron guardar los cambios'))
-      .finally(() => setIsSaving(false))
+      .finally(() => setIsUpdating(false))
   }
   return (
     <>
       <main className="min-h-screen bg-paper px-4 pb-36 pt-5 text-ink sm:px-8 sm:pt-8">
+        {isUpdating && <LoadingBackdrop label="Actualizando negocio" />}
         <div className="mx-auto max-w-3xl">
         <header className="flex items-center justify-between">
           <button type="button" onClick={goBack} aria-label="Volver" title="Volver" className="rounded-xl border border-ink/30 bg-paper p-3 text-ink transition hover:bg-ink/5">
@@ -184,8 +187,8 @@ export function BusinessProfileEditPage({ profile, businessTypes, isBusinessType
         {showSummary && (
           <div className="fixed inset-x-0 z-20 m-0 bg-paper p-0 shadow-[0_-4px_16px_rgba(17,17,17,0.08)]" style={{ bottom: 'calc(var(--keyboard-offset, 0px) + env(safe-area-inset-bottom, 0px))' }}>
             <div className="mx-auto max-w-3xl m-0 p-0">
-              <Button type="button" onClick={finishSummary} disabled={isSaving} className="no-focus-ring m-0 w-full rounded-none py-3.5" style={{ borderRadius: 0 }}>
-                {isSaving ? 'Guardando…' : 'Ver mi negocio actualizado'}
+              <Button type="button" onClick={finishSummary} disabled={isUpdating} className="no-focus-ring m-0 w-full rounded-none py-3.5" style={{ borderRadius: 0 }}>
+                Actualizar negocio
               </Button>
             </div>
           </div>

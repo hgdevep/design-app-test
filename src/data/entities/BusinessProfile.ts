@@ -10,10 +10,15 @@ export interface BusinessSchedule {
 }
 
 export interface BusinessVisualIdentity {
-  primaryColor: string
-  secondaryColor: string
-  additionalColor: string
+  colors: BusinessColor[]
   logoUrl: string | null
+}
+
+export interface BusinessColor {
+  id: string
+  value: string
+  isPrimary: boolean
+  order: number
 }
 
 export interface BusinessVisualResource {

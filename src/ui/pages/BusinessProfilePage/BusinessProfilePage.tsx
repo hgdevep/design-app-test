@@ -82,9 +82,7 @@ export function BusinessProfilePage({ profile, onHome, onEdit, onEditVisual, onE
 
           <BrandCard title="Colores de marca" onEdit={onEditVisual}>
             <div className="grid grid-cols-3 gap-2">
-              <ColorAsset label="Principal" value={profile.visualIdentity.primaryColor} fallback="#A3F52B" />
-              <ColorAsset label="Secundario" value={profile.visualIdentity.secondaryColor} fallback="#111111" />
-              <ColorAsset label="Adicional" value={profile.visualIdentity.additionalColor} fallback="#FFFFFF" />
+              {profile.visualIdentity.colors.map((color) => <ColorAsset key={color.id} label={color.isPrimary ? 'Principal' : 'Alternativo'} value={color.value} fallback="#FFFFFF" />)}
             </div>
           </BrandCard>
         </section>

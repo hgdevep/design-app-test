@@ -1,7 +1,7 @@
 import type { BusinessProfile, BusinessProfileDraft } from '@/data/entities/BusinessProfile'
 import { BusinessMode, businessModeToDatabase } from '@/data/enums/BusinessMode'
 import { supabase } from '@/data/config/supabase/SupabaseConfig'
-import { BusinessProfileMapper, type BusinessSupabaseRow, type ResourceSupabaseRow, type ScheduleSupabaseRow, type VisualSupabaseRow } from '@/data/mappers/supabase/BusinessProfileMapper'
+import { BusinessProfileMapper, type BusinessSupabaseRow, type ColorSupabaseRow, type ResourceSupabaseRow, type ScheduleSupabaseRow, type VisualSupabaseRow } from '@/data/mappers/supabase/BusinessProfileMapper'
 import type { BusinessProfileRepository } from '@/data/repositories/BusinessProfileRepository'
 
 const bucketName = 'business-assets'
@@ -29,20 +29,23 @@ export class SupabaseBusinessProfileRepository implements BusinessProfileReposit
     if (businessError) throw businessError
     if (!business) return null
 
-    const [schedulesResult, visualResult, resourcesResult] = await Promise.all([
+    const [schedulesResult, visualResult, colorsResult, resourcesResult] = await Promise.all([
       supabase.from('HorariosNegocios').select('diaSemana, abierto, horaApertura, horaCierre').eq('negocioId', business.id).order('diaSemana'),
       supabase.from('IdentidadesVisualesNegocios').select('colorPrincipal, colorSecundario, colorAdicional').eq('negocioId', business.id).maybeSingle(),
+      supabase.from('ColoresIdentidadVisualNegocios').select('id, color, esPrincipal, orden').eq('negocioId', business.id).order('orden'),
       supabase.from('RecursosVisualesNegocios').select('id, tipo, estado, nombre, url, ubicacionRecurso, esPrincipal, orden').eq('negocioId', business.id).eq('estado', 'ACTIVE').order('orden'),
     ])
 
     if (schedulesResult.error) throw schedulesResult.error
     if (visualResult.error) throw visualResult.error
+    if (colorsResult.error && colorsResult.error.code !== '42P01') throw colorsResult.error
     if (resourcesResult.error) throw resourcesResult.error
 
     return BusinessProfileMapper.toEntity(
       business as BusinessSupabaseRow,
       (schedulesResult.data ?? []) as ScheduleSupabaseRow[],
       visualResult.data as VisualSupabaseRow | null,
+      (colorsResult.error ? [] : colorsResult.data ?? []) as ColorSupabaseRow[],
       (resourcesResult.data ?? []) as ResourceSupabaseRow[],
     )
   }
@@ -95,13 +98,30 @@ export class SupabaseBusinessProfileRepository implements BusinessProfileReposit
       if (relationError) throw relationError
     }
 
+    const colors = input.visualIdentity.colors
+      .map((color, index) => ({ ...color, value: color.value.trim().toUpperCase(), order: index }))
+      .filter((color) => color.value.length > 0)
+    const primaryColor = colors.find((color) => color.isPrimary) ?? colors[0]
+    if (!primaryColor) throw new Error('Debes agregar al menos un color principal')
+    const normalizedColors = colors.map((color, index) => ({ ...color, isPrimary: color.id === primaryColor.id, order: index }))
+
     const { error: visualError } = await supabase.from('IdentidadesVisualesNegocios').upsert({
       negocioId: businessId,
-      colorPrincipal: clean(input.visualIdentity.primaryColor),
-      colorSecundario: clean(input.visualIdentity.secondaryColor),
-      colorAdicional: clean(input.visualIdentity.additionalColor),
+      colorPrincipal: primaryColor.value,
+      colorSecundario: normalizedColors.filter((color) => !color.isPrimary)[0]?.value ?? null,
+      colorAdicional: normalizedColors.filter((color) => !color.isPrimary)[1]?.value ?? null,
     }, { onConflict: 'negocioId' })
     if (visualError) throw visualError
+
+    const { error: deleteColorsError } = await supabase.from('ColoresIdentidadVisualNegocios').delete().eq('negocioId', businessId)
+    if (deleteColorsError) throw deleteColorsError
+    const { error: colorsError } = await supabase.from('ColoresIdentidadVisualNegocios').insert(normalizedColors.map((color) => ({
+      negocioId: businessId,
+      color: color.value,
+      esPrincipal: color.isPrimary,
+      orden: color.order,
+    })))
+    if (colorsError) throw colorsError
 
     const schedules = input.schedules.map((schedule) => ({
       negocioId: businessId,

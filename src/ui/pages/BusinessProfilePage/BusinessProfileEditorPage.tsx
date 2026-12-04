@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { ArrowLeft2, ArrowRight, At, CheckCircle, ChevronDown, Globe, ImagePlus, Phone, Search, Store, Trash } from 'reicon-react'
 import { HexColorInput, HexColorPicker } from 'react-colorful'
 import { BusinessMode } from '@/data/enums/BusinessMode'
-import type { BusinessProfile, BusinessProfileDraft, BusinessSchedule, BusinessVisualResource } from '@/data/entities/BusinessProfile'
+import type { BusinessColor, BusinessProfile, BusinessProfileDraft, BusinessSchedule, BusinessVisualResource } from '@/data/entities/BusinessProfile'
 import type { BusinessType } from '@/data/entities/BusinessType'
 import { contrastTextColor } from '@/helpers/imageTone'
 import { Button } from '@/ui/components/Button'
@@ -42,9 +42,9 @@ function createDraft(profile: BusinessProfile): BusinessProfileDraft {
     address: profile.address,
     schedules: profile.schedules,
     visualIdentity: {
-      primaryColor: profile.visualIdentity.primaryColor,
-      secondaryColor: profile.visualIdentity.secondaryColor,
-      additionalColor: profile.visualIdentity.additionalColor,
+      colors: profile.visualIdentity.colors.length > 0
+        ? profile.visualIdentity.colors
+        : [{ id: 'default-primary', value: '#A3F52B', isPrimary: true, order: 0 }],
       logoUrl: profile.visualIdentity.logoUrl,
       logoFiles: [],
       logoResources: profile.resources.filter((resource) => resource.type === 'LOGO'),
@@ -285,7 +285,7 @@ function BusinessDetails({ draft, businessTypes, onChange, onActivityClick }: { 
 
 function VisualIdentity({ draft, onChange, onDeleteLogo }: { draft: BusinessProfileDraft; onChange: (changes: Partial<BusinessProfileDraft['visualIdentity']>) => void; onDeleteLogo?: DeleteBusinessLogo }) {
   const [filePreviews, setFilePreviews] = useState<string[]>([])
-  const [activeColor, setActiveColor] = useState<'primary' | 'secondary' | 'additional' | null>(null)
+  const [activeColor, setActiveColor] = useState<string | null>(null)
   const [selectedLogo, setSelectedLogo] = useState<BusinessVisualResource | null>(null)
   const [logoToDelete, setLogoToDelete] = useState<BusinessVisualResource | null>(null)
   const [showDeleteConfirmation, setShowDeleteConfirmation] = useState(false)
@@ -305,14 +305,24 @@ function VisualIdentity({ draft, onChange, onDeleteLogo }: { draft: BusinessProf
     ...draft.visualIdentity.logoResources.map((resource) => ({ key: resource.id, url: resource.url, label: resource.isPrimary ? 'Principal' : 'Alternativo' })),
     ...filePreviews.map((url, index) => ({ key: `new-logo-${index}`, url, label: draft.visualIdentity.logoResources.length === 0 && index === 0 ? 'Principal' : 'Alternativo' })),
   ]
-  const previewPrimaryColor = draft.visualIdentity.primaryColor || '#A3F52B'
-  const previewSecondaryColor = draft.visualIdentity.secondaryColor || '#111111'
-  const colorConfig = {
-    primary: { label: 'Color principal', value: draft.visualIdentity.primaryColor, fallback: '#A3F52B' },
-    secondary: { label: 'Color secundario', value: draft.visualIdentity.secondaryColor, fallback: '#111111' },
-    additional: { label: 'Color adicional', value: draft.visualIdentity.additionalColor, fallback: '#FFFFFF' },
+  const primaryColor = draft.visualIdentity.colors.find((color) => color.isPrimary) ?? draft.visualIdentity.colors[0]
+  const previewPrimaryColor = primaryColor?.value || '#A3F52B'
+  const previewSecondaryColor = draft.visualIdentity.colors.find((color) => !color.isPrimary)?.value || '#111111'
+  const selectedColor = activeColor ? draft.visualIdentity.colors.find((color) => color.id === activeColor) : null
+  const updateColor = (id: string, changes: Partial<BusinessColor>) => onChange({ colors: draft.visualIdentity.colors.map((color) => color.id === id ? { ...color, ...changes } : color) })
+  const makePrimary = (id: string) => onChange({ colors: draft.visualIdentity.colors.map((color) => ({ ...color, isPrimary: color.id === id })) })
+  const addColor = () => {
+    const color: BusinessColor = { id: crypto.randomUUID(), value: '#FFFFFF', isPrimary: draft.visualIdentity.colors.length === 0, order: draft.visualIdentity.colors.length }
+    onChange({ colors: [...draft.visualIdentity.colors, color] })
+    setActiveColor(color.id)
   }
-  const selectedColor = activeColor ? colorConfig[activeColor] : null
+  const removeColor = (id: string) => {
+    if (draft.visualIdentity.colors.length <= 1) return
+    const remaining = draft.visualIdentity.colors.filter((color) => color.id !== id)
+    if (!remaining.some((color) => color.isPrimary)) remaining[0].isPrimary = true
+    onChange({ colors: remaining.map((color, index) => ({ ...color, order: index })) })
+    setActiveColor(null)
+  }
   return (
     <>
       <section className="mt-8">
@@ -329,24 +339,21 @@ function VisualIdentity({ draft, onChange, onDeleteLogo }: { draft: BusinessProf
         </label>
       </div>
       <h2 className="mt-6 font-display text-lg font-bold">Colores de tu negocio</h2>
-      <div className="mt-3 space-y-3">
-        <ColorField label="Color principal" value={draft.visualIdentity.primaryColor} fallback="#A3F52B" onClick={() => setActiveColor('primary')} />
-        <ColorField label="Color secundario" value={draft.visualIdentity.secondaryColor} fallback="#111111" onClick={() => setActiveColor('secondary')} />
-        <ColorField label="Color adicional" value={draft.visualIdentity.additionalColor} fallback="#FFFFFF" onClick={() => setActiveColor('additional')} />
+       <div className="mt-3 space-y-3">
+         {draft.visualIdentity.colors.map((color) => <ColorField key={color.id} label={color.isPrimary ? 'Color principal' : 'Color alternativo'} value={color.value} onClick={() => setActiveColor(color.id)} onRemove={draft.visualIdentity.colors.length > 1 ? () => removeColor(color.id) : undefined} onMakePrimary={!color.isPrimary ? () => makePrimary(color.id) : undefined} />)}
+         <button type="button" onClick={addColor} className="flex w-full items-center justify-center rounded-xl border border-dashed border-border py-3 text-sm font-semibold text-muted transition hover:border-ink hover:text-ink">Agregar color</button>
       </div>
       <div className="mt-6 border-t border-border pt-5"><h2 className="font-display text-lg font-bold">Vista previa de tus colores</h2><div style={{ backgroundColor: previewSecondaryColor }} className="mt-3 rounded-2xl p-4 text-paper"><strong style={{ color: previewPrimaryColor }} className="font-display text-xl">{draft.name}</strong><p className="mt-1 text-sm">{draft.slogan}.</p><div style={{ backgroundColor: previewPrimaryColor, color: contrastTextColor(previewPrimaryColor) }} className="mt-3 rounded-xl py-2 text-center text-sm font-semibold">Nuestro menú</div></div></div>
       </section>
       {logoDeleteError && <p className="mt-3 text-sm text-red-700" role="alert">{logoDeleteError}</p>}
       {selectedColor && (
         <ColorPickerSheet
-          label={selectedColor.label}
-          color={selectedColor.value || selectedColor.fallback}
-          onClose={() => setActiveColor(null)}
-          onChange={(value) => {
-            if (activeColor === 'primary') onChange({ primaryColor: value })
-            if (activeColor === 'secondary') onChange({ secondaryColor: value })
-            if (activeColor === 'additional') onChange({ additionalColor: value })
-          }}
+           label={selectedColor.isPrimary ? 'Color principal' : 'Color alternativo'}
+           color={selectedColor.value}
+           onClose={() => setActiveColor(null)}
+           onChange={(value) => { if (activeColor) updateColor(activeColor, { value }) }}
+           onRemove={selectedColor && draft.visualIdentity.colors.length > 1 ? () => removeColor(selectedColor.id) : undefined}
+           onMakePrimary={selectedColor && !selectedColor.isPrimary ? () => makePrimary(selectedColor.id) : undefined}
         />
       )}
       {selectedLogo && (
@@ -432,9 +439,9 @@ function BusinessBrandCard({ draft, compact = false }: { draft: BusinessProfileD
     setLogoError(false)
   }, [logoPreview])
 
-  const primaryColor = draft.visualIdentity.primaryColor || '#A3F52B'
-  const secondaryColor = draft.visualIdentity.secondaryColor || '#111111'
-  const additionalColor = draft.visualIdentity.additionalColor || '#FFFFFF'
+  const primaryColor = draft.visualIdentity.colors.find((color) => color.isPrimary)?.value || draft.visualIdentity.colors[0]?.value || '#A3F52B'
+  const secondaryColor = draft.visualIdentity.colors.find((color) => !color.isPrimary)?.value || '#111111'
+  const additionalColor = draft.visualIdentity.colors[2]?.value || '#FFFFFF'
 
   return (
     <div style={{ backgroundColor: secondaryColor }} className={`rounded-2xl text-center ${compact ? 'p-4' : 'p-5'} text-paper`}>
@@ -544,20 +551,24 @@ function BrandIcon({ src, alt }: { src: string; alt: string }) {
   return <img src={src} alt="" aria-label={alt} className="h-[18px] w-[18px] object-contain" />
 }
 
-function ColorField({ label, value, fallback, onClick }: { label: string; value: string; fallback: string; onClick: () => void }) {
+function ColorField({ label, value, onClick, onRemove, onMakePrimary }: { label: string; value: string; onClick: () => void; onRemove?: () => void; onMakePrimary?: () => void }) {
   return (
-    <button type="button" onClick={onClick} className="flex w-full items-center gap-3 rounded-xl py-1 text-left transition hover:bg-neutral/60 focus:outline-none focus:ring-2 focus:ring-acid-green">
-      <span style={{ backgroundColor: value || fallback }} className={`h-11 w-11 shrink-0 rounded-xl border border-border ${value ? '' : 'opacity-45'}`} aria-hidden />
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm font-semibold">{label}</span>
-        <span className={`mt-1 block text-sm ${value ? 'text-ink' : 'text-muted'}`}>{value || fallback}</span>
-      </span>
-      <ArrowRight size={19} weight="Outline" aria-hidden />
-    </button>
+    <div className="flex w-full items-center gap-3 rounded-xl py-1 text-left transition hover:bg-neutral/60">
+      <button type="button" onClick={onClick} className="flex min-w-0 flex-1 items-center gap-3 text-left focus:outline-none focus:ring-2 focus:ring-acid-green">
+        <span style={{ backgroundColor: value }} className="h-11 w-11 shrink-0 rounded-xl border border-border" aria-hidden />
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold">{label}</span>
+          <span className="mt-1 block text-sm text-ink">{value}</span>
+        </span>
+        <ArrowRight size={19} weight="Outline" aria-hidden />
+      </button>
+      {onMakePrimary && <button type="button" onClick={onMakePrimary} className="text-xs font-semibold text-muted underline underline-offset-2">Principal</button>}
+      {onRemove && <button type="button" onClick={onRemove} className="p-2 text-muted hover:text-red-600" aria-label={`Eliminar ${label.toLocaleLowerCase()}`}><Trash size={18} weight="Outline" aria-hidden /></button>}
+    </div>
   )
 }
 
-function ColorPickerSheet({ label, color, onClose, onChange }: { label: string; color: string; onClose: () => void; onChange: (value: string) => void }) {
+function ColorPickerSheet({ label, color, onClose, onChange, onRemove, onMakePrimary }: { label: string; color: string; onClose: () => void; onChange: (value: string) => void; onRemove?: () => void; onMakePrimary?: () => void }) {
   return (
     <FullSheetMenu title={label} description="Elige un color para tu identidad visual." onClose={onClose}>
       <div className="mx-auto mt-8 w-full max-w-md">
@@ -576,6 +587,7 @@ function ColorPickerSheet({ label, color, onClose, onChange }: { label: string; 
           <span style={{ backgroundColor: color }} className="h-12 w-12 rounded-xl border border-border" aria-hidden />
           <span className="text-sm text-muted">{color.toUpperCase()}</span>
         </div>
+        {(onMakePrimary || onRemove) && <div className="mt-5 flex gap-3">{onMakePrimary && <Button type="button" variant="secondary" onClick={onMakePrimary} className="flex-1">Marcar principal</Button>}{onRemove && <Button type="button" variant="secondary" onClick={onRemove} className="flex-1 text-red-700">Eliminar color</Button>}</div>}
       </div>
     </FullSheetMenu>
   )

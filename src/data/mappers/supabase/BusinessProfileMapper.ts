@@ -1,5 +1,6 @@
 import type {
   BusinessProfile,
+  BusinessColor,
   BusinessSchedule,
   BusinessVisualResource,
 } from '@/data/entities/BusinessProfile'
@@ -36,6 +37,13 @@ export type VisualSupabaseRow = {
   colorAdicional: string | null
 }
 
+export type ColorSupabaseRow = {
+  id: string
+  color: string
+  esPrincipal: boolean
+  orden: number
+}
+
 export type ResourceSupabaseRow = {
   id: string
   tipo: 'LOGO' | 'FOTOGRAFIA'
@@ -56,6 +64,7 @@ export class BusinessProfileMapper {
     business: BusinessSupabaseRow,
     schedules: ScheduleSupabaseRow[],
     visual: VisualSupabaseRow | null,
+    colors: ColorSupabaseRow[],
     resources: ResourceSupabaseRow[],
   ): BusinessProfile {
     const normalizedSchedules: BusinessSchedule[] = Array.from({ length: 7 }, (_, index) => {
@@ -79,6 +88,16 @@ export class BusinessProfileMapper {
       order: resource.orden,
     }))
 
+    const visualColors: BusinessColor[] = colors.length > 0
+      ? colors.map((color) => ({ id: color.id, value: color.color, isPrimary: color.esPrincipal, order: color.orden }))
+      : [visual?.colorPrincipal, visual?.colorSecundario, visual?.colorAdicional]
+        .filter((color): color is string => Boolean(color?.trim()))
+        .map((value, index) => ({ id: `legacy-${index}`, value, isPrimary: index === 0, order: index }))
+
+    if (visualColors.length > 0 && !visualColors.some((color) => color.isPrimary)) {
+      visualColors[0].isPrimary = true
+    }
+
     return {
       id: business.id,
       name: business.nombre,
@@ -96,9 +115,7 @@ export class BusinessProfileMapper {
       address: optionalValue(business.direccionComercial),
       schedules: normalizedSchedules,
       visualIdentity: {
-        primaryColor: visual?.colorPrincipal ?? '',
-        secondaryColor: visual?.colorSecundario ?? '',
-        additionalColor: visual?.colorAdicional ?? '',
+        colors: visualColors,
         logoUrl: mappedResources.find((resource) => resource.type === 'LOGO' && resource.isPrimary)?.url ?? null,
       },
       resources: mappedResources,

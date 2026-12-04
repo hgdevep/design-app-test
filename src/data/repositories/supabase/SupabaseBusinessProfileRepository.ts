@@ -114,14 +114,16 @@ export class SupabaseBusinessProfileRepository implements BusinessProfileReposit
     if (visualError) throw visualError
 
     const { error: deleteColorsError } = await supabase.from('ColoresIdentidadVisualNegocios').delete().eq('negocioId', businessId)
-    if (deleteColorsError) throw deleteColorsError
-    const { error: colorsError } = await supabase.from('ColoresIdentidadVisualNegocios').insert(normalizedColors.map((color) => ({
-      negocioId: businessId,
-      color: color.value,
-      esPrincipal: color.isPrimary,
-      orden: color.order,
-    })))
-    if (colorsError) throw colorsError
+    if (deleteColorsError?.code !== '42P01') {
+      if (deleteColorsError) throw deleteColorsError
+      const { error: colorsError } = await supabase.from('ColoresIdentidadVisualNegocios').insert(normalizedColors.map((color) => ({
+        negocioId: businessId,
+        color: color.value,
+        esPrincipal: color.isPrimary,
+        orden: color.order,
+      })))
+      if (colorsError && colorsError.code !== '42P01') throw colorsError
+    }
 
     const schedules = input.schedules.map((schedule) => ({
       negocioId: businessId,

@@ -1,24 +1,357 @@
-import type { ItemRepository, CreateItemInput } from '@/data/repositories/ItemRepository'
+import type { Category, ItemType } from '@/data/entities/Category'
 import type { Item } from '@/data/entities/Item'
+import type {
+  CreateItemImageInput,
+  CreateItemInput,
+  ItemRepository,
+  UpdateItemInput,
+} from '@/data/repositories/ItemRepository'
 import { supabase } from '@/data/config/supabase/SupabaseConfig'
-import { ItemMapper, type ItemSupabaseRow } from '@/data/mappers/supabase/ItemMapper'
+import {
+  ItemMapper,
+  type CategorySupabaseRow,
+  type CharacteristicSupabaseRow,
+  type ImageSupabaseRow,
+  type ItemSupabaseRow,
+} from '@/data/mappers/supabase/ItemMapper'
+
+const bucketName = 'business-assets'
+
+type CategoryLookup = Map<string, CategorySupabaseRow>
+
+function normalize(value: string): string {
+  return value.trim()
+}
+
+function fileExtension(file: File): string {
+  const extension = file.name.split('.').pop()?.toLowerCase()
+  if (extension === 'jpeg') return 'jpg'
+  return extension && /^[a-z0-9]+$/.test(extension) ? extension : 'jpg'
+}
+
+function groupBy<T>(rows: T[], key: (row: T) => string): Map<string, T[]> {
+  return rows.reduce((groups, row) => {
+    const groupKey = key(row)
+    const group = groups.get(groupKey) ?? []
+    group.push(row)
+    groups.set(groupKey, group)
+    return groups
+  }, new Map<string, T[]>())
+}
 
 export class SupabaseItemRepository implements ItemRepository {
+  async getAll(negocioId: string): Promise<Item[]> {
+    const { data, error } = await supabase
+      .from('ProductosServicios')
+      .select('*')
+      .eq('negocioId', negocioId)
+      .eq('estado', 'ACTIVE')
+      .order('fechaCreacion', { ascending: false })
+
+    if (error) throw error
+    const rows = (data ?? []) as ItemSupabaseRow[]
+    return this.mapItems(rows, negocioId)
+  }
+
+  async getById(negocioId: string, id: string): Promise<Item | null> {
+    const { data, error } = await supabase
+      .from('ProductosServicios')
+      .select('*')
+      .eq('id', id)
+      .eq('negocioId', negocioId)
+      .eq('estado', 'ACTIVE')
+      .maybeSingle()
+
+    if (error) throw error
+    if (!data) return null
+    const items = await this.mapItems([data as ItemSupabaseRow], negocioId)
+    return items[0] ?? null
+  }
+
+  async getCategories(_negocioId: string, tipo?: ItemType): Promise<Category[]> {
+    let query = supabase
+      .from('CategoriasProductosServicios')
+      .select('*')
+      .eq('estado', 'ACTIVE')
+      .order('nombre')
+
+    if (tipo) query = query.eq('tipo', tipo)
+
+    const { data, error } = await query
+    if (error) throw error
+
+    return ((data ?? []) as CategorySupabaseRow[]).map((row) => ({
+      id: row.id,
+      negocioId: row.negocioId,
+      tipo: row.tipo,
+      name: row.nombre,
+      status: row.estado,
+      createdAt: row.fechaCreacion,
+      deletedAt: row.fechaEliminacion,
+    }))
+  }
+
   async create(input: CreateItemInput): Promise<Item> {
+    const categoryId = await this.ensureCategory(input.negocioId, input.tipo, input.categoria)
     const { data, error } = await supabase
       .from('ProductosServicios')
       .insert({
         negocioId: input.negocioId,
+        categoriaId: categoryId,
         tipo: input.tipo,
-        categoria: input.categoria,
-        nombre: input.name,
+        nombre: normalize(input.name),
         precio: input.price,
         moneda: input.currency ?? 'USD',
+        estado: 'ACTIVE',
       })
       .select()
       .single()
+    if (error) throw error
+
+    const itemId = (data as ItemSupabaseRow).id
+    await this.replaceCharacteristics(itemId, input.characteristics ?? [])
+    const created = await this.getById(input.negocioId, itemId)
+    if (!created) throw new Error('No se pudo recuperar el producto creado')
+    if (input.images && input.images.length > 0) {
+      return this.addImages(input.negocioId, itemId, input.images)
+    }
+    return created
+  }
+
+  async update(input: UpdateItemInput): Promise<Item> {
+    const current = await this.getById(input.negocioId, input.id)
+    if (!current) throw new Error('No se encontró el producto o servicio')
+
+    const categoryId = input.categoria === undefined
+      ? current.categoriaId
+      : await this.ensureCategory(input.negocioId, current.tipo, input.categoria)
+    const { error } = await supabase
+      .from('ProductosServicios')
+      .update({
+        categoriaId: categoryId,
+        nombre: normalize(input.name ?? current.name),
+        precio: input.price ?? current.price,
+        moneda: input.currency ?? current.currency,
+      })
+      .eq('id', input.id)
+      .eq('negocioId', input.negocioId)
+      .eq('estado', 'ACTIVE')
+    if (error) throw error
+
+    await this.replaceCharacteristics(
+      input.id,
+      input.characteristics ?? current.characteristics.map((characteristic) => characteristic.text),
+    )
+
+    const updated = await this.getById(input.negocioId, input.id)
+    if (!updated) throw new Error('No se pudo recuperar el producto actualizado')
+    return updated
+  }
+
+  async delete(negocioId: string, id: string): Promise<void> {
+    const deletedAt = new Date().toISOString()
+    const { error } = await supabase
+      .from('ProductosServicios')
+      .update({ estado: 'DELETED', fechaEliminacion: deletedAt })
+      .eq('id', id)
+      .eq('negocioId', negocioId)
+      .eq('estado', 'ACTIVE')
+    if (error) throw error
+
+    const [characteristicsResult, imagesResult] = await Promise.all([
+      supabase
+        .from('CaracteristicasProductosServicios')
+        .update({ estado: 'DELETED', fechaEliminacion: deletedAt })
+        .eq('productoServicioId', id)
+        .eq('estado', 'ACTIVE'),
+      supabase
+        .from('ImagenesProductosServicios')
+        .update({ estado: 'DELETED', fechaEliminacion: deletedAt, esPrincipal: false })
+        .eq('productoServicioId', id)
+        .eq('estado', 'ACTIVE'),
+    ])
+    if (characteristicsResult.error) throw characteristicsResult.error
+    if (imagesResult.error) throw imagesResult.error
+  }
+
+  async addImage(input: CreateItemImageInput): Promise<Item> {
+    const item = await this.getById(input.negocioId, input.productoServicioId)
+    if (!item) throw new Error('No se encontró el producto o servicio')
+
+    if (input.isPrimary) {
+      const { error: resetError } = await supabase
+        .from('ImagenesProductosServicios')
+        .update({ esPrincipal: false })
+        .eq('productoServicioId', input.productoServicioId)
+        .eq('estado', 'ACTIVE')
+      if (resetError) throw resetError
+    }
+
+    const { error } = await supabase
+      .from('ImagenesProductosServicios')
+      .insert({
+        productoServicioId: input.productoServicioId,
+        url: normalize(input.url),
+        orden: input.order ?? item.images.length,
+        esPrincipal: input.isPrimary ?? item.images.length === 0,
+        estado: 'ACTIVE',
+      })
+    if (error) throw error
+
+    const updated = await this.getById(input.negocioId, input.productoServicioId)
+    if (!updated) throw new Error('No se pudo recuperar el producto actualizado')
+    return updated
+  }
+
+  async addImages(negocioId: string, productoServicioId: string, files: File[]): Promise<Item> {
+    const item = await this.getById(negocioId, productoServicioId)
+    if (!item) throw new Error('No se encontró el producto o servicio')
+    return this.uploadImages(negocioId, productoServicioId, files, item.images.length)
+  }
+
+  async deleteImage(_negocioId: string, imageId: string): Promise<void> {
+    const { error } = await supabase
+      .from('ImagenesProductosServicios')
+      .update({ estado: 'DELETED', fechaEliminacion: new Date().toISOString(), esPrincipal: false })
+      .eq('id', imageId)
+      .eq('estado', 'ACTIVE')
+    if (error) throw error
+  }
+
+  private async uploadImages(negocioId: string, itemId: string, files: File[], initialOrder = 0): Promise<Item> {
+    for (const [index, file] of files.entries()) {
+      if (!['image/png', 'image/jpeg', 'image/svg+xml'].includes(file.type)) {
+        throw new Error('Las imágenes deben ser PNG, JPG o SVG')
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        throw new Error('Cada imagen no puede superar 5 MB')
+      }
+
+      const imageLocation = `${negocioId}/products/${itemId}/${crypto.randomUUID()}.${fileExtension(file)}`
+      const { error: uploadError } = await supabase.storage.from(bucketName).upload(imageLocation, file, {
+        contentType: file.type,
+        upsert: false,
+        cacheControl: '3600',
+      })
+      if (uploadError) throw uploadError
+
+      const { data: publicUrlData } = supabase.storage.from(bucketName).getPublicUrl(imageLocation)
+      const { error } = await supabase.from('ImagenesProductosServicios').insert({
+        productoServicioId: itemId,
+        url: publicUrlData.publicUrl,
+        orden: initialOrder + index,
+        esPrincipal: initialOrder === 0 && index === 0,
+        estado: 'ACTIVE',
+      })
+      if (error) throw error
+    }
+
+    const updated = await this.getById(negocioId, itemId)
+    if (!updated) throw new Error('No se pudo recuperar el producto con sus imágenes')
+    return updated
+  }
+
+  private async mapItems(rows: ItemSupabaseRow[], negocioId: string): Promise<Item[]> {
+    if (rows.length === 0) return []
+
+    const ids = rows.map((row) => row.id)
+    const [categories, characteristicsResult, imagesResult] = await Promise.all([
+      this.getCategoryRows(negocioId),
+      supabase
+        .from('CaracteristicasProductosServicios')
+        .select('*')
+        .in('productoServicioId', ids)
+        .eq('estado', 'ACTIVE')
+        .order('orden'),
+      supabase
+        .from('ImagenesProductosServicios')
+        .select('*')
+        .in('productoServicioId', ids)
+        .eq('estado', 'ACTIVE')
+        .order('orden'),
+    ])
+
+    if (characteristicsResult.error) throw characteristicsResult.error
+    if (imagesResult.error) throw imagesResult.error
+
+    const characteristics = groupBy(
+      (characteristicsResult.data ?? []) as CharacteristicSupabaseRow[],
+      (row) => row.productoServicioId,
+    )
+    const images = groupBy(
+      (imagesResult.data ?? []) as ImageSupabaseRow[],
+      (row) => row.productoServicioId,
+    )
+
+    return rows.map((row) => ItemMapper.toEntity(
+      row,
+      categories.get(row.categoriaId) ?? null,
+      characteristics.get(row.id) ?? [],
+      images.get(row.id) ?? [],
+    ))
+  }
+
+  private async getCategoryRows(negocioId: string): Promise<CategoryLookup> {
+    const { data, error } = await supabase
+      .from('CategoriasProductosServicios')
+      .select('*')
+      .eq('estado', 'ACTIVE')
 
     if (error) throw error
-    return ItemMapper.toEntity(data as ItemSupabaseRow)
+
+    return ((data ?? []) as CategorySupabaseRow[]).reduce((categories, category) => {
+      if (category.negocioId === null || category.negocioId === negocioId) categories.set(category.id, category)
+      return categories
+    }, new Map<string, CategorySupabaseRow>())
+  }
+
+  private async ensureCategory(negocioId: string, tipo: ItemType, name: string): Promise<string> {
+    const normalizedName = normalize(name)
+    if (!normalizedName) throw new Error('La categoría es obligatoria')
+
+    const categories = await this.getCategoryRows(negocioId)
+    const match = [...categories.values()]
+      .filter((category) => category.tipo === tipo && category.nombre.toLocaleLowerCase() === normalizedName.toLocaleLowerCase())
+      .sort((left, right) => Number(right.negocioId === negocioId) - Number(left.negocioId === negocioId))[0]
+    if (match) return match.id
+
+    const { data, error } = await supabase
+      .from('CategoriasProductosServicios')
+      .insert({
+        negocioId,
+        tipo,
+        nombre: normalizedName,
+        estado: 'ACTIVE',
+      })
+      .select()
+      .single()
+    if (error) throw error
+    return (data as CategorySupabaseRow).id
+  }
+
+  private async replaceCharacteristics(itemId: string, values: string[]): Promise<void> {
+    const deletedAt = new Date().toISOString()
+    const { error: deleteError } = await supabase
+      .from('CaracteristicasProductosServicios')
+      .update({ estado: 'DELETED', fechaEliminacion: deletedAt })
+      .eq('productoServicioId', itemId)
+      .eq('estado', 'ACTIVE')
+    if (deleteError) throw deleteError
+
+    const characteristics = values
+      .map(normalize)
+      .filter(Boolean)
+      .map((texto, orden) => ({
+        productoServicioId: itemId,
+        texto,
+        orden,
+        estado: 'ACTIVE',
+      }))
+    if (characteristics.length === 0) return
+
+    const { error } = await supabase
+      .from('CaracteristicasProductosServicios')
+      .insert(characteristics)
+    if (error) throw error
   }
 }

@@ -73,7 +73,7 @@ La UI actual se refleja así:
 | Mi negocio | `Negocios`, `MiembrosNegocios`, `RelacionNegociosMiembros` |
 | Contacto y ubicación | `Negocios`, `HorariosNegocios` |
 | Identidad visual | `IdentidadesVisualesNegocios`, `RecursosVisualesNegocios` |
-| Productos y servicios | `ProductosServicios`, `CaracteristicasProductosServicios`, `ImagenesProductosServicios` |
+| Productos y servicios | `CategoriasProductosServicios`, `ProductosServicios`, `CaracteristicasProductosServicios`, `ImagenesProductosServicios` |
 
 ## Registro atómico
 

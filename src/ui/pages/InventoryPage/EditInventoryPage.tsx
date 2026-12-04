@@ -1,9 +1,23 @@
-import { ArrowLeft2, Image } from 'reicon-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft2, ImagePlus } from 'reicon-react'
 import { Input } from '@/ui/components/Input'
+import { LoadingBackdrop } from '@/ui/components/LoadingBackdrop'
+import type { Category } from '@/data/entities/Category'
+import type { Item } from '@/data/entities/Item'
+import type { UpdateItemInput } from '@/data/repositories/ItemRepository'
+import { useDebounce } from '@/ui/hooks/useDebounce'
+import { useReorderableList } from '@/ui/hooks/useReorderableList'
 
-type EditInventoryPageProps = { section: string; onBack: () => void }
+type EditInventoryPageProps = {
+  item: Item
+  categories: Category[]
+  section: string
+  onBack: () => void
+  onSave: (input: Omit<UpdateItemInput, 'negocioId' | 'id'>) => Promise<Item>
+  onAddImages: (files: File[]) => Promise<Item>
+}
 
-export function EditInventoryPage({ section, onBack }: EditInventoryPageProps) {
+export function EditInventoryPage({ item, categories, section, onBack, onSave, onAddImages }: EditInventoryPageProps) {
   const title = section === 'images' ? 'Imágenes' : section === 'characteristics' ? 'Características' : 'Información general'
 
   return (
@@ -16,48 +30,112 @@ export function EditInventoryPage({ section, onBack }: EditInventoryPageProps) {
           <h1 className="text-2xl font-bold tracking-[-0.04em]">{title}</h1>
         </header>
 
-        {section === 'images' && <ImagesEditor />}
-        {section === 'characteristics' && <CharacteristicsEditor />}
-        {section !== 'images' && section !== 'characteristics' && <GeneralEditor />}
-
+        {section === 'images' && <ImagesEditor item={item} onAddImages={onAddImages} />}
+        {section === 'characteristics' && <CharacteristicsEditor item={item} onSave={onSave} />}
+        {section !== 'images' && section !== 'characteristics' && <GeneralEditor item={item} categories={categories} onSave={onSave} />}
       </div>
     </main>
   )
 }
 
-function GeneralEditor() {
+function GeneralEditor({ item, categories, onSave }: { item: Item; categories: Category[]; onSave: EditInventoryPageProps['onSave'] }) {
+  const [category, setCategory] = useState(item.categoria)
+  const [name, setName] = useState(item.name)
+  const [price, setPrice] = useState(String(item.price))
+  const [error, setError] = useState<string | null>(null)
+  const hasChanges = useRef(false)
+  const onSaveRef = useRef(onSave)
+  useEffect(() => {
+    onSaveRef.current = onSave
+  }, [onSave])
+  const availableCategories = categories.filter((current) => current.tipo === item.tipo)
+  const draft = useDebounce({ category, name, price }, 700)
+
+  useEffect(() => {
+    if (!hasChanges.current) return
+    setError(null)
+    void onSaveRef.current({ categoria: draft.category, name: draft.name, price: Number(draft.price), currency: item.currency })
+      .catch((saveError: unknown) => setError(saveError instanceof Error ? saveError.message : 'No se pudo guardar'))
+  }, [draft, item.currency])
+
   return (
     <div className="mt-8 grid gap-5">
-      <label className="grid gap-2 text-sm font-semibold">Categoría<Input defaultValue="Hamburguesas" /></label>
-      <label className="grid gap-2 text-sm font-semibold">Nombre<Input defaultValue="Hamburguesa clásica" /></label>
-      <label className="grid gap-2 text-sm font-semibold">Precio (USD)<Input defaultValue="4.50" type="number" min="0.01" step="0.01" /></label>
+      <label className="grid gap-2 text-sm font-semibold">Categoría<Input value={category} onChange={(event) => { hasChanges.current = true; setCategory(event.target.value) }} list="inventory-categories" /></label>
+      <datalist id="inventory-categories">{availableCategories.map((current) => <option key={current.id} value={current.name} />)}</datalist>
+      <label className="grid gap-2 text-sm font-semibold">Nombre<Input value={name} onChange={(event) => { hasChanges.current = true; setName(event.target.value) }} /></label>
+      <label className="grid gap-2 text-sm font-semibold">Precio (USD)<Input value={price} onChange={(event) => { hasChanges.current = true; setPrice(event.target.value) }} type="number" min="0.01" step="0.01" /></label>
+      {error && <p className="text-sm text-red-600" role="alert">{error}</p>}
     </div>
   )
 }
 
-function CharacteristicsEditor() {
+function CharacteristicsEditor({ item, onSave }: { item: Item; onSave: EditInventoryPageProps['onSave'] }) {
+  const [values, setValues] = useState(item.characteristics.map((characteristic) => characteristic.text))
+  const [error, setError] = useState<string | null>(null)
+  const hasChanges = useRef(false)
+  const onSaveRef = useRef(onSave)
+  const reorderValues = (nextValues: string[]) => {
+    hasChanges.current = true
+    setValues(nextValues)
+  }
+  const { draggingIndex, setRowRef, startDrag } = useReorderableList(values, reorderValues)
+  useEffect(() => {
+    onSaveRef.current = onSave
+  }, [onSave])
+  const draft = useDebounce(values, 700)
+
+  useEffect(() => {
+    if (!hasChanges.current) return
+    setError(null)
+    void onSaveRef.current({ characteristics: draft })
+      .catch((saveError: unknown) => setError(saveError instanceof Error ? saveError.message : 'No se pudo guardar'))
+  }, [draft])
+
   return (
     <div className="mt-8">
       <p className="text-sm text-muted">Agrega los detalles que quieras destacar.</p>
       <div className="mt-5 grid gap-3">
-        {['Pan grande artesanal redondo', '150 g de carne de res', 'Queso cheddar'].map((item) => (
-          <div key={item} className="relative pl-5"><span className="absolute left-0 top-1/2 -translate-y-1/2 text-muted">⠿</span><Input defaultValue={item} className="py-2.5 text-sm pr-12" /><button type="button" className="absolute right-3 top-1/2 -translate-y-1/2 text-2xl leading-none" aria-label={`Eliminar ${item}`}>✕</button></div>
+        {values.map((value, index) => (
+          <div ref={setRowRef(index)} key={`characteristic-${index}`} className={`relative pl-5 transition-opacity ${draggingIndex === index ? 'opacity-50' : ''}`}>
+            <span className="absolute left-0 top-1/2 -translate-y-1/2 cursor-grab touch-none select-none text-muted active:cursor-grabbing" onPointerDown={(event) => startDrag(index, event)} aria-label={`Reordenar característica ${index + 1}`} role="button">⠿</span>
+            <Input value={value} onChange={(event) => { hasChanges.current = true; setValues(values.map((current, currentIndex) => currentIndex === index ? event.target.value : current)) }} className="py-2.5 pr-12 text-sm" />
+            <button type="button" onClick={() => { hasChanges.current = true; setValues(values.filter((_, currentIndex) => currentIndex !== index)) }} className="absolute right-3 top-1/2 -translate-y-1/2 text-2xl leading-none" aria-label={`Eliminar característica ${index + 1}`}>✕</button>
+          </div>
         ))}
       </div>
-      <button type="button" className="mt-4 h-14 w-full rounded-xl border border-ink text-sm font-semibold transition hover:bg-neutral">+&nbsp; Agregar característica</button>
+      <button type="button" onClick={() => { hasChanges.current = true; setValues([...values, '']) }} className="mt-4 h-14 w-full rounded-xl border border-ink text-sm font-semibold transition hover:bg-neutral">+&nbsp; Agregar característica</button>
+      {error && <p className="mt-3 text-sm text-red-600" role="alert">{error}</p>}
     </div>
   )
 }
 
-function ImagesEditor() {
+function ImagesEditor({ item, onAddImages }: { item: Item; onAddImages: EditInventoryPageProps['onAddImages'] }) {
+  const [isUploading, setIsUploading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
   return (
     <div className="mt-8">
-      <p className="text-sm text-muted">Administra las imágenes de este producto.</p>
-      <div className="mt-5 flex min-h-64 flex-col items-center justify-center rounded-2xl border border-border bg-neutral px-6 text-center">
-        <span className="flex h-16 w-16 items-center justify-center rounded-full bg-purple-soft"><Image size={28} weight="Outline" /></span>
-        <h2 className="mt-4 font-display font-bold">Agregar imágenes</h2>
-        <button type="button" className="mt-4 rounded-xl border border-ink px-5 py-2.5 text-sm font-semibold">Seleccionar imágenes</button>
+      <p className="text-sm text-muted">Administra las imágenes de este {item.tipo === 'PRODUCT' ? 'producto' : 'servicio'}.</p>
+      <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
+        {item.images.map((image) => <img key={image.id} src={image.url} alt="" className="aspect-square w-full rounded-2xl object-cover" />)}
+        <label className={`flex aspect-square flex-col items-center justify-center rounded-2xl bg-neutral px-3 text-center transition ${isUploading ? 'cursor-wait opacity-60' : 'cursor-pointer hover:bg-neutral/70'}`}>
+          <ImagePlus size={29} weight="Outline" aria-hidden />
+          <strong className="mt-2 text-sm">Subir imágenes</strong>
+          <span className="mt-1 text-xs text-muted">PNG, JPG o SVG</span>
+          <input type="file" multiple accept="image/png,image/jpeg,image/svg+xml" disabled={isUploading} className="sr-only" onChange={(event) => {
+            const files = Array.from(event.target.files ?? [])
+            event.currentTarget.value = ''
+            if (files.length === 0) return
+            setIsUploading(true)
+            setError(null)
+            void onAddImages(files)
+              .catch((uploadError: unknown) => setError(uploadError instanceof Error ? uploadError.message : 'No se pudieron subir las imágenes'))
+              .finally(() => setIsUploading(false))
+          }} />
+        </label>
       </div>
+      {isUploading && <LoadingBackdrop label="Subiendo imágenes" />}
+      {error && <p className="mt-3 text-sm text-red-600" role="alert">{error}</p>}
     </div>
   )
 }

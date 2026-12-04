@@ -340,7 +340,7 @@ function VisualIdentity({ draft, onChange, onDeleteLogo }: { draft: BusinessProf
       </div>
       <h2 className="mt-6 font-display text-lg font-bold">Colores de tu negocio</h2>
        <div className="mt-3 space-y-3">
-         {draft.visualIdentity.colors.map((color) => <ColorField key={color.id} label={color.isPrimary ? 'Color principal' : 'Color alternativo'} value={color.value} onClick={() => setActiveColor(color.id)} onRemove={draft.visualIdentity.colors.length > 1 ? () => removeColor(color.id) : undefined} onMakePrimary={!color.isPrimary ? () => makePrimary(color.id) : undefined} />)}
+         {draft.visualIdentity.colors.map((color) => <ColorField key={color.id} label={color.isPrimary ? 'Color principal' : 'Color alternativo'} value={color.value} onClick={() => setActiveColor(color.id)} />)}
          <button type="button" onClick={addColor} className="flex w-full items-center justify-center rounded-xl border border-dashed border-border py-3 text-sm font-semibold text-muted transition hover:border-ink hover:text-ink">Agregar color</button>
       </div>
       <div className="mt-6 border-t border-border pt-5"><h2 className="font-display text-lg font-bold">Vista previa de tus colores</h2><div style={{ backgroundColor: previewSecondaryColor }} className="mt-3 rounded-2xl p-4 text-paper"><strong style={{ color: previewPrimaryColor }} className="font-display text-xl">{draft.name}</strong><p className="mt-1 text-sm">{draft.slogan}.</p><div style={{ backgroundColor: previewPrimaryColor, color: contrastTextColor(previewPrimaryColor) }} className="mt-3 rounded-xl py-2 text-center text-sm font-semibold">Nuestro menú</div></div></div>
@@ -551,7 +551,7 @@ function BrandIcon({ src, alt }: { src: string; alt: string }) {
   return <img src={src} alt="" aria-label={alt} className="h-[18px] w-[18px] object-contain" />
 }
 
-function ColorField({ label, value, onClick, onRemove, onMakePrimary }: { label: string; value: string; onClick: () => void; onRemove?: () => void; onMakePrimary?: () => void }) {
+function ColorField({ label, value, onClick }: { label: string; value: string; onClick: () => void }) {
   return (
     <div className="flex w-full items-center gap-3 rounded-xl py-1 text-left transition hover:bg-neutral/60">
       <button type="button" onClick={onClick} className="flex min-w-0 flex-1 items-center gap-3 text-left focus:outline-none focus:ring-2 focus:ring-acid-green">
@@ -562,8 +562,6 @@ function ColorField({ label, value, onClick, onRemove, onMakePrimary }: { label:
         </span>
         <ArrowRight size={19} weight="Outline" aria-hidden />
       </button>
-      {onMakePrimary && <button type="button" onClick={onMakePrimary} className="text-xs font-semibold text-muted underline underline-offset-2">Principal</button>}
-      {onRemove && <button type="button" onClick={onRemove} className="p-2 text-muted hover:text-red-600" aria-label={`Eliminar ${label.toLocaleLowerCase()}`}><Trash size={18} weight="Outline" aria-hidden /></button>}
     </div>
   )
 }

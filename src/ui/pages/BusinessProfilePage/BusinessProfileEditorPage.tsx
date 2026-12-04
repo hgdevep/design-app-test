@@ -135,6 +135,14 @@ export function BusinessProfileEditPage({ profile, businessTypes, isBusinessType
       setShowSummary(true)
     }
   }
+  const finishSummary = () => {
+    setIsSaving(true)
+    setSaveError(null)
+    void onSave(draft)
+      .then(onBack)
+      .catch((error: unknown) => setSaveError(error instanceof Error ? error.message : 'No se pudieron guardar los cambios'))
+      .finally(() => setIsSaving(false))
+  }
   return (
     <>
       <main className="min-h-screen bg-paper px-4 pb-36 pt-5 text-ink sm:px-8 sm:pt-8">
@@ -170,6 +178,15 @@ export function BusinessProfileEditPage({ profile, businessTypes, isBusinessType
                 <Button type="button" onClick={continueStep} className="no-focus-ring m-0 flex-1 rounded-none py-3.5" style={{ borderRadius: 0 }}>Continuar</Button>
                 {(step === 2 || step === 3) && <Button type="button" variant="ghost" onClick={continueStep} className="no-focus-ring m-0 w-28 rounded-none py-3.5 underline underline-offset-4" style={{ borderRadius: 0 }}><span className="flex items-center justify-center gap-1.5">Omitir <ArrowRight size={16} weight="Outline" aria-hidden /></span></Button>}
               </div>
+            </div>
+          </div>
+        )}
+        {showSummary && (
+          <div className="fixed inset-x-0 z-20 m-0 bg-paper p-0 shadow-[0_-4px_16px_rgba(17,17,17,0.08)]" style={{ bottom: 'calc(var(--keyboard-offset, 0px) + env(safe-area-inset-bottom, 0px))' }}>
+            <div className="mx-auto max-w-3xl m-0 p-0">
+              <Button type="button" onClick={finishSummary} disabled={isSaving} className="no-focus-ring m-0 w-full rounded-none py-3.5" style={{ borderRadius: 0 }}>
+                {isSaving ? 'Guardando…' : 'Ver mi negocio actualizado'}
+              </Button>
             </div>
           </div>
         )}

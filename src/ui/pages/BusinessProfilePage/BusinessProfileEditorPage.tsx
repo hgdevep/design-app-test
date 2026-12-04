@@ -310,7 +310,6 @@ function VisualIdentity({ draft, onChange, onDeleteLogo }: { draft: BusinessProf
   const previewSecondaryColor = draft.visualIdentity.colors.find((color) => !color.isPrimary)?.value || '#111111'
   const selectedColor = activeColor ? draft.visualIdentity.colors.find((color) => color.id === activeColor) : null
   const updateColor = (id: string, changes: Partial<BusinessColor>) => onChange({ colors: draft.visualIdentity.colors.map((color) => color.id === id ? { ...color, ...changes } : color) })
-  const makePrimary = (id: string) => onChange({ colors: draft.visualIdentity.colors.map((color) => ({ ...color, isPrimary: color.id === id })) })
   const addColor = () => {
     const color: BusinessColor = { id: crypto.randomUUID(), value: '#FFFFFF', isPrimary: draft.visualIdentity.colors.length === 0, order: draft.visualIdentity.colors.length }
     onChange({ colors: [...draft.visualIdentity.colors, color] })
@@ -352,8 +351,7 @@ function VisualIdentity({ draft, onChange, onDeleteLogo }: { draft: BusinessProf
            color={selectedColor.value}
            onClose={() => setActiveColor(null)}
            onChange={(value) => { if (activeColor) updateColor(activeColor, { value }) }}
-           onRemove={selectedColor && draft.visualIdentity.colors.length > 1 ? () => removeColor(selectedColor.id) : undefined}
-           onMakePrimary={selectedColor && !selectedColor.isPrimary ? () => makePrimary(selectedColor.id) : undefined}
+           onRemove={selectedColor && !selectedColor.isPrimary && draft.visualIdentity.colors.length > 1 ? () => removeColor(selectedColor.id) : undefined}
         />
       )}
       {selectedLogo && (
@@ -566,7 +564,7 @@ function ColorField({ label, value, onClick }: { label: string; value: string; o
   )
 }
 
-function ColorPickerSheet({ label, color, onClose, onChange, onRemove, onMakePrimary }: { label: string; color: string; onClose: () => void; onChange: (value: string) => void; onRemove?: () => void; onMakePrimary?: () => void }) {
+function ColorPickerSheet({ label, color, onClose, onChange, onRemove }: { label: string; color: string; onClose: () => void; onChange: (value: string) => void; onRemove?: () => void }) {
   return (
     <FullSheetMenu title={label} description="Elige un color para tu identidad visual." onClose={onClose}>
       <div className="mx-auto mt-8 w-full max-w-md">
@@ -585,7 +583,7 @@ function ColorPickerSheet({ label, color, onClose, onChange, onRemove, onMakePri
           <span style={{ backgroundColor: color }} className="h-12 w-12 rounded-xl border border-border" aria-hidden />
           <span className="text-sm text-muted">{color.toUpperCase()}</span>
         </div>
-        {(onMakePrimary || onRemove) && <div className="mt-5 flex gap-3">{onMakePrimary && <Button type="button" variant="secondary" onClick={onMakePrimary} className="flex-1">Marcar principal</Button>}{onRemove && <Button type="button" variant="secondary" onClick={onRemove} className="flex-1 text-red-700">Eliminar color</Button>}</div>}
+        {onRemove && <Button type="button" variant="secondary" onClick={onRemove} className="mt-5 w-full text-red-700">Eliminar color</Button>}
       </div>
     </FullSheetMenu>
   )

@@ -57,7 +57,7 @@ function updateSchedule(schedules: BusinessSchedule[], dayOfWeek: number, change
   return schedules.map((schedule) => schedule.dayOfWeek === dayOfWeek ? { ...schedule, ...changes } : schedule)
 }
 
-export function BusinessProfileEditPage({ profile, businessTypes, isBusinessTypesLoading, onBack, onSave, onDeleteLogo }: { profile: BusinessProfile; businessTypes: BusinessType[]; isBusinessTypesLoading: boolean; onBack: () => void; onSave: SaveBusinessProfile; onDeleteLogo: DeleteBusinessLogo }) {
+export function BusinessProfileEditPage({ profile, businessTypes, isBusinessTypesLoading, onBack, onComplete, onSave, onDeleteLogo }: { profile: BusinessProfile; businessTypes: BusinessType[]; isBusinessTypesLoading: boolean; onBack: () => void; onComplete: () => void; onSave: SaveBusinessProfile; onDeleteLogo: DeleteBusinessLogo }) {
   useKeyboardInset()
   const [draft, setDraft] = useState(() => createDraft(profile))
   const [step, setStep] = useState<Step>(1)
@@ -141,7 +141,7 @@ export function BusinessProfileEditPage({ profile, businessTypes, isBusinessType
     setIsUpdating(true)
     setSaveError(null)
     void onSave(draft)
-      .then(onBack)
+      .then(onComplete)
       .catch((error: unknown) => setSaveError(error instanceof Error ? error.message : 'No se pudieron guardar los cambios'))
       .finally(() => setIsUpdating(false))
   }

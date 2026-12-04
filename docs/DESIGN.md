@@ -1,0 +1,48 @@
+# Design System Guide
+
+This document is the implementation guide for the provisional corporate visual identity in `DESIGN_SYSTEM.md`. Read it before creating or modifying UI.
+
+## Direction
+
+The interface should feel creative, editorial, contemporary, and commercial. Use clean composition, strong contrast, generous whitespace, simple geometry, rounded corners, and consistent alignment. Avoid gradients, heavy shadows, excessive decoration, color overload, and invented brand elements.
+
+## Tailwind tokens
+
+The tokens are declared in `src/index.css` using Tailwind CSS v4's `@theme` directive:
+
+| Token | Hex | Use |
+|---|---|---|
+| `acid-green` | `#A3F52B` | Primary brand emphasis and highlights |
+| `creative-purple` | `#9361E8` | Secondary accent and interactive focus |
+| `ink` | `#111111` | Text, structure, and high contrast surfaces |
+| `paper` | `#FFFFFF` | Main background and contrast |
+| `neutral` | `#F5F5F3` | Secondary backgrounds |
+| `border` | `#E5E5E5` | Lines and borders |
+| `muted` | `#666666` | Supporting text on light surfaces |
+| `purple-soft` | `#EDE3FF` | Soft purple accent surfaces |
+
+Use semantic classes such as `bg-ink`, `text-muted`, `border-border`, and `bg-acid-green`; do not introduce arbitrary color values in components unless the identity is intentionally updated.
+
+## Typography
+
+- Use `font-display` (`Space Grotesk`) for headlines and display text. Available weights: 500, 600, 700.
+- Use `font-body` (`Inter`) for body copy, labels, and supporting text. Available weights: 400, 500, 600.
+- Keep headings left-aligned, use a clear hierarchy, and avoid extended all-caps text.
+- Display headings use tight tracking and approximately `1.05` line height; body copy uses approximately `1.5` line height.
+
+## Composition and accessibility
+
+- Aim for the visual balance of approximately 65% white/neutral, 20% black, 10% green, and 5% purple.
+- Use black text on green and purple surfaces, and white text on black surfaces.
+- Do not use small green or purple text on white backgrounds.
+- Maintain at least 4.5:1 contrast for normal text and 3:1 for large text.
+- Never communicate meaning through color alone; pair color with text, shape, or an icon.
+- Prefer simple monochromatic, stroke-based icons.
+
+## Agent rules
+
+1. Check this document before adding UI.
+2. Reuse the existing Tailwind tokens and shared components.
+3. Do not add gradients, unapproved colors, fonts, logos, or brand names.
+4. Keep page-specific styling in the page folder and reusable styling in shared components.
+5. If the design system changes, update both `DESIGN_SYSTEM.md` and this implementation guide.

@@ -83,6 +83,7 @@ export function BusinessProfilePage({ profile, onHome, onEdit, onEditVisual, onE
           <BrandCard title="Colores de marca" onEdit={onEditVisual}>
             <div className="grid grid-cols-3 gap-2">
               {profile.visualIdentity.colors.map((color) => <ColorAsset key={color.id} label={color.isPrimary ? 'Principal' : 'Alternativo'} value={color.value} fallback="#FFFFFF" />)}
+              <ColorAsset label="Agregar" value="" fallback="#FFFFFF" add />
             </div>
           </BrandCard>
         </section>
@@ -152,13 +153,15 @@ function BrandAsset({ label, tone, url, add = false }: { label: string; tone: 'd
   )
 }
 
-function ColorAsset({ label, value, fallback }: { label: string; value: string; fallback: string }) {
+function ColorAsset({ label, value, fallback, add = false }: { label: string; value: string; fallback: string; add?: boolean }) {
   const displayValue = value || fallback
   return (
     <div className="min-w-0">
-      <div style={{ backgroundColor: displayValue }} className={`h-14 rounded-xl border border-border ${value ? '' : 'opacity-45'}`} />
+      <div style={add ? undefined : { backgroundColor: displayValue }} className={`flex aspect-square items-center justify-center rounded-xl border border-border ${add ? 'bg-neutral' : value ? '' : 'opacity-45'}`}>
+        {add && <Plus size={19} weight="Outline" aria-hidden />}
+      </div>
       <p className="mt-1 text-xs">{label}</p>
-      <p className={`mt-0.5 text-xs ${value ? 'text-muted' : 'text-muted/60'}`}>{displayValue}</p>
+      {!add && <p className={`mt-0.5 text-xs ${value ? 'text-muted' : 'text-muted/60'}`}>{displayValue}</p>}
     </div>
   )
 }

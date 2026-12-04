@@ -15,6 +15,7 @@ export enum RoutePath {
   BusinessProfileContactEdit = '/business/profile/edit/contact',
   BusinessProfileLocationEdit = '/business/profile/edit/location',
   BusinessProfileResourcesEdit = '/business/profile/edit/resources',
+  BusinessUpdated = '/business/updated',
 }
 
 export class Router {

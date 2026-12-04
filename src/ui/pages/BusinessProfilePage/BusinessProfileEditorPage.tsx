@@ -340,7 +340,7 @@ function VisualIdentity({ draft, onChange, onDeleteLogo }: { draft: BusinessProf
       <h2 className="mt-6 font-display text-lg font-bold">Colores de tu negocio</h2>
        <div className="mt-3 space-y-3">
          {draft.visualIdentity.colors.map((color) => <ColorField key={color.id} label={color.isPrimary ? 'Color principal' : 'Color alternativo'} value={color.value} onClick={() => setActiveColor(color.id)} />)}
-         <button type="button" onClick={addColor} className="flex w-full items-center justify-center rounded-xl border border-dashed border-border py-3 text-sm font-semibold text-muted transition hover:border-ink hover:text-ink">Agregar color</button>
+          <button type="button" onClick={addColor} className="flex h-14 w-full items-center justify-center gap-2 rounded-xl border border-ink text-sm font-semibold transition hover:bg-neutral"><span className="text-lg leading-none">+</span>Agregar color</button>
       </div>
       <div className="mt-6 border-t border-border pt-5"><h2 className="font-display text-lg font-bold">Vista previa de tus colores</h2><div style={{ backgroundColor: previewSecondaryColor }} className="mt-3 rounded-2xl p-4 text-paper"><strong style={{ color: previewPrimaryColor }} className="font-display text-xl">{draft.name}</strong><p className="mt-1 text-sm">{draft.slogan}.</p><div style={{ backgroundColor: previewPrimaryColor, color: contrastTextColor(previewPrimaryColor) }} className="mt-3 rounded-xl py-2 text-center text-sm font-semibold">Nuestro menú</div></div></div>
       </section>

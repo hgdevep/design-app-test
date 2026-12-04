@@ -60,6 +60,16 @@ export function AddInventoryPage({ categories, onBack, onSave, initialStep = 1, 
     setIsCreated(false)
     setCreatedItem(null)
   }
+  const selectType = (selectedType: ItemType) => {
+    setType(selectedType)
+    setCategory('')
+    setName('')
+    setPrice('')
+    setCharacteristics([])
+    setImages([])
+    setError(null)
+    next()
+  }
 
   const handleSave = async () => {
     setIsSaving(true)
@@ -102,7 +112,7 @@ export function AddInventoryPage({ categories, onBack, onSave, initialStep = 1, 
         </div>
 
         <div key={step} className={transitionDirection === 'forward' ? 'screen-transition-forward' : 'screen-transition-backward'}>
-          {step === 1 && <TypeStep onSelect={(value) => { setType(value); next() }} />}
+           {step === 1 && <TypeStep onSelect={selectType} />}
           {step === 2 && <DetailsStep editing={isEditing} type={type} categories={categorySuggestions} category={category} name={name} price={price} characteristics={characteristics} onCategoryChange={setCategory} onNameChange={setName} onPriceChange={setPrice} onCharacteristicsChange={setCharacteristics} />}
           {step === 3 && <PhotosStep type={type} files={images} onFilesChange={setImages} />}
           {step === 4 && <ReviewStep type={type} category={category} name={name} price={price} onModify={() => { setTransitionDirection('backward'); setStep(2) }} />}

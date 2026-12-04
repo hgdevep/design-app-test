@@ -3,7 +3,11 @@ export enum RoutePath {
   SignStart = '/auth/sign-start',
   SignIn = '/auth/sign-in',
   SignUp = '/auth/sign-up',
-  NewProject = '/projects/new',
+  Designs = '/designs',
+  IndividualDesigns = '/designs/individuals',
+  Design = '/designs/:id',
+  Kits = '/designs/kits',
+  Kit = '/designs/kits/:id',
   Inventory = '/manage/inventory',
   InventoryAdd = '/manage/inventory/add',
   InventoryItem = '/manage/inventory/item/:id',
@@ -26,6 +30,10 @@ export class Router {
   }
 
   currentPath(): RoutePath {
+    if (window.location.pathname.startsWith('/designs/kits/')) return RoutePath.Kit
+    if (window.location.pathname === '/designs/kits') return RoutePath.Kits
+    if (window.location.pathname === '/designs/individuals') return RoutePath.IndividualDesigns
+    if (window.location.pathname.startsWith('/designs/')) return RoutePath.Design
     if (window.location.pathname.startsWith('/manage/inventory/item/') && window.location.pathname.includes('/edit/')) return RoutePath.InventoryItemEdit
     if (window.location.pathname.startsWith('/manage/inventory/item/')) return RoutePath.InventoryItem
     return Object.values(RoutePath).includes(window.location.pathname as RoutePath)

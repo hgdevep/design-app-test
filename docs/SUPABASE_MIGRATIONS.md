@@ -74,6 +74,8 @@ La UI actual se refleja así:
 | Contacto y ubicación | `Negocios`, `HorariosNegocios` |
 | Identidad visual | `IdentidadesVisualesNegocios`, `RecursosVisualesNegocios` |
 | Productos y servicios | `CategoriasProductosServicios`, `ProductosServicios`, `CaracteristicasProductosServicios`, `ImagenesProductosServicios` |
+| Diseños | `CategoriasDisenos`, `Disenos`, `EstadisticasDisenos`, `EventosDisenos` |
+| Kits de diseños | `KitsDisenos`, `ElementosKitsDisenos` |
 
 ## Registro atómico
 

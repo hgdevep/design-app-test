@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { ArrowLeft } from 'reicon-react'
-import { Button } from '@/ui/components/Button'
 import { RoutePath, Router } from '@/ui/routers/Router'
 import { SplashScreen } from '@/ui/components/SplashScreen'
 import { SupabaseAuthRepository } from '@/data/repositories/supabase/SupabaseAuthRepository'
@@ -34,11 +32,20 @@ import { UpdateItem } from '@/data/useCases/UpdateItem'
 import { DeleteItem } from '@/data/useCases/DeleteItem'
 import { GetItemCategories } from '@/data/useCases/GetItemCategories'
 import { AddItemImages } from '@/data/useCases/AddItemImages'
+import { GetDesigns } from '@/data/useCases/GetDesigns'
+import { GetRecentDesigns } from '@/data/useCases/GetRecentDesigns'
+import { GetDesignKits } from '@/data/useCases/GetDesignKits'
 import type { CreateItemInput, UpdateItemInput } from '@/data/repositories/ItemRepository'
 import type { Item } from '@/data/entities/Item'
 import type { BusinessProfileDraft } from '@/data/entities/BusinessProfile'
 import { useEnsureFocusedInputVisible } from '@/ui/hooks/useEnsureFocusedInputVisible'
 import { useFetch } from '@/ui/hooks/useFetch'
+import { SupabaseDesignRepository } from '@/data/repositories/supabase/SupabaseDesignRepository'
+import { SupabaseDesignKitRepository } from '@/data/repositories/supabase/SupabaseDesignKitRepository'
+import { DesignsPage, DesignDetailPage } from '@/ui/pages/DesignsPage/DesignsPage'
+import { DesignsHubPage } from '@/ui/pages/DesignsPage/DesignsHubPage'
+import { KitDetailPage, KitsPage } from '@/ui/pages/DesignsPage/KitsPage'
+import { DesignsSkeleton } from '@/ui/pages/DesignsPage/DesignsSkeleton'
 
 const router = new Router()
 const authRepository = new SupabaseAuthRepository()
@@ -57,6 +64,11 @@ const updateItem = new UpdateItem(itemRepository)
 const deleteItem = new DeleteItem(itemRepository)
 const getItemCategories = new GetItemCategories(itemRepository)
 const addItemImages = new AddItemImages(itemRepository)
+const designRepository = new SupabaseDesignRepository()
+const getDesigns = new GetDesigns(designRepository)
+const getRecentDesigns = new GetRecentDesigns(designRepository)
+const designKitRepository = new SupabaseDesignKitRepository()
+const getDesignKits = new GetDesignKits(designKitRepository)
 const authPaths = new Set<RoutePath>([RoutePath.SignStart, RoutePath.SignIn, RoutePath.SignUp])
 const businessPaths = new Set<RoutePath>([
   RoutePath.BusinessProfile,
@@ -77,6 +89,7 @@ const inventoryPaths = new Set<RoutePath>([
   RoutePath.InventoryItem,
   RoutePath.InventoryItemEdit,
 ])
+const designPaths = new Set<RoutePath>([RoutePath.Designs, RoutePath.IndividualDesigns, RoutePath.Design, RoutePath.Kits, RoutePath.Kit])
 
 function App() {
   useEnsureFocusedInputVisible()
@@ -113,7 +126,7 @@ function App() {
     setPath(router.currentPath())
   }
 
-  const shouldFetchBusiness = Boolean(session && (path === RoutePath.Home || businessPaths.has(path) || inventoryPaths.has(path)))
+  const shouldFetchBusiness = Boolean(session && (path === RoutePath.Home || businessPaths.has(path) || inventoryPaths.has(path) || designPaths.has(path)))
   const businessProfileFetch = useFetch(() => getBusinessProfile.execute(), {
     enabled: shouldFetchBusiness,
     cacheKey: `${session?.user.id ?? 'anonymous'}:business-profile`,
@@ -130,6 +143,13 @@ function App() {
   const isInventoryPath = inventoryPaths.has(path)
   const isInventoryListPath = path === RoutePath.Inventory
   const isInventoryItemPath = path === RoutePath.InventoryItem || path === RoutePath.InventoryItemEdit
+  const isDesignPath = designPaths.has(path)
+  const isIndividualDesignsPath = path === RoutePath.IndividualDesigns
+  const isDesignDetailPath = path === RoutePath.Design
+  const isKitsPath = path === RoutePath.Kits
+  const isKitDetailPath = path === RoutePath.Kit
+  const currentDesignId = getDesignId()
+  const currentKitId = getKitId()
   const itemsFetch = useFetch(
     () => getItems.execute(businessProfile?.id ?? ''),
     {
@@ -151,6 +171,29 @@ function App() {
       cacheKey: `${session?.user.id ?? 'anonymous'}:${businessProfile?.id ?? 'business'}:inventory-item:${currentItemId ?? 'none'}`,
     },
   )
+  const designsFetch = useFetch(
+    () => getDesigns.execute(businessProfile?.id ?? ''),
+    {
+      enabled: Boolean(session && businessProfile && (isIndividualDesignsPath || isDesignDetailPath)),
+      cacheKey: `${session?.user.id ?? 'anonymous'}:${businessProfile?.id ?? 'business'}:designs`,
+    },
+  )
+  const recentDesignsFetch = useFetch(
+    () => getRecentDesigns.execute(businessProfile?.id ?? '', 5),
+    {
+      enabled: Boolean(session && businessProfile && path === RoutePath.Home),
+      cacheKey: `${session?.user.id ?? 'anonymous'}:${businessProfile?.id ?? 'business'}:recent-designs`,
+    },
+  )
+  const kitsFetch = useFetch(
+    () => getDesignKits.execute(businessProfile?.id ?? ''),
+    {
+      enabled: Boolean(session && businessProfile && (isKitsPath || isKitDetailPath)),
+      cacheKey: `${session?.user.id ?? 'anonymous'}:${businessProfile?.id ?? 'business'}:design-kits`,
+    },
+  )
+  const currentDesign = designsFetch.data?.find((design) => design.id === currentDesignId)
+  const currentKit = kitsFetch.data?.find((kit) => kit.id === currentKitId)
 
   useEffect(() => {
     if (isAuthLoading) return
@@ -163,8 +206,9 @@ function App() {
     return <SplashScreen />
   }
 
-  const isBusinessDataPath = path === RoutePath.Home || businessPaths.has(path)
+  const isBusinessDataPath = path === RoutePath.Home || businessPaths.has(path) || inventoryPaths.has(path) || designPaths.has(path)
   if (isInventoryPath && isBusinessLoading) return <InventorySkeleton />
+  if (isDesignPath && isBusinessLoading) return <DesignsSkeleton />
   if (isBusinessDataPath && isBusinessLoading && path === RoutePath.Home) return <DashboardSkeleton />
   if (isBusinessDataPath && isBusinessLoading) {
     return <BusinessProfileSkeleton variant={path === RoutePath.BusinessProfile ? 'profile' : 'edit'} />
@@ -182,6 +226,12 @@ function App() {
   if (isInventoryListPath && itemsFetch.isLoading) return <InventorySkeleton />
   if (isInventoryPath && categoriesFetch.isLoading) return <InventorySkeleton />
   if (isInventoryItemPath && itemFetch.isLoading) return <InventorySkeleton />
+  if ((isIndividualDesignsPath || isDesignDetailPath) && designsFetch.error) return <DataError title="No se pudieron cargar los diseños" message={designsFetch.error.message} />
+  if ((isIndividualDesignsPath || isDesignDetailPath) && designsFetch.isLoading) return <DesignsSkeleton />
+  if (isDesignDetailPath && designsFetch.data && !currentDesign) return <DataError title="No se encontró el diseño" message="Este diseño no está disponible para tu negocio." />
+  if ((isKitsPath || isKitDetailPath) && kitsFetch.error) return <DataError title="No se pudieron cargar los kits" message={kitsFetch.error.message} />
+  if ((isKitsPath || isKitDetailPath) && kitsFetch.isLoading) return <DesignsSkeleton />
+  if (isKitDetailPath && kitsFetch.data && !currentKit) return <DataError title="No se encontró el kit" message="Este kit no está disponible para tu negocio." />
 
   const handleSignIn = async (input: { email: string; password: string }) => {
     await signIn.execute(input)
@@ -235,11 +285,15 @@ function App() {
 
   return (
     <div className="min-h-screen bg-paper">
-        {path === RoutePath.Home && businessProfile && <DashboardPage profile={businessProfile} onCreate={() => navigate(RoutePath.NewProject)} onInventory={() => navigate(RoutePath.Inventory)} onBusiness={() => navigate(RoutePath.BusinessProfile)} onSignOut={handleSignOut} />}
+        {path === RoutePath.Home && businessProfile && <DashboardPage profile={businessProfile} designs={recentDesignsFetch.data ?? []} onDesigns={() => navigate(RoutePath.Designs)} onOpenDesign={(id) => navigate(`/designs/${id}` as RoutePath)} onInventory={() => navigate(RoutePath.Inventory)} onBusiness={() => navigate(RoutePath.BusinessProfile)} onSignOut={handleSignOut} />}
        {path === RoutePath.SignStart && <SignStartPage onSignIn={() => navigate(RoutePath.SignIn)} onSignUp={() => navigate(RoutePath.SignUp)} />}
         {path === RoutePath.SignIn && <SignInPage onBack={() => navigate(RoutePath.SignStart)} onCheckEmail={handleCheckEmail} onSubmit={handleSignIn} />}
        {path === RoutePath.SignUp && <SignUpPage onBack={() => navigate(RoutePath.SignStart)} onCheckEmail={handleCheckEmail} onSubmit={handleSignUp} />}
-      {path === RoutePath.NewProject && <NewProjectPlaceholder onBack={() => navigate(RoutePath.Home)} />}
+        {path === RoutePath.Designs && <DesignsHubPage onBack={() => navigate(RoutePath.Home)} onOpenIndividuals={() => navigate(RoutePath.IndividualDesigns)} onOpenKits={() => navigate(RoutePath.Kits)} />}
+        {path === RoutePath.IndividualDesigns && designsFetch.data && <DesignsPage designs={designsFetch.data} onBack={() => navigate(RoutePath.Designs)} onOpenDesign={(id) => navigate(`/designs/${id}` as RoutePath)} />}
+        {path === RoutePath.Design && currentDesign && <DesignDetailPage design={currentDesign} onBack={() => navigate(RoutePath.IndividualDesigns)} />}
+        {path === RoutePath.Kits && kitsFetch.data && <KitsPage kits={kitsFetch.data} onBack={() => navigate(RoutePath.Designs)} onOpenKit={(id) => navigate(`/designs/kits/${id}` as RoutePath)} />}
+        {path === RoutePath.Kit && currentKit && <KitDetailPage kit={currentKit} onBack={() => navigate(RoutePath.Kits)} />}
        {path === RoutePath.Inventory && itemsFetch.error ? <DataError message={itemsFetch.error.message} /> : path === RoutePath.Inventory && itemsFetch.data && <InventoryPage items={itemsFetch.data} onBack={() => navigate(RoutePath.Home)} onAdd={() => navigate(RoutePath.InventoryAdd)} onOpenItem={(id) => navigate(`/manage/inventory/item/${id}` as RoutePath)} />}
        {path === RoutePath.InventoryAdd && categoriesFetch.data && <AddInventoryPage categories={categoriesFetch.data} onBack={() => navigate(RoutePath.Inventory)} onSave={handleCreateItem} />}
        {path === RoutePath.InventoryItem && itemFetch.error ? <DataError message={itemFetch.error.message} /> : path === RoutePath.InventoryItem && itemFetch.data && <InventoryItemPage item={itemFetch.data} onBack={() => navigate(RoutePath.Inventory)} onDelete={handleDeleteItem} onEdit={(section) => navigate(`/manage/inventory/item/${currentItemId}/edit/${section}` as RoutePath)} />}
@@ -256,25 +310,25 @@ function App() {
   )
 }
 
-function NewProjectPlaceholder({ onBack }: { onBack: () => void }) {
-  return (
-    <main className="mx-auto max-w-3xl px-6 py-20">
-      <Button variant="ghost" onClick={onBack}><span className="flex items-center gap-2"><ArrowLeft size={16} weight="Outline" aria-hidden />Volver al resumen</span></Button>
-      <h1 className="mt-8 text-4xl font-bold tracking-tight text-ink">Comienza un nuevo proyecto</h1>
-      <p className="mt-3 text-muted">Este flujo está listo para el siguiente paso de validación.</p>
-    </main>
-  )
-}
-
 function getInventoryItemId(): string | null {
   const match = window.location.pathname.match(/^\/manage\/inventory\/item\/([^/]+)/)
   return match?.[1] ?? null
 }
 
-function DataError({ message }: { message: string }) {
+function getDesignId(): string | null {
+  const match = window.location.pathname.match(/^\/designs\/([^/]+)/)
+  return match?.[1] ?? null
+}
+
+function getKitId(): string | null {
+  const match = window.location.pathname.match(/^\/designs\/kits\/([^/]+)/)
+  return match?.[1] ?? null
+}
+
+function DataError({ title = 'No se pudieron cargar los productos y servicios', message }: { title?: string; message: string }) {
   return (
     <main className="mx-auto max-w-3xl px-6 py-20 text-ink">
-      <h1 className="text-2xl font-bold">No se pudieron cargar los productos y servicios</h1>
+      <h1 className="text-2xl font-bold">{title}</h1>
       <p className="mt-3 text-muted">{message}</p>
     </main>
   )

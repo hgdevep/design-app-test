@@ -1,0 +1,74 @@
+import type { Design, DesignStats } from '@/data/entities/Design'
+
+export type DesignCategorySupabaseRow = {
+  id: string
+  slug: string
+  nombre: string
+}
+
+export type DesignStatsSupabaseRow = {
+  visualizacionesTotal: number
+  visitantesUnicos: number
+  clicsTotal: number
+  compartidosTotal: number
+  descargasTotal: number
+  ultimaVisualizacion: string | null
+}
+
+export type DesignSupabaseRow = {
+  id: string
+  negocioId: string
+  categoriaId: string
+  nombre: string
+  descripcion: string | null
+  modalidad: Design['modality']
+  estado: Design['status']
+  contenidoHtml: string | null
+  contenidoCss: string | null
+  miniaturaUrl: string | null
+  fechaPublicacion: string | null
+  fechaCreacion: string
+  fechaActualizacion: string
+  categoria: DesignCategorySupabaseRow | DesignCategorySupabaseRow[] | null
+  estadisticas: DesignStatsSupabaseRow | DesignStatsSupabaseRow[] | null
+}
+
+function one<T>(value: T | T[] | null): T | null {
+  return Array.isArray(value) ? value[0] ?? null : value
+}
+
+export class DesignMapper {
+  static toEntity(row: DesignSupabaseRow): Design {
+    const category = one(row.categoria)
+    const stats = one(row.estadisticas)
+    const mappedStats: DesignStats | null = stats
+      ? {
+          totalViews: stats.visualizacionesTotal,
+          uniqueVisitors: stats.visitantesUnicos,
+          totalClicks: stats.clicsTotal,
+          totalShares: stats.compartidosTotal,
+          totalDownloads: stats.descargasTotal,
+          lastViewedAt: stats.ultimaVisualizacion,
+        }
+      : null
+
+    return {
+      id: row.id,
+      businessId: row.negocioId,
+      categoryId: row.categoriaId,
+      categoryName: category?.nombre ?? 'Sin categoría',
+      categorySlug: category?.slug ?? '',
+      name: row.nombre,
+      description: row.descripcion ?? '',
+      modality: row.modalidad,
+      status: row.estado,
+      htmlContent: row.contenidoHtml,
+      cssContent: row.contenidoCss,
+      thumbnailUrl: row.miniaturaUrl,
+      publishedAt: row.fechaPublicacion,
+      createdAt: row.fechaCreacion,
+      updatedAt: row.fechaActualizacion,
+      stats: mappedStats,
+    }
+  }
+}

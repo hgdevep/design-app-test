@@ -25,7 +25,8 @@ export function InventoryPage({ items, onBack, onAdd, onOpenItem }: InventoryPag
   const groups = [...new Set(visibleItems.map((item) => item.categoria))]
 
   return (
-    <main className={`${isExiting ? 'screen-transition-exit-right' : 'screen-transition-forward'} h-screen overflow-hidden bg-paper px-4 pb-0 pt-5 text-ink sm:px-8 sm:pt-8`}>
+    <>
+      <main className={`${isExiting ? 'screen-transition-exit-right' : 'screen-transition-forward'} relative h-[100dvh] overflow-hidden bg-paper px-4 pb-0 pt-5 text-ink sm:px-8 sm:pt-8`}>
       <div className="mx-auto flex h-full max-w-5xl flex-col">
         <header className="mb-2 flex items-center gap-4">
           <button type="button" onClick={handleBack} disabled={isExiting} aria-label="Volver" title="Volver" className="rounded-xl border border-ink/30 bg-paper p-3 text-ink transition hover:bg-ink/5 disabled:opacity-60">
@@ -66,17 +67,18 @@ export function InventoryPage({ items, onBack, onAdd, onOpenItem }: InventoryPag
           })}
           {visibleItems.length === 0 && <EmptyInventoryState hasQuery={query.trim().length > 0} query={query} onAdd={onAdd} />}
         </div>
-      </div>
+       </div>
+     </main>
 
-      <div className="fixed inset-x-0 z-20 bg-paper p-0 shadow-[0_-4px_16px_rgba(17,17,17,0.08)]" style={{ bottom: 'calc(var(--keyboard-offset, 0px) + env(safe-area-inset-bottom, 0px))' }}>
-        <div className="mx-auto max-w-5xl">
-          <button type="button" onClick={onAdd} className="flex h-14 w-full items-center justify-center gap-2 rounded-none bg-ink px-5 text-sm font-bold text-paper transition hover:bg-ink/85 focus:outline-none focus:ring-2 focus:ring-creative-purple focus:ring-offset-2">
-            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-acid-green text-ink"><Plus size={16} weight="Filled" /></span>
-            Agregar
-          </button>
-        </div>
-      </div>
-    </main>
+     <div className="fixed inset-x-0 bottom-0 z-20 bg-paper p-0 shadow-[0_-4px_16px_rgba(17,17,17,0.08)]" style={{ bottom: 'calc(var(--keyboard-offset, 0px) + env(safe-area-inset-bottom, 0px))' }}>
+       <div className="mx-auto max-w-5xl">
+         <button type="button" onClick={onAdd} className="flex h-14 w-full items-center justify-center gap-2 rounded-none bg-ink px-5 text-sm font-bold text-paper transition hover:bg-ink/85 focus:outline-none focus:ring-2 focus:ring-creative-purple focus:ring-offset-2">
+           <span className="flex h-6 w-6 items-center justify-center rounded-full bg-acid-green text-ink"><Plus size={16} weight="Filled" /></span>
+           Agregar
+         </button>
+       </div>
+     </div>
+   </>
   )
 }
 

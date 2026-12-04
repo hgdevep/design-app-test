@@ -10,18 +10,20 @@ import {
   FileText,
   Home,
   Palette,
-  Plus,
   User,
 } from 'reicon-react'
 
 import type { BusinessProfile } from '@/data/entities/BusinessProfile'
+import type { Design } from '@/data/entities/Design'
 import { UserMenuSheet } from '@/ui/components/UserMenuSheet'
+import { DesignListRow } from '@/ui/components/DesignListRow'
 
-type DashboardPageProps = { profile: BusinessProfile; onCreate: () => void; onInventory: () => void; onBusiness: () => void; onSignOut: () => Promise<void> }
+type DashboardPageProps = { profile: BusinessProfile; designs: Design[]; onDesigns: () => void; onOpenDesign: (id: string) => void; onInventory: () => void; onBusiness: () => void; onSignOut: () => Promise<void> }
 
-export function DashboardPage({ profile, onCreate, onInventory, onBusiness, onSignOut }: DashboardPageProps) {
+export function DashboardPage({ profile, designs, onDesigns, onOpenDesign, onInventory, onBusiness, onSignOut }: DashboardPageProps) {
   const [activeTab, setActiveTab] = useState('Inicio')
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false)
+  const recentDesigns = designs
 
   return (
     <main className="min-h-screen bg-paper pb-24 text-ink md:pb-8">
@@ -68,11 +70,8 @@ export function DashboardPage({ profile, onCreate, onInventory, onBusiness, onSi
             />
           </div>
           <div className="mt-5 flex flex-col justify-center">
-            <h2 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">Tu próxima creación.</h2>
-            <p className="mt-2 text-sm sm:text-base">Crea diseños para tu negocio en minutos.</p>
-            <button onClick={onCreate} className="mt-5 w-full max-w-md rounded-xl bg-ink px-5 py-3 text-sm font-semibold text-paper transition hover:bg-ink/80 focus:outline-none focus:ring-2 focus:ring-ink focus:ring-offset-2 focus:ring-offset-acid-green">
-              Crear diseño
-            </button>
+             <h2 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">Materiales listos para vender.</h2>
+             <p className="mt-2 max-w-md text-sm sm:text-base">Explora los diseños preparados para tu negocio y revisa cómo están funcionando.</p>
           </div>
         </section>
 
@@ -87,28 +86,21 @@ export function DashboardPage({ profile, onCreate, onInventory, onBusiness, onSi
           </div>
         </section>
 
-        <section className="mt-8">
+        {recentDesigns.length > 0 && <section className="mt-8">
           <div className="flex items-end justify-between">
             <h2 className="font-display text-lg font-bold">Diseños recientes</h2>
-            <button className="text-[9px] font-bold text-creative-purple underline underline-offset-4">Ver todos</button>
+            <button onClick={onDesigns} className="text-[9px] font-bold text-creative-purple underline underline-offset-4">Ver todos</button>
           </div>
           <div className="mt-3 divide-y divide-border border-y border-border">
-            <RecentDesign title="Menú principal" type="Digital · 2 complementos" status="Habilitado" tone="dark" />
-            <RecentDesign title="Etiquetas hamburguesas" type="Impresión · PDF" status="Deshabilitado" tone="warm" />
+            {recentDesigns.map((design) => <DesignListRow key={design.id} design={design} onOpen={() => onOpenDesign(design.id)} />)}
           </div>
-        </section>
+        </section>}
       </div>
 
       <nav className="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-paper/95 px-4 py-2.5 backdrop-blur md:static md:mx-auto md:mt-8 md:max-w-7xl md:border-t-0 md:bg-transparent md:px-10 md:py-0">
         <div className="mx-auto flex max-w-lg items-center justify-between md:max-w-none">
           <BottomNavItem icon={<Home size={18} weight="Outline" />} label="Inicio" active={activeTab === 'Inicio'} onClick={() => setActiveTab('Inicio')} />
-          <BottomNavItem icon={<FileText size={18} weight="Outline" />} label="Diseños" active={activeTab === 'Diseños'} onClick={() => setActiveTab('Diseños')} />
-          <button onClick={onCreate} className="flex flex-col items-center gap-1 text-ink transition hover:text-muted" aria-label="Crear diseño">
-            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-ink text-paper shadow-sm">
-              <Plus size={21} weight="Outline" />
-            </span>
-            <span style={{ fontSize: '12px', lineHeight: '14px' }}>Crear</span>
-          </button>
+           <BottomNavItem icon={<FileText size={18} weight="Outline" />} label="Diseños" active={activeTab === 'Diseños'} onClick={onDesigns} />
           <BottomNavItem icon={<Box size={18} weight="Outline" />} label="Inventario" active={activeTab === 'Productos'} onClick={onInventory} />
           <BottomNavItem icon={<Briefcase size={18} weight="Outline" />} label="Negocio" active={activeTab === 'Negocio'} onClick={onBusiness} />
         </div>
@@ -128,26 +120,6 @@ function QuickLink({ icon, title, description, purple = false, onClick }: { icon
       </span>
       <ArrowRight className="shrink-0" size={19} weight="Outline" aria-hidden />
     </button>
-  )
-}
-
-function RecentDesign({ title, type, status, tone }: { title: string; type: string; status?: string; tone: 'dark' | 'warm' }) {
-  return (
-    <div className="flex items-center gap-3 py-4">
-      <div className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-xl p-2 ${tone === 'dark' ? 'bg-ink' : 'bg-acid-green'}`}>
-        <div className={`h-full w-full rounded-lg border ${tone === 'dark' ? 'border-acid-green/50 bg-ink' : 'border-ink/20 bg-paper'}`}>
-          <div className="mx-2 mt-2 h-1.5 rounded-full bg-current opacity-70" />
-          <div className="mx-2 mt-2 h-3 rounded bg-current opacity-30" />
-          <div className="mx-2 mt-1 h-1.5 w-1/2 rounded-full bg-current opacity-50" />
-        </div>
-      </div>
-      <div className="min-w-0 flex-1">
-        <h3 className="truncate text-sm font-semibold">{title}</h3>
-        <p className="mt-1 text-xs text-muted">{type}</p>
-        {status && <p className="mt-1 flex items-center gap-1 text-xs font-medium text-ink"><span className={`h-1.5 w-1.5 rounded-full ${status === 'Habilitado' ? 'bg-acid-green' : 'bg-muted'}`} />{status}</p>}
-      </div>
-      <button className="rounded-lg p-2 text-muted transition hover:bg-neutral hover:text-ink" aria-label={`Abrir ${title}`}><ArrowRight size={19} weight="Outline" /></button>
-    </div>
   )
 }
 

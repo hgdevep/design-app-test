@@ -22,6 +22,7 @@ export interface Design {
   status: DesignStatus
   htmlContent: string | null
   cssContent: string | null
+  showPaymentMethods: boolean | null
   thumbnailUrl: string | null
   publishedAt: string | null
   createdAt: string

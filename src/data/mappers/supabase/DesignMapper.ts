@@ -25,6 +25,7 @@ export type DesignSupabaseRow = {
   estado: Design['status']
   contenidoHtml: string | null
   contenidoCss: string | null
+  mostrarMetodosPagos: boolean | null
   miniaturaUrl: string | null
   fechaPublicacion: string | null
   fechaCreacion: string
@@ -64,6 +65,7 @@ export class DesignMapper {
       status: row.estado,
       htmlContent: row.contenidoHtml,
       cssContent: row.contenidoCss,
+      showPaymentMethods: row.mostrarMetodosPagos,
       thumbnailUrl: row.miniaturaUrl,
       publishedAt: row.fechaPublicacion,
       createdAt: row.fechaCreacion,

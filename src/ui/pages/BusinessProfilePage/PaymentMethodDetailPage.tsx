@@ -14,13 +14,24 @@ export function PaymentMethodDetailPage({ method, onBack, onEdit, onDelete }: Pa
   const [showDeleteSheet, setShowDeleteSheet] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [isExiting, setIsExiting] = useState(false)
+  const handleBack = () => {
+    if (isExiting) return
+    setIsExiting(true)
+    window.setTimeout(onBack, 280)
+  }
+  const handleEdit = () => {
+    if (isExiting) return
+    setIsExiting(true)
+    window.setTimeout(onEdit, 280)
+  }
 
   return (
-    <main className="screen-transition-forward min-h-screen bg-paper px-4 pb-8 pt-5 text-ink sm:px-8 sm:pt-8">
+    <main className={`${isExiting ? 'screen-transition-exit-right' : 'screen-transition-forward'} min-h-screen bg-paper px-4 pb-8 pt-5 text-ink sm:px-8 sm:pt-8`}>
       {isDeleting && <LoadingBackdrop label="Eliminando método de pago" />}
       <div className="mx-auto max-w-3xl">
         <header className="flex items-center gap-3">
-          <button type="button" onClick={onBack} aria-label="Volver" title="Volver" className="rounded-xl border border-ink/30 bg-paper p-3 text-ink transition hover:bg-ink/5">
+          <button type="button" onClick={handleBack} disabled={isExiting} aria-label="Volver" title="Volver" className="rounded-xl border border-ink/30 bg-paper p-3 text-ink transition hover:bg-ink/5 disabled:opacity-60">
             <ArrowLeft2 size={18} weight="Outline" aria-hidden />
           </button>
           <h1 className="truncate text-xl font-bold tracking-[-0.03em] sm:text-2xl">{method.type === 'PAGO_MOVIL' ? 'Pago móvil' : 'Transferencia'}</h1>
@@ -36,7 +47,7 @@ export function PaymentMethodDetailPage({ method, onBack, onEdit, onDelete }: Pa
 
         <p className="mt-2 text-sm text-muted">Toca cada opción para editarla.</p>
         <div className="mt-3 divide-y divide-border border-y border-border">
-          <DetailOption icon={<BankIcon size={20} weight="Outline" />} title="Información del método" description={method.type === 'PAGO_MOVIL' ? 'Banco, identificación y teléfono' : 'Banco, beneficiario y cuenta'} onClick={onEdit} />
+          <DetailOption icon={<BankIcon size={20} weight="Outline" />} title="Información del método" description={method.type === 'PAGO_MOVIL' ? 'Banco, identificación y teléfono' : 'Banco, beneficiario y cuenta'} onClick={handleEdit} />
           <DetailOption icon={<Trash size={20} weight="Outline" />} title="Eliminar método de pago" description="Quita este método de tu negocio" danger onClick={() => setShowDeleteSheet(true)} />
         </div>
         {error && <p className="mt-4 text-sm text-red-600" role="alert">{error}</p>}

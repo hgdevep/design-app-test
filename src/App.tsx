@@ -161,7 +161,7 @@ function App() {
   const paymentMethodsFetch = useFetch(
     () => getPaymentMethods.execute(businessProfile?.id ?? ''),
     {
-      enabled: Boolean(session && businessProfile && (path === RoutePath.BusinessProfilePaymentMethods || path === RoutePath.BusinessProfilePaymentMethod || path === RoutePath.BusinessProfilePaymentMethodEdit)),
+      enabled: Boolean(session && businessProfile && (path === RoutePath.BusinessProfilePaymentMethods || path === RoutePath.BusinessProfilePaymentMethod || path === RoutePath.BusinessProfilePaymentMethodEdit || path === RoutePath.DesignView)),
       cacheKey: `${session?.user.id ?? 'anonymous'}:${businessProfile?.id ?? 'business'}:payment-methods`,
     },
   )
@@ -258,6 +258,7 @@ function App() {
   if (isPaymentPath && paymentBanksFetch.error) return <DataError title="No se pudieron cargar los bancos" message={paymentBanksFetch.error.message} />
   if (isPaymentPath && paymentMethodsFetch.error) return <DataError title="No se pudieron cargar los métodos de pago" message={paymentMethodsFetch.error.message} />
   if (isPaymentPath && (paymentBanksFetch.isLoading || paymentMethodsFetch.isLoading)) return <BusinessProfileSkeleton variant="edit" />
+  if (isDesignViewPath && paymentMethodsFetch.error) return <DataError title="No se pudieron cargar los métodos de pago" message={paymentMethodsFetch.error.message} />
   if ((path === RoutePath.BusinessProfilePaymentMethod || path === RoutePath.BusinessProfilePaymentMethodEdit) && !currentPaymentMethod) return <DataError title="No se encontró el método de pago" message="Este método ya no está disponible." />
   if (isInventoryPath && businessError) return <DataError message={businessError} />
   if (isInventoryPath && !businessProfile) return <InventorySkeleton />
@@ -270,6 +271,7 @@ function App() {
   if ((isDesignDetailPath || isDesignViewPath) && designsFetch.data && !currentDesign) return <DataError title="No se encontró el diseño" message="Este diseño no está disponible para tu negocio." />
   if (isDesignViewPath && itemsFetch.error) return <DataError title="No se pudieron cargar los productos" message={itemsFetch.error.message} />
   if (isDesignViewPath && itemsFetch.isLoading) return <DesignsSkeleton />
+  if (isDesignViewPath && paymentMethodsFetch.isLoading) return <DesignsSkeleton />
   if ((isKitsPath || isKitDetailPath) && kitsFetch.error) return <DataError title="No se pudieron cargar los kits" message={kitsFetch.error.message} />
   if ((isKitsPath || isKitDetailPath) && kitsFetch.isLoading) return <DesignsSkeleton />
   if (isKitDetailPath && kitsFetch.data && !currentKit) return <DataError title="No se encontró el kit" message="Este kit no está disponible para tu negocio." />
@@ -350,7 +352,7 @@ function App() {
         {path === RoutePath.Designs && <DesignsHubPage onBack={() => navigate(RoutePath.Home)} onOpenIndividuals={() => navigate(RoutePath.IndividualDesigns)} onOpenKits={() => navigate(RoutePath.Kits)} />}
         {path === RoutePath.IndividualDesigns && designsFetch.data && <DesignsPage designs={designsFetch.data} onBack={() => navigate(RoutePath.Designs)} onOpenDesign={(id) => navigate(`/designs/${id}` as RoutePath)} />}
         {path === RoutePath.Design && currentDesign && <DesignDetailPage design={currentDesign} onBack={() => navigate(RoutePath.IndividualDesigns)} onView={() => navigate(`/designs/${currentDesign.id}/view` as RoutePath)} />}
-        {path === RoutePath.DesignView && currentDesign && <DesignViewPage design={currentDesign} products={itemsFetch.data ?? []} onBack={() => navigate(`/designs/${currentDesign.id}` as RoutePath)} />}
+         {path === RoutePath.DesignView && currentDesign && businessProfile && <DesignViewPage design={currentDesign} products={itemsFetch.data ?? []} paymentMethods={paymentMethodsFetch.data ?? []} businessName={businessProfile.name} primaryColor={businessProfile.visualIdentity.colors.find((color) => color.isPrimary)?.value ?? '#A3F52B'} secondaryColor={businessProfile.visualIdentity.colors.find((color) => !color.isPrimary)?.value ?? '#111111'} onBack={() => navigate(`/designs/${currentDesign.id}` as RoutePath)} />}
         {path === RoutePath.Kits && kitsFetch.data && <KitsPage kits={kitsFetch.data} onBack={() => navigate(RoutePath.Designs)} onOpenKit={(id) => navigate(`/designs/kits/${id}` as RoutePath)} />}
         {path === RoutePath.Kit && currentKit && <KitDetailPage kit={currentKit} onBack={() => navigate(RoutePath.Kits)} />}
        {path === RoutePath.Inventory && itemsFetch.error ? <DataError message={itemsFetch.error.message} /> : path === RoutePath.Inventory && itemsFetch.data && <InventoryPage items={itemsFetch.data} onBack={() => navigate(RoutePath.Home)} onAdd={() => navigate(RoutePath.InventoryAdd)} onOpenItem={(id) => navigate(`/manage/inventory/item/${id}` as RoutePath)} />}

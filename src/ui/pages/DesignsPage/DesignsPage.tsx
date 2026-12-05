@@ -4,6 +4,8 @@ import type { Design, DesignModality, DesignStatus } from '@/data/entities/Desig
 import type { Item } from '@/data/entities/Item'
 import { Input } from '@/ui/components/Input'
 import { DesignListRow } from '@/ui/components/DesignListRow'
+import { CategoryDesignViewPage } from '@/ui/pages/DesignPages/DesignViewPage'
+import type { PaymentMethod } from '@/data/entities/PaymentMethod'
 
 type DesignsPageProps = {
   designs: Design[]
@@ -131,22 +133,8 @@ export function DesignDetailPage({ design, onBack, onView }: { design: Design; o
   )
 }
 
-export function DesignViewPage({ design, products, onBack }: { design: Design; products: Item[]; onBack: () => void }) {
-  const [isExiting, setIsExiting] = useState(false)
-
-  const handleBack = () => {
-    setIsExiting(true)
-    window.setTimeout(onBack, 280)
-  }
-
-  return (
-    <main className={`${isExiting ? 'screen-transition-exit-right' : 'screen-transition-forward'} relative h-[100dvh] overflow-hidden bg-paper`}>
-      <iframe title={`Diseño completo: ${design.name}`} srcDoc={buildDesignDocument(design, true, products)} sandbox="" className="h-full w-full border-0 bg-paper" />
-      <button type="button" onClick={handleBack} disabled={isExiting} aria-label="Volver al detalle" title="Volver al detalle" className="absolute left-4 top-4 z-10 rounded-xl border border-ink/20 bg-paper/90 p-3 text-ink shadow-sm backdrop-blur transition hover:bg-paper disabled:opacity-60 sm:left-8 sm:top-8">
-        <ArrowLeft2 size={18} weight="Outline" aria-hidden />
-      </button>
-    </main>
-  )
+export function DesignViewPage({ design, products, paymentMethods, businessName, primaryColor, secondaryColor, onBack }: { design: Design; products: Item[]; paymentMethods: PaymentMethod[]; businessName: string; primaryColor: string; secondaryColor: string; onBack: () => void }) {
+  return <CategoryDesignViewPage design={design} products={products} paymentMethods={paymentMethods} businessName={businessName} primaryColor={primaryColor} secondaryColor={secondaryColor} onBack={onBack} />
 }
 
 function DesignPreview({ design, large = false }: { design: Design; large?: boolean }) {

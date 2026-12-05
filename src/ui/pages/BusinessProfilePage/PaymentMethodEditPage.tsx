@@ -30,6 +30,7 @@ export function PaymentMethodEditPage({ method, banks, onBack, onSave }: Payment
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [touched, setTouched] = useState<Record<string, boolean>>({})
+  const [isExiting, setIsExiting] = useState(false)
   const selectedBank = banks.find((bank) => bank.id === form.bankId)
 
   const updateForm = (changes: Partial<PaymentMethodFormState>, field?: string) => {
@@ -68,17 +69,22 @@ export function PaymentMethodEditPage({ method, banks, onBack, onSave }: Payment
       .catch((saveError: unknown) => setError(saveError instanceof Error ? saveError.message : 'No se pudieron guardar los cambios.'))
       .finally(() => setIsSaving(false))
   }
+  const handleBack = () => {
+    if (isExiting) return
+    setIsExiting(true)
+    window.setTimeout(onBack, 280)
+  }
   const isComplete = Boolean(form.bankId && form.identification.trim() && (form.type === 'PAGO_MOVIL' ? form.phone.trim() : form.beneficiary.trim() && form.accountNumber.trim()))
   const identificationValid = form.identificationType === 'CEDULA' ? /^[0-9]{5,9}$/.test(form.identification.trim()) : /^[VJ][0-9]{5,9}$/.test(form.identification.trim().toUpperCase())
   const phoneValid = /^04[0-9]{9}$/.test(form.phone.replace(/\D/g, ''))
   const accountValid = /^[0-9]{20}$/.test(form.accountNumber.replace(/\D/g, ''))
 
   return (
-    <main className="min-h-screen bg-paper px-4 pb-24 pt-5 text-ink sm:px-8 sm:pt-8">
+    <main className={`${isExiting ? 'screen-transition-exit-right' : 'screen-transition-forward'} min-h-screen bg-paper px-4 pb-24 pt-5 text-ink sm:px-8 sm:pt-8`}>
       {isSaving && <LoadingBackdrop label="Actualizando método de pago" />}
       <div className="mx-auto max-w-3xl">
         <header className="flex items-center gap-4">
-          <button type="button" onClick={onBack} aria-label="Volver" title="Volver" className="rounded-xl border border-ink/30 bg-paper p-3 text-ink transition hover:bg-ink/5">
+          <button type="button" onClick={handleBack} disabled={isExiting} aria-label="Volver" title="Volver" className="rounded-xl border border-ink/30 bg-paper p-3 text-ink transition hover:bg-ink/5 disabled:opacity-60">
             <ArrowLeft2 size={18} weight="Outline" aria-hidden />
           </button>
           <h1 className="text-2xl font-bold tracking-[-0.04em]">Información del método</h1>

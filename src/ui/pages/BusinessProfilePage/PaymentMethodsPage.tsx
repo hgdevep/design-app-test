@@ -37,6 +37,17 @@ const emptyForm: FormState = {
 
 export function PaymentMethodsPage({ banks, methods, onBack, onOpenPaymentMethod, onCreate }: PaymentMethodsPageProps) {
   const [isAdding, setIsAdding] = useState(false)
+  const [isExiting, setIsExiting] = useState(false)
+  const handleBack = () => {
+    if (isExiting) return
+    setIsExiting(true)
+    window.setTimeout(onBack, 280)
+  }
+  const handleOpen = (id: string) => {
+    if (isExiting) return
+    setIsExiting(true)
+    window.setTimeout(() => onOpenPaymentMethod(id), 280)
+  }
 
   if (isAdding) {
     return (
@@ -52,10 +63,11 @@ export function PaymentMethodsPage({ banks, methods, onBack, onOpenPaymentMethod
   }
 
   return (
-    <main className="min-h-screen bg-paper px-4 pb-24 pt-5 text-ink sm:px-8 sm:pt-8">
+    <>
+      <main className={`${isExiting ? 'screen-transition-exit-right' : 'screen-transition-forward'} min-h-screen bg-paper px-4 pb-24 pt-5 text-ink sm:px-8 sm:pt-8`}>
       <div className="mx-auto max-w-3xl">
         <header className="flex items-center gap-4">
-          <button type="button" onClick={onBack} aria-label="Volver" title="Volver" className="rounded-xl border border-ink/30 bg-paper p-3 text-ink transition hover:bg-ink/5">
+          <button type="button" onClick={handleBack} disabled={isExiting} aria-label="Volver" title="Volver" className="rounded-xl border border-ink/30 bg-paper p-3 text-ink transition hover:bg-ink/5 disabled:opacity-60">
             <ArrowLeft2 size={18} weight="Outline" aria-hidden />
           </button>
           <h1 className="text-2xl font-bold tracking-[-0.04em]">Métodos de pago</h1>
@@ -71,11 +83,12 @@ export function PaymentMethodsPage({ banks, methods, onBack, onOpenPaymentMethod
           )}
           <div className="space-y-3">
             {methods.map((method) => (
-              <PaymentMethodCard key={method.id} method={method} onOpen={() => onOpenPaymentMethod(method.id)} />
+              <PaymentMethodCard key={method.id} method={method} onOpen={() => handleOpen(method.id)} />
             ))}
           </div>
         </section>
       </div>
+      </main>
       <div className="fixed inset-x-0 bottom-0 z-20 bg-paper p-0 shadow-[0_-4px_16px_rgba(17,17,17,0.08)]" style={{ bottom: 'calc(var(--keyboard-offset, 0px) + env(safe-area-inset-bottom, 0px))' }}>
         <div className="mx-auto max-w-3xl">
           <button type="button" onClick={() => setIsAdding(true)} disabled={banks.length === 0} className="flex h-14 w-full items-center justify-center gap-2 rounded-none bg-ink px-5 text-sm font-bold text-paper transition hover:bg-ink/85 disabled:cursor-not-allowed disabled:opacity-40 focus:outline-none focus:ring-2 focus:ring-creative-purple focus:ring-offset-2">
@@ -84,7 +97,7 @@ export function PaymentMethodsPage({ banks, methods, onBack, onOpenPaymentMethod
           </button>
         </div>
       </div>
-    </main>
+    </>
   )
 }
 
@@ -100,12 +113,14 @@ export function PaymentMethodWizard({ banks, onBack, onCreate, initialForm, init
   const [showBankSheet, setShowBankSheet] = useState(false)
   const [showIdentificationSheet, setShowIdentificationSheet] = useState(false)
   const [touched, setTouched] = useState<Partial<Record<PaymentField, boolean>>>({})
+  const [isExiting, setIsExiting] = useState(false)
 
   const updateForm = (changes: Partial<FormState>) => setForm((current) => ({ ...current, ...changes }))
   const touchField = (field: PaymentField) => setTouched((current) => ({ ...current, [field]: true }))
   const goBack = () => {
     if (step === 1) {
-      onBack()
+      setIsExiting(true)
+      window.setTimeout(onBack, 280)
       return
     }
     setTransitionDirection('backward')
@@ -169,8 +184,9 @@ export function PaymentMethodWizard({ banks, onBack, onCreate, initialForm, init
   }
 
   return (
-    <main className="min-h-screen overflow-x-clip bg-paper px-4 pb-28 pt-5 text-ink sm:px-8 sm:pt-8">
+    <>
       {isSaving && <LoadingBackdrop label="Guardando método de pago" />}
+      <main className={`${isExiting ? 'screen-transition-exit-right' : 'screen-transition-forward'} min-h-screen overflow-x-clip bg-paper px-4 pb-28 pt-5 text-ink sm:px-8 sm:pt-8`}>
       <div className="mx-auto max-w-3xl">
         <header className="relative flex items-center">
           <button type="button" onClick={goBack} aria-label="Volver" title="Volver" className="rounded-xl border border-ink/30 bg-paper p-3 text-ink transition hover:bg-ink/5">
@@ -190,6 +206,7 @@ export function PaymentMethodWizard({ banks, onBack, onCreate, initialForm, init
         {error && <p className="mt-4 text-center text-sm text-red-700" role="alert">{error}</p>}
       </div>
 
+      </main>
       {step > 1 && (
         <div className="fixed inset-x-0 z-20 bg-paper p-0 shadow-[0_-4px_16px_rgba(17,17,17,0.08)]" style={{ bottom: 'calc(var(--keyboard-offset, 0px) + env(safe-area-inset-bottom, 0px))' }}>
           <div className="mx-auto max-w-3xl">
@@ -201,7 +218,7 @@ export function PaymentMethodWizard({ banks, onBack, onCreate, initialForm, init
       )}
       {showBankSheet && <BankSheet banks={banks} selected={form.bankId} onClose={() => setShowBankSheet(false)} onSelect={(bankId) => { updateForm({ bankId }); touchField('bank'); setShowBankSheet(false) }} />}
       {showIdentificationSheet && <IdentificationSheet selected={form.identificationType} onClose={() => setShowIdentificationSheet(false)} onSelect={(identificationType) => { updateForm({ identificationType }); touchField('identification'); setShowIdentificationSheet(false) }} />}
-    </main>
+    </>
   )
 }
 

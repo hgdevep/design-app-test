@@ -6,6 +6,7 @@ export enum RoutePath {
   Designs = '/designs',
   IndividualDesigns = '/designs/individuals',
   Design = '/designs/:id',
+  DesignView = '/designs/:id/view',
   Kits = '/designs/kits',
   Kit = '/designs/kits/:id',
   Inventory = '/manage/inventory',
@@ -30,6 +31,7 @@ export class Router {
   }
 
   currentPath(): RoutePath {
+    if (window.location.pathname.startsWith('/designs/') && window.location.pathname.endsWith('/view')) return RoutePath.DesignView
     if (window.location.pathname.startsWith('/designs/kits/')) return RoutePath.Kit
     if (window.location.pathname === '/designs/kits') return RoutePath.Kits
     if (window.location.pathname === '/designs/individuals') return RoutePath.IndividualDesigns

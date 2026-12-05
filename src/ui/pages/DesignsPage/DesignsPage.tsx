@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
-import { ArrowLeft2, FileText, Search } from 'reicon-react'
+import { ArrowLeft2, Eye, FileText, Search } from 'reicon-react'
 import type { Design, DesignModality, DesignStatus } from '@/data/entities/Design'
+import type { Item } from '@/data/entities/Item'
 import { Input } from '@/ui/components/Input'
 import { DesignListRow } from '@/ui/components/DesignListRow'
 
@@ -68,7 +69,7 @@ export function DesignsPage({ designs, onBack, onOpenDesign }: DesignsPageProps)
   )
 }
 
-export function DesignDetailPage({ design, onBack }: { design: Design; onBack: () => void }) {
+export function DesignDetailPage({ design, onBack, onView }: { design: Design; onBack: () => void; onView: () => void }) {
   const hasDigitalStats = design.stats && (design.modality === 'DIGITAL' || design.modality === 'BOTH')
   const [isExiting, setIsExiting] = useState(false)
 
@@ -78,7 +79,8 @@ export function DesignDetailPage({ design, onBack }: { design: Design; onBack: (
   }
 
   return (
-    <main className={`${isExiting ? 'screen-transition-exit-right' : 'screen-transition-forward'} min-h-screen bg-paper px-4 py-5 text-ink sm:px-8 sm:py-8`}>
+    <>
+      <main className={`${isExiting ? 'screen-transition-exit-right' : 'screen-transition-forward'} min-h-screen bg-paper px-4 pb-24 py-5 text-ink sm:px-8 sm:py-8`}>
       <div className="mx-auto max-w-5xl">
         <header className="flex items-center gap-4">
           <button type="button" onClick={handleBack} disabled={isExiting} aria-label="Volver a diseños" title="Volver a diseños" className="rounded-xl border border-ink/30 bg-paper p-3 transition hover:bg-ink/5 disabled:opacity-60">
@@ -115,8 +117,34 @@ export function DesignDetailPage({ design, onBack }: { design: Design; onBack: (
             <p className="mt-3 text-xs text-muted">También registramos la última visualización para ayudarte a entender el interés por este diseño.</p>
           </section>
         )}
-
       </div>
+      </main>
+      <div className="fixed inset-x-0 bottom-0 z-20 bg-paper p-0 shadow-[0_-4px_16px_rgba(17,17,17,0.08)]" style={{ bottom: 'calc(var(--keyboard-offset, 0px) + env(safe-area-inset-bottom, 0px))' }}>
+        <div className="mx-auto max-w-5xl">
+          <button type="button" onClick={onView} className="flex h-14 w-full items-center justify-center gap-2 bg-ink px-5 text-sm font-bold text-paper transition hover:bg-ink/85 focus:outline-none focus:ring-2 focus:ring-creative-purple focus:ring-offset-2">
+            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-acid-green text-ink"><Eye size={16} weight="Outline" aria-hidden /></span>
+            Ver diseño
+          </button>
+        </div>
+      </div>
+    </>
+  )
+}
+
+export function DesignViewPage({ design, products, onBack }: { design: Design; products: Item[]; onBack: () => void }) {
+  const [isExiting, setIsExiting] = useState(false)
+
+  const handleBack = () => {
+    setIsExiting(true)
+    window.setTimeout(onBack, 280)
+  }
+
+  return (
+    <main className={`${isExiting ? 'screen-transition-exit-right' : 'screen-transition-forward'} relative h-[100dvh] overflow-hidden bg-paper`}>
+      <iframe title={`Diseño completo: ${design.name}`} srcDoc={buildDesignDocument(design, true, products)} sandbox="" className="h-full w-full border-0 bg-paper" />
+      <button type="button" onClick={handleBack} disabled={isExiting} aria-label="Volver al detalle" title="Volver al detalle" className="absolute left-4 top-4 z-10 rounded-xl border border-ink/20 bg-paper/90 p-3 text-ink shadow-sm backdrop-blur transition hover:bg-paper disabled:opacity-60 sm:left-8 sm:top-8">
+        <ArrowLeft2 size={18} weight="Outline" aria-hidden />
+      </button>
     </main>
   )
 }
@@ -135,9 +163,27 @@ function DesignPreview({ design, large = false }: { design: Design; large?: bool
   )
 }
 
-function buildDesignDocument(design: Design): string {
-  if (!design.cssContent) return design.htmlContent ?? ''
-  return `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${design.cssContent}</style></head><body>${design.htmlContent}</body></html>`
+function buildDesignDocument(design: Design, hideScroll = false, products: Item[] = []): string {
+  if (!hideScroll && !design.cssContent) return design.htmlContent ?? ''
+  const scrollCss = hideScroll ? 'html,body{scrollbar-width:none}html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}' : ''
+  const html = (design.htmlContent ?? '').replaceAll('{{products}}', renderProducts(products))
+  return `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${design.cssContent ?? ''}${scrollCss}</style></head><body>${html}</body></html>`
+}
+
+function renderProducts(products: Item[]): string {
+  if (products.length === 0) return '<div class="product"><div class="product-info"><h3>Sin productos publicados</h3><p>Los productos del negocio aparecerán aquí.</p></div></div>'
+  return products.map((product) => {
+    const description = product.characteristics.map((characteristic) => characteristic.text).join(', ')
+    return `<article class="product"><div class="product-info"><h3>${escapeHtml(product.name)}</h3><p>${escapeHtml(description || product.categoria)}</p></div><strong>${formatPrice(product.price, product.currency)}</strong></article>`
+  }).join('')
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ?? character)
+}
+
+function formatPrice(price: number, currency: string): string {
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(price)
 }
 
 function DesignBadge({ children, tone = 'purple' }: { children: string; tone?: 'purple' | 'green' | 'neutral' }) {

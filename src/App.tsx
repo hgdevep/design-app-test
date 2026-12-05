@@ -42,7 +42,7 @@ import { useEnsureFocusedInputVisible } from '@/ui/hooks/useEnsureFocusedInputVi
 import { useFetch } from '@/ui/hooks/useFetch'
 import { SupabaseDesignRepository } from '@/data/repositories/supabase/SupabaseDesignRepository'
 import { SupabaseDesignKitRepository } from '@/data/repositories/supabase/SupabaseDesignKitRepository'
-import { DesignsPage, DesignDetailPage } from '@/ui/pages/DesignsPage/DesignsPage'
+import { DesignsPage, DesignDetailPage, DesignViewPage } from '@/ui/pages/DesignsPage/DesignsPage'
 import { DesignsHubPage } from '@/ui/pages/DesignsPage/DesignsHubPage'
 import { KitDetailPage, KitsPage } from '@/ui/pages/DesignsPage/KitsPage'
 import { DesignsSkeleton } from '@/ui/pages/DesignsPage/DesignsSkeleton'
@@ -89,7 +89,7 @@ const inventoryPaths = new Set<RoutePath>([
   RoutePath.InventoryItem,
   RoutePath.InventoryItemEdit,
 ])
-const designPaths = new Set<RoutePath>([RoutePath.Designs, RoutePath.IndividualDesigns, RoutePath.Design, RoutePath.Kits, RoutePath.Kit])
+const designPaths = new Set<RoutePath>([RoutePath.Designs, RoutePath.IndividualDesigns, RoutePath.Design, RoutePath.DesignView, RoutePath.Kits, RoutePath.Kit])
 
 function App() {
   useEnsureFocusedInputVisible()
@@ -146,6 +146,7 @@ function App() {
   const isDesignPath = designPaths.has(path)
   const isIndividualDesignsPath = path === RoutePath.IndividualDesigns
   const isDesignDetailPath = path === RoutePath.Design
+  const isDesignViewPath = path === RoutePath.DesignView
   const isKitsPath = path === RoutePath.Kits
   const isKitDetailPath = path === RoutePath.Kit
   const currentDesignId = getDesignId()
@@ -153,7 +154,7 @@ function App() {
   const itemsFetch = useFetch(
     () => getItems.execute(businessProfile?.id ?? ''),
     {
-      enabled: Boolean(session && businessProfile && isInventoryListPath),
+      enabled: Boolean(session && businessProfile && (isInventoryListPath || isDesignViewPath)),
       cacheKey: `${session?.user.id ?? 'anonymous'}:${businessProfile?.id ?? 'business'}:inventory`,
     },
   )
@@ -174,7 +175,7 @@ function App() {
   const designsFetch = useFetch(
     () => getDesigns.execute(businessProfile?.id ?? ''),
     {
-      enabled: Boolean(session && businessProfile && (isIndividualDesignsPath || isDesignDetailPath)),
+      enabled: Boolean(session && businessProfile && (isIndividualDesignsPath || isDesignDetailPath || isDesignViewPath)),
       cacheKey: `${session?.user.id ?? 'anonymous'}:${businessProfile?.id ?? 'business'}:designs`,
     },
   )
@@ -226,9 +227,11 @@ function App() {
   if (isInventoryListPath && itemsFetch.isLoading) return <InventorySkeleton />
   if (isInventoryPath && categoriesFetch.isLoading) return <InventorySkeleton />
   if (isInventoryItemPath && itemFetch.isLoading) return <InventorySkeleton />
-  if ((isIndividualDesignsPath || isDesignDetailPath) && designsFetch.error) return <DataError title="No se pudieron cargar los diseños" message={designsFetch.error.message} />
-  if ((isIndividualDesignsPath || isDesignDetailPath) && designsFetch.isLoading) return <DesignsSkeleton />
-  if (isDesignDetailPath && designsFetch.data && !currentDesign) return <DataError title="No se encontró el diseño" message="Este diseño no está disponible para tu negocio." />
+  if ((isIndividualDesignsPath || isDesignDetailPath || isDesignViewPath) && designsFetch.error) return <DataError title="No se pudieron cargar los diseños" message={designsFetch.error.message} />
+  if ((isIndividualDesignsPath || isDesignDetailPath || isDesignViewPath) && designsFetch.isLoading) return <DesignsSkeleton />
+  if ((isDesignDetailPath || isDesignViewPath) && designsFetch.data && !currentDesign) return <DataError title="No se encontró el diseño" message="Este diseño no está disponible para tu negocio." />
+  if (isDesignViewPath && itemsFetch.error) return <DataError title="No se pudieron cargar los productos" message={itemsFetch.error.message} />
+  if (isDesignViewPath && itemsFetch.isLoading) return <DesignsSkeleton />
   if ((isKitsPath || isKitDetailPath) && kitsFetch.error) return <DataError title="No se pudieron cargar los kits" message={kitsFetch.error.message} />
   if ((isKitsPath || isKitDetailPath) && kitsFetch.isLoading) return <DesignsSkeleton />
   if (isKitDetailPath && kitsFetch.data && !currentKit) return <DataError title="No se encontró el kit" message="Este kit no está disponible para tu negocio." />
@@ -291,7 +294,8 @@ function App() {
        {path === RoutePath.SignUp && <SignUpPage onBack={() => navigate(RoutePath.SignStart)} onCheckEmail={handleCheckEmail} onSubmit={handleSignUp} />}
         {path === RoutePath.Designs && <DesignsHubPage onBack={() => navigate(RoutePath.Home)} onOpenIndividuals={() => navigate(RoutePath.IndividualDesigns)} onOpenKits={() => navigate(RoutePath.Kits)} />}
         {path === RoutePath.IndividualDesigns && designsFetch.data && <DesignsPage designs={designsFetch.data} onBack={() => navigate(RoutePath.Designs)} onOpenDesign={(id) => navigate(`/designs/${id}` as RoutePath)} />}
-        {path === RoutePath.Design && currentDesign && <DesignDetailPage design={currentDesign} onBack={() => navigate(RoutePath.IndividualDesigns)} />}
+        {path === RoutePath.Design && currentDesign && <DesignDetailPage design={currentDesign} onBack={() => navigate(RoutePath.IndividualDesigns)} onView={() => navigate(`/designs/${currentDesign.id}/view` as RoutePath)} />}
+        {path === RoutePath.DesignView && currentDesign && <DesignViewPage design={currentDesign} products={itemsFetch.data ?? []} onBack={() => navigate(`/designs/${currentDesign.id}` as RoutePath)} />}
         {path === RoutePath.Kits && kitsFetch.data && <KitsPage kits={kitsFetch.data} onBack={() => navigate(RoutePath.Designs)} onOpenKit={(id) => navigate(`/designs/kits/${id}` as RoutePath)} />}
         {path === RoutePath.Kit && currentKit && <KitDetailPage kit={currentKit} onBack={() => navigate(RoutePath.Kits)} />}
        {path === RoutePath.Inventory && itemsFetch.error ? <DataError message={itemsFetch.error.message} /> : path === RoutePath.Inventory && itemsFetch.data && <InventoryPage items={itemsFetch.data} onBack={() => navigate(RoutePath.Home)} onAdd={() => navigate(RoutePath.InventoryAdd)} onOpenItem={(id) => navigate(`/manage/inventory/item/${id}` as RoutePath)} />}

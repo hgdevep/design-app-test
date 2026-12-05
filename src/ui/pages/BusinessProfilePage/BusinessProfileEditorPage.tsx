@@ -10,6 +10,7 @@ import { Button } from '@/ui/components/Button'
 import { FullSheetMenu } from '@/ui/components/FullSheetMenu'
 import { Input } from '@/ui/components/Input'
 import { LoadingBackdrop } from '@/ui/components/LoadingBackdrop'
+import { ValidatedInput } from '@/ui/components/ValidatedInput'
 import { useDebounce } from '@/ui/hooks/useDebounce'
 import { useImageTone } from '@/ui/hooks/useImageTone'
 import { useKeyboardInset } from '@/ui/hooks/useKeyboardInset'
@@ -286,12 +287,13 @@ function Progress({ current }: { current: Step }) {
 }
 
 function BusinessDetails({ draft, businessTypes, onChange, onActivityClick }: { draft: BusinessProfileDraft; businessTypes: BusinessType[]; onChange: (changes: Partial<BusinessProfileDraft>) => void; onActivityClick: () => void }) {
+  const [nameTouched, setNameTouched] = useState(false)
   return (
     <section className="mt-8">
       <h1 className="text-3xl font-bold tracking-[-0.04em] sm:text-4xl">Hablemos de tu negocio.</h1>
       <p className="mt-2 text-sm leading-6 text-muted">Comencemos con la información que identifica lo que haces.</p>
       <div className="mt-5 space-y-4">
-        <Field label="Nombre comercial"><Input value={draft.name} onChange={(event) => onChange({ name: event.target.value })} placeholder="Ej. Burger House" required /></Field>
+        <Field label="Nombre comercial"><ValidatedInput value={draft.name} onChange={(event) => { setNameTouched(true); onChange({ name: event.target.value }) }} placeholder="Ej. Burger House" required valid={draft.name.trim().length > 0} touched={nameTouched} error="Introduce el nombre comercial." /></Field>
         <div className="min-w-0">
           <ActivityField label="Actividad comercial" value={draft.activity} onClick={onActivityClick} />
            <div className="horizontal-scroll mt-2 flex gap-2 overflow-x-auto pb-1">{businessTypes.slice(0, 4).map((type) => <button key={type.id} type="button" onClick={() => onChange({ activity: type.name })} className={`shrink-0 rounded-full px-3 py-1.5 text-xs transition ${draft.activity === type.name ? 'bg-ink text-paper' : 'bg-neutral text-ink hover:bg-neutral/70'}`}>{type.name}</button>)}</div>

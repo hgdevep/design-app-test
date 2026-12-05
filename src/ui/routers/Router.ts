@@ -20,6 +20,9 @@ export enum RoutePath {
   BusinessProfileContactEdit = '/business/profile/edit/contact',
   BusinessProfileLocationEdit = '/business/profile/edit/location',
   BusinessProfileResourcesEdit = '/business/profile/edit/resources',
+  BusinessProfilePaymentMethods = '/business/profile/payment-methods',
+  BusinessProfilePaymentMethod = '/business/profile/payment-method/:id',
+  BusinessProfilePaymentMethodEdit = '/business/profile/payment-method/:id/edit',
   BusinessUpdated = '/business/updated',
 }
 
@@ -31,6 +34,8 @@ export class Router {
   }
 
   currentPath(): RoutePath {
+    if (window.location.pathname.startsWith('/business/profile/payment-method/') && window.location.pathname.endsWith('/edit')) return RoutePath.BusinessProfilePaymentMethodEdit
+    if (window.location.pathname.startsWith('/business/profile/payment-method/')) return RoutePath.BusinessProfilePaymentMethod
     if (window.location.pathname.startsWith('/designs/') && window.location.pathname.endsWith('/view')) return RoutePath.DesignView
     if (window.location.pathname.startsWith('/designs/kits/')) return RoutePath.Kit
     if (window.location.pathname === '/designs/kits') return RoutePath.Kits

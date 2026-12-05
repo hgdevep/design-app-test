@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowLeft2, ArrowRight, Box, ImagePlus, Sparkles, TickCircle } from 'reicon-react'
 import { Button } from '@/ui/components/Button'
 import { Input } from '@/ui/components/Input'
+import { ValidatedInput } from '@/ui/components/ValidatedInput'
 import { LoadingBackdrop } from '@/ui/components/LoadingBackdrop'
 import type { Category, ItemType as DatabaseItemType } from '@/data/entities/Category'
 import type { Item } from '@/data/entities/Item'
@@ -167,6 +168,10 @@ function TypeCard({ icon, title, description, onClick }: { icon: React.ReactNode
 function DetailsStep({ editing, type, categories, category, name, price, characteristics, onCategoryChange, onNameChange, onPriceChange, onCharacteristicsChange }: { editing: boolean; type: ItemType; categories: Category[]; category: string; name: string; price: string; characteristics: string[]; onCategoryChange: (value: string) => void; onNameChange: (value: string) => void; onPriceChange: (value: string) => void; onCharacteristicsChange: (value: string[]) => void }) {
   const { draggingIndex, setRowRef, startDrag } = useReorderableList(characteristics, onCharacteristicsChange)
   const isService = type === 'Servicio'
+  const [touched, setTouched] = useState({ category: false, name: false, price: false })
+  const categoryValid = category.trim().length > 0
+  const nameValid = name.trim().length > 0
+  const priceValid = Number(price) > 0
 
   return (
     <section className="mt-8">
@@ -174,15 +179,15 @@ function DetailsStep({ editing, type, categories, category, name, price, charact
       <p className="mt-2 text-sm text-muted">Esta información podrá utilizarse en tus diseños.</p>
       <div className="mt-7 grid gap-5">
         <div className="min-w-0">
-          <Field label="Categoría"><Input value={category} onChange={(event) => onCategoryChange(event.target.value)} placeholder={isService ? 'Ej. Bienestar y cuidado personal' : 'Ej. Hamburguesas'} required aria-required="true" /></Field>
+          <Field label="Categoría"><ValidatedInput value={category} onChange={(event) => { setTouched((current) => ({ ...current, category: true })); onCategoryChange(event.target.value) }} placeholder={isService ? 'Ej. Bienestar y cuidado personal' : 'Ej. Hamburguesas'} required aria-required="true" valid={categoryValid} touched={touched.category} error="Introduce una categoría." /></Field>
           <div className="horizontal-scroll mt-2 flex gap-2 overflow-x-auto pb-1">
             {categories.map((suggestion) => (
               <button key={suggestion.id} type="button" onClick={() => onCategoryChange(suggestion.name)} className={`shrink-0 rounded-full px-3 py-1.5 text-xs transition ${category === suggestion.name ? 'bg-ink text-paper' : 'bg-neutral text-ink hover:bg-neutral/70'}`}>{suggestion.name}</button>
             ))}
           </div>
         </div>
-        <Field label="Nombre"><Input value={name} onChange={(event) => onNameChange(event.target.value)} placeholder={isService ? 'Ej. Masaje relajante' : 'Ej. Hamburguesa clásica'} required aria-required="true" /></Field>
-        <Field label="Precio (USD)"><Input value={price} onChange={(event) => onPriceChange(event.target.value)} type="number" min="0.01" step="0.01" inputMode="decimal" placeholder={isService ? '35.00' : '0.00'} required aria-required="true" /></Field>
+        <Field label="Nombre"><ValidatedInput value={name} onChange={(event) => { setTouched((current) => ({ ...current, name: true })); onNameChange(event.target.value) }} placeholder={isService ? 'Ej. Masaje relajante' : 'Ej. Hamburguesa clásica'} required aria-required="true" valid={nameValid} touched={touched.name} error="Introduce un nombre." /></Field>
+        <Field label="Precio (USD)"><ValidatedInput value={price} onChange={(event) => { setTouched((current) => ({ ...current, price: true })); onPriceChange(event.target.value) }} type="number" min="0.01" step="0.01" inputMode="decimal" placeholder={isService ? '35.00' : '0.00'} required aria-required="true" valid={priceValid} touched={touched.price} error="El precio debe ser mayor que cero." /></Field>
       </div>
       <div className="mt-8 border-t border-border pt-6">
         <div className="flex items-center justify-between">

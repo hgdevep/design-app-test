@@ -19,10 +19,19 @@ import { BusinessProfilePage } from '@/ui/pages/BusinessProfilePage/BusinessProf
 import { BusinessProfileEditPage, BusinessSectionEditor } from '@/ui/pages/BusinessProfilePage/BusinessProfileEditPage'
 import { BusinessProfileSkeleton } from '@/ui/pages/BusinessProfilePage/BusinessProfileSkeleton'
 import { BusinessUpdatedPage } from '@/ui/pages/BusinessProfilePage/BusinessUpdatedPage'
+import { PaymentMethodsPage } from '@/ui/pages/BusinessProfilePage/PaymentMethodsPage'
+import { PaymentMethodDetailPage } from '@/ui/pages/BusinessProfilePage/PaymentMethodDetailPage'
+import { PaymentMethodEditPage } from '@/ui/pages/BusinessProfilePage/PaymentMethodEditPage'
 import { SupabaseBusinessProfileRepository } from '@/data/repositories/supabase/SupabaseBusinessProfileRepository'
+import { SupabasePaymentMethodRepository } from '@/data/repositories/supabase/SupabasePaymentMethodRepository'
 import { SupabaseBusinessTypeRepository } from '@/data/repositories/supabase/SupabaseBusinessTypeRepository'
 import { SupabaseItemRepository } from '@/data/repositories/supabase/SupabaseItemRepository'
 import { GetBusinessProfile } from '@/data/useCases/GetBusinessProfile'
+import { GetPaymentBanks } from '@/data/useCases/GetPaymentBanks'
+import { GetPaymentMethods } from '@/data/useCases/GetPaymentMethods'
+import { CreatePaymentMethod } from '@/data/useCases/CreatePaymentMethod'
+import { DeletePaymentMethod } from '@/data/useCases/DeletePaymentMethod'
+import { UpdatePaymentMethod } from '@/data/useCases/UpdatePaymentMethod'
 import { SaveBusinessProfile } from '@/data/useCases/SaveBusinessProfile'
 import { DeleteBusinessVisualResource } from '@/data/useCases/DeleteBusinessVisualResource'
 import { CreateItem } from '@/data/useCases/CreateItem'
@@ -38,6 +47,7 @@ import { GetDesignKits } from '@/data/useCases/GetDesignKits'
 import type { CreateItemInput, UpdateItemInput } from '@/data/repositories/ItemRepository'
 import type { Item } from '@/data/entities/Item'
 import type { BusinessProfileDraft } from '@/data/entities/BusinessProfile'
+import type { CreatePaymentMethodInput, PaymentMethod } from '@/data/entities/PaymentMethod'
 import { useEnsureFocusedInputVisible } from '@/ui/hooks/useEnsureFocusedInputVisible'
 import { useFetch } from '@/ui/hooks/useFetch'
 import { SupabaseDesignRepository } from '@/data/repositories/supabase/SupabaseDesignRepository'
@@ -52,9 +62,15 @@ const authRepository = new SupabaseAuthRepository()
 const signIn = new SignIn(authRepository)
 const signUp = new SignUp(authRepository)
 const businessProfileRepository = new SupabaseBusinessProfileRepository()
+const paymentMethodRepository = new SupabasePaymentMethodRepository()
 const businessTypeRepository = new SupabaseBusinessTypeRepository()
 const itemRepository = new SupabaseItemRepository()
 const getBusinessProfile = new GetBusinessProfile(businessProfileRepository)
+const getPaymentBanks = new GetPaymentBanks(paymentMethodRepository)
+const getPaymentMethods = new GetPaymentMethods(paymentMethodRepository)
+const createPaymentMethod = new CreatePaymentMethod(paymentMethodRepository)
+const deletePaymentMethod = new DeletePaymentMethod(paymentMethodRepository)
+const updatePaymentMethod = new UpdatePaymentMethod(paymentMethodRepository)
 const saveBusinessProfile = new SaveBusinessProfile(businessProfileRepository)
 const deleteBusinessVisualResource = new DeleteBusinessVisualResource(businessProfileRepository)
 const createItem = new CreateItem(itemRepository)
@@ -78,6 +94,9 @@ const businessPaths = new Set<RoutePath>([
   RoutePath.BusinessProfileContactEdit,
   RoutePath.BusinessProfileLocationEdit,
   RoutePath.BusinessProfileResourcesEdit,
+  RoutePath.BusinessProfilePaymentMethods,
+  RoutePath.BusinessProfilePaymentMethod,
+  RoutePath.BusinessProfilePaymentMethodEdit,
 ])
 const businessTypePaths = new Set<RoutePath>([
   RoutePath.BusinessProfileEdit,
@@ -139,6 +158,17 @@ function App() {
   const businessTypes = businessTypesFetch.data ?? []
   const isBusinessLoading = businessProfileFetch.isLoading
   const businessError = businessProfileFetch.error?.message ?? null
+  const paymentMethodsFetch = useFetch(
+    () => getPaymentMethods.execute(businessProfile?.id ?? ''),
+    {
+      enabled: Boolean(session && businessProfile && (path === RoutePath.BusinessProfilePaymentMethods || path === RoutePath.BusinessProfilePaymentMethod || path === RoutePath.BusinessProfilePaymentMethodEdit)),
+      cacheKey: `${session?.user.id ?? 'anonymous'}:${businessProfile?.id ?? 'business'}:payment-methods`,
+    },
+  )
+  const paymentBanksFetch = useFetch(() => getPaymentBanks.execute(), {
+    enabled: Boolean(session && (path === RoutePath.BusinessProfilePaymentMethods || path === RoutePath.BusinessProfilePaymentMethod || path === RoutePath.BusinessProfilePaymentMethodEdit)),
+    cacheKey: 'payment-banks',
+  })
   const currentItemId = getInventoryItemId()
   const isInventoryPath = inventoryPaths.has(path)
   const isInventoryListPath = path === RoutePath.Inventory
@@ -195,6 +225,10 @@ function App() {
   )
   const currentDesign = designsFetch.data?.find((design) => design.id === currentDesignId)
   const currentKit = kitsFetch.data?.find((kit) => kit.id === currentKitId)
+  const currentPaymentMethodId = getPaymentMethodId()
+  const currentPaymentMethod = paymentMethodsFetch.data?.find((method) => method.id === currentPaymentMethodId)
+  const isPaymentMethodsPath = path === RoutePath.BusinessProfilePaymentMethods
+  const isPaymentPath = isPaymentMethodsPath || path === RoutePath.BusinessProfilePaymentMethod || path === RoutePath.BusinessProfilePaymentMethodEdit
 
   useEffect(() => {
     if (isAuthLoading) return
@@ -221,6 +255,10 @@ function App() {
     if (path === RoutePath.Home) return <DashboardSkeleton />
     return <BusinessProfileSkeleton variant={path === RoutePath.BusinessProfile ? 'profile' : 'edit'} />
   }
+  if (isPaymentPath && paymentBanksFetch.error) return <DataError title="No se pudieron cargar los bancos" message={paymentBanksFetch.error.message} />
+  if (isPaymentPath && paymentMethodsFetch.error) return <DataError title="No se pudieron cargar los métodos de pago" message={paymentMethodsFetch.error.message} />
+  if (isPaymentPath && (paymentBanksFetch.isLoading || paymentMethodsFetch.isLoading)) return <BusinessProfileSkeleton variant="edit" />
+  if ((path === RoutePath.BusinessProfilePaymentMethod || path === RoutePath.BusinessProfilePaymentMethodEdit) && !currentPaymentMethod) return <DataError title="No se encontró el método de pago" message="Este método ya no está disponible." />
   if (isInventoryPath && businessError) return <DataError message={businessError} />
   if (isInventoryPath && !businessProfile) return <InventorySkeleton />
   if (isInventoryPath && categoriesFetch.error) return <DataError message={categoriesFetch.error.message} />
@@ -260,6 +298,23 @@ function App() {
     return updatedProfile
   }
   const handleBusinessVisualResourceDelete = (resourceId: string) => deleteBusinessVisualResource.execute(resourceId)
+  const handleCreatePaymentMethod = async (input: Omit<CreatePaymentMethodInput, 'businessId'>): Promise<PaymentMethod> => {
+    if (!businessProfile) throw new Error('No se encontró el negocio')
+    const created = await createPaymentMethod.execute({ ...input, businessId: businessProfile.id })
+    paymentMethodsFetch.setData([...(paymentMethodsFetch.data ?? []), created])
+    return created
+  }
+  const handleDeletePaymentMethod = async (paymentMethodId: string): Promise<void> => {
+    if (!businessProfile) throw new Error('No se encontró el negocio')
+    await deletePaymentMethod.execute(businessProfile.id, paymentMethodId)
+    paymentMethodsFetch.setData((paymentMethodsFetch.data ?? []).filter((method) => method.id !== paymentMethodId))
+  }
+  const handleUpdatePaymentMethod = async (input: Omit<CreatePaymentMethodInput, 'businessId'>): Promise<PaymentMethod> => {
+    if (!businessProfile || !currentPaymentMethodId) throw new Error('No se encontró el método de pago')
+    const updated = await updatePaymentMethod.execute(businessProfile.id, currentPaymentMethodId, input)
+    paymentMethodsFetch.setData((paymentMethodsFetch.data ?? []).map((method) => method.id === updated.id ? updated : method))
+    return updated
+  }
   const handleCreateItem = async (input: Omit<CreateItemInput, 'negocioId'>): Promise<Item> => {
     if (!businessProfile) throw new Error('No se encontró el negocio')
     const created = await createItem.execute({ ...input, negocioId: businessProfile.id })
@@ -302,14 +357,17 @@ function App() {
        {path === RoutePath.InventoryAdd && categoriesFetch.data && <AddInventoryPage categories={categoriesFetch.data} onBack={() => navigate(RoutePath.Inventory)} onSave={handleCreateItem} />}
        {path === RoutePath.InventoryItem && itemFetch.error ? <DataError message={itemFetch.error.message} /> : path === RoutePath.InventoryItem && itemFetch.data && <InventoryItemPage item={itemFetch.data} onBack={() => navigate(RoutePath.Inventory)} onDelete={handleDeleteItem} onEdit={(section) => navigate(`/manage/inventory/item/${currentItemId}/edit/${section}` as RoutePath)} />}
        {path === RoutePath.InventoryItemEdit && itemFetch.data && categoriesFetch.data && <EditInventoryPage item={itemFetch.data} categories={categoriesFetch.data} section={window.location.pathname.split('/').pop() ?? 'general'} onBack={() => navigate(`/manage/inventory/item/${currentItemId}` as RoutePath)} onSave={handleUpdateItem} onAddImages={handleAddItemImages} />}
-       {path === RoutePath.BusinessProfile && businessProfile && <BusinessProfilePage profile={businessProfile} onHome={() => navigate(RoutePath.Home)} onEdit={() => navigate(RoutePath.BusinessProfileEdit)} onEditVisual={() => navigate(RoutePath.BusinessProfileVisualEdit)} onEditSection={(section) => navigate(section === 'general' ? RoutePath.BusinessProfileGeneralEdit : section === 'contact' ? RoutePath.BusinessProfileContactEdit : section === 'location' ? RoutePath.BusinessProfileLocationEdit : RoutePath.BusinessProfileResourcesEdit)} />}
+        {path === RoutePath.BusinessProfile && businessProfile && <BusinessProfilePage profile={businessProfile} onHome={() => navigate(RoutePath.Home)} onEdit={() => navigate(RoutePath.BusinessProfileEdit)} onEditVisual={() => navigate(RoutePath.BusinessProfileVisualEdit)} onEditSection={(section) => navigate(section === 'general' ? RoutePath.BusinessProfileGeneralEdit : section === 'contact' ? RoutePath.BusinessProfileContactEdit : section === 'location' ? RoutePath.BusinessProfileLocationEdit : section === 'payments' ? RoutePath.BusinessProfilePaymentMethods : RoutePath.BusinessProfileResourcesEdit)} />}
         {path === RoutePath.BusinessProfileEdit && businessProfile && <BusinessProfileEditPage profile={businessProfile} businessTypes={businessTypes} isBusinessTypesLoading={businessTypesFetch.isLoading} onBack={() => navigate(RoutePath.BusinessProfile)} onComplete={() => navigate(RoutePath.BusinessUpdated)} onSave={handleBusinessSave} onDeleteLogo={handleBusinessVisualResourceDelete} />}
         {path === RoutePath.BusinessUpdated && <BusinessUpdatedPage onViewBusiness={() => navigate(RoutePath.BusinessProfile)} onGoHome={() => navigate(RoutePath.Home)} />}
         {path === RoutePath.BusinessProfileVisualEdit && businessProfile && <BusinessSectionEditor profile={businessProfile} step={2} businessTypes={businessTypes} isBusinessTypesLoading={businessTypesFetch.isLoading} onBack={() => navigate(RoutePath.BusinessProfile)} onSave={handleBusinessSave} onDeleteLogo={handleBusinessVisualResourceDelete} />}
         {path === RoutePath.BusinessProfileGeneralEdit && businessProfile && <BusinessSectionEditor profile={businessProfile} step={1} businessTypes={businessTypes} isBusinessTypesLoading={businessTypesFetch.isLoading} onBack={() => navigate(RoutePath.BusinessProfile)} onSave={handleBusinessSave} />}
         {path === RoutePath.BusinessProfileContactEdit && businessProfile && <BusinessSectionEditor profile={businessProfile} step={3} businessTypes={businessTypes} isBusinessTypesLoading={businessTypesFetch.isLoading} onBack={() => navigate(RoutePath.BusinessProfile)} onSave={handleBusinessSave} />}
         {path === RoutePath.BusinessProfileLocationEdit && businessProfile && <BusinessSectionEditor profile={businessProfile} step={3} businessTypes={businessTypes} isBusinessTypesLoading={businessTypesFetch.isLoading} onBack={() => navigate(RoutePath.BusinessProfile)} onSave={handleBusinessSave} />}
-        {path === RoutePath.BusinessProfileResourcesEdit && businessProfile && <BusinessSectionEditor profile={businessProfile} step={2} businessTypes={businessTypes} isBusinessTypesLoading={businessTypesFetch.isLoading} onBack={() => navigate(RoutePath.BusinessProfile)} onSave={handleBusinessSave} onDeleteLogo={handleBusinessVisualResourceDelete} />}
+         {path === RoutePath.BusinessProfileResourcesEdit && businessProfile && <BusinessSectionEditor profile={businessProfile} step={2} businessTypes={businessTypes} isBusinessTypesLoading={businessTypesFetch.isLoading} onBack={() => navigate(RoutePath.BusinessProfile)} onSave={handleBusinessSave} onDeleteLogo={handleBusinessVisualResourceDelete} />}
+         {path === RoutePath.BusinessProfilePaymentMethods && businessProfile && paymentBanksFetch.data && paymentMethodsFetch.data && <PaymentMethodsPage banks={paymentBanksFetch.data} methods={paymentMethodsFetch.data} onBack={() => navigate(RoutePath.BusinessProfile)} onOpenPaymentMethod={(id) => navigate(`/business/profile/payment-method/${id}` as RoutePath)} onCreate={handleCreatePaymentMethod} />}
+         {path === RoutePath.BusinessProfilePaymentMethod && currentPaymentMethod && <PaymentMethodDetailPage method={currentPaymentMethod} onBack={() => navigate(RoutePath.BusinessProfilePaymentMethods)} onEdit={() => navigate(`/business/profile/payment-method/${currentPaymentMethod.id}/edit` as RoutePath)} onDelete={() => handleDeletePaymentMethod(currentPaymentMethod.id)} />}
+         {path === RoutePath.BusinessProfilePaymentMethodEdit && currentPaymentMethod && paymentBanksFetch.data && <PaymentMethodEditPage method={currentPaymentMethod} banks={paymentBanksFetch.data} onBack={() => navigate(`/business/profile/payment-method/${currentPaymentMethod.id}` as RoutePath)} onSave={handleUpdatePaymentMethod} />}
     </div>
   )
 }
@@ -326,6 +384,11 @@ function getDesignId(): string | null {
 
 function getKitId(): string | null {
   const match = window.location.pathname.match(/^\/designs\/kits\/([^/]+)/)
+  return match?.[1] ?? null
+}
+
+function getPaymentMethodId(): string | null {
+  const match = window.location.pathname.match(/^\/business\/profile\/payment-method\/([^/]+)/)
   return match?.[1] ?? null
 }
 

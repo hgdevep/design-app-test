@@ -11,6 +11,7 @@ import {
   Plus,
   Store,
   User,
+  Wallet,
 } from 'reicon-react'
 
 type BusinessProfilePageProps = {
@@ -18,7 +19,7 @@ type BusinessProfilePageProps = {
   onHome: () => void
   onEdit: () => void
   onEditVisual: () => void
-  onEditSection: (section: 'general' | 'contact' | 'location' | 'resources') => void
+  onEditSection: (section: 'general' | 'contact' | 'location' | 'resources' | 'payments') => void
 }
 
 const commercialLinks = [
@@ -26,6 +27,7 @@ const commercialLinks = [
   { title: 'Contacto y redes sociales', description: 'WhatsApp, Instagram y otros canales', icon: User, section: 'contact' as const },
   { title: 'Ubicación y horarios', description: 'Dirección y atención al público', icon: MapPoint, section: 'location' as const },
   { title: 'Recursos visuales', description: 'Fotografías de tu negocio', icon: Image, section: 'resources' as const },
+  { title: 'Métodos de pago', description: 'Pago móvil y transferencias', icon: Wallet, section: 'payments' as const },
 ]
 
 export function BusinessProfilePage({ profile, onHome, onEdit, onEditVisual, onEditSection }: BusinessProfilePageProps) {

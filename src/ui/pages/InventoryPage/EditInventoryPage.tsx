@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft2, ImagePlus } from 'reicon-react'
 import { Input } from '@/ui/components/Input'
+import { ValidatedInput } from '@/ui/components/ValidatedInput'
 import { LoadingBackdrop } from '@/ui/components/LoadingBackdrop'
 import type { Category } from '@/data/entities/Category'
 import type { Item } from '@/data/entities/Item'
@@ -43,6 +44,7 @@ function GeneralEditor({ item, categories, onSave }: { item: Item; categories: C
   const [name, setName] = useState(item.name)
   const [price, setPrice] = useState(String(item.price))
   const [error, setError] = useState<string | null>(null)
+  const [touched, setTouched] = useState({ category: false, name: false, price: false })
   const hasChanges = useRef(false)
   const onSaveRef = useRef(onSave)
   useEffect(() => {
@@ -53,6 +55,7 @@ function GeneralEditor({ item, categories, onSave }: { item: Item; categories: C
 
   useEffect(() => {
     if (!hasChanges.current) return
+    if (!category.trim() || !name.trim() || Number(price) <= 0) return
     setError(null)
     void onSaveRef.current({ categoria: draft.category, name: draft.name, price: Number(draft.price), currency: item.currency })
       .catch((saveError: unknown) => setError(saveError instanceof Error ? saveError.message : 'No se pudo guardar'))
@@ -60,10 +63,10 @@ function GeneralEditor({ item, categories, onSave }: { item: Item; categories: C
 
   return (
     <div className="mt-8 grid gap-5">
-      <label className="grid gap-2 text-sm font-semibold">Categoría<Input value={category} onChange={(event) => { hasChanges.current = true; setCategory(event.target.value) }} list="inventory-categories" /></label>
+      <label className="grid gap-2 text-sm font-semibold">Categoría<ValidatedInput value={category} onChange={(event) => { hasChanges.current = true; setTouched((current) => ({ ...current, category: true })); setCategory(event.target.value) }} list="inventory-categories" valid={category.trim().length > 0} touched={touched.category} error="Introduce una categoría." /></label>
       <datalist id="inventory-categories">{availableCategories.map((current) => <option key={current.id} value={current.name} />)}</datalist>
-      <label className="grid gap-2 text-sm font-semibold">Nombre<Input value={name} onChange={(event) => { hasChanges.current = true; setName(event.target.value) }} /></label>
-      <label className="grid gap-2 text-sm font-semibold">Precio (USD)<Input value={price} onChange={(event) => { hasChanges.current = true; setPrice(event.target.value) }} type="number" min="0.01" step="0.01" /></label>
+      <label className="grid gap-2 text-sm font-semibold">Nombre<ValidatedInput value={name} onChange={(event) => { hasChanges.current = true; setTouched((current) => ({ ...current, name: true })); setName(event.target.value) }} valid={name.trim().length > 0} touched={touched.name} error="Introduce un nombre." /></label>
+      <label className="grid gap-2 text-sm font-semibold">Precio (USD)<ValidatedInput value={price} onChange={(event) => { hasChanges.current = true; setTouched((current) => ({ ...current, price: true })); setPrice(event.target.value) }} type="number" min="0.01" step="0.01" valid={Number(price) > 0} touched={touched.price} error="El precio debe ser mayor que cero." /></label>
       {error && <p className="text-sm text-red-600" role="alert">{error}</p>}
     </div>
   )

@@ -16,16 +16,17 @@ type DesignCanvasPageProps = {
   secondaryColor: string
   fonts: BusinessFont[]
   typography: BusinessTypography
+  colors: string[]
   onBack: () => void
 }
 
-export function DesignCanvasPage({ design, products, paymentMethods, businessName, primaryColor, secondaryColor, fonts, typography, onBack }: DesignCanvasPageProps) {
+export function DesignCanvasPage({ design, products, paymentMethods, businessName, primaryColor, secondaryColor, fonts, typography, colors, onBack }: DesignCanvasPageProps) {
   const [showPaymentMethods, setShowPaymentMethods] = useState(false)
   const canShowPaymentMethods = design.showPaymentMethods === true && paymentMethods.length > 0
 
   return (
     <main className="relative h-[100dvh] overflow-hidden bg-paper">
-      <iframe title={`Diseño completo: ${design.name}`} srcDoc={buildDesignDocument(design, { products, fonts, typography, hideScroll: true, includePaymentSpace: true })} sandbox="" className="h-full w-full border-0 bg-paper" />
+      <iframe title={`Diseño completo: ${design.name}`} srcDoc={buildDesignDocument(design, { products, fonts, typography, colors, hideScroll: true, includePaymentSpace: true })} sandbox="" className="h-full w-full border-0 bg-paper" />
       <button type="button" onClick={onBack} aria-label="Volver al detalle" title="Volver al detalle" className="absolute left-4 top-4 z-10 rounded-xl border border-ink/20 bg-paper/90 p-3 text-ink shadow-sm backdrop-blur transition hover:bg-paper sm:left-8 sm:top-8">
         <ArrowLeft2 size={18} weight="Outline" aria-hidden />
       </button>
@@ -35,7 +36,7 @@ export function DesignCanvasPage({ design, products, paymentMethods, businessNam
   )
 }
 
-function PaymentMethodsSheet({ methods, businessName, onClose }: { methods: PaymentMethod[]; businessName: string; onClose: () => void }) {
+export function PaymentMethodsSheet({ methods, businessName, onClose }: { methods: PaymentMethod[]; businessName: string; onClose: () => void }) {
   return (
     <div className="fixed inset-0 z-30 flex items-end bg-ink/40" role="presentation" onClick={onClose}>
       <section className="max-h-[85dvh] w-full overflow-y-auto rounded-t-3xl bg-paper px-5 pb-8 pt-5 text-ink shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="design-payment-methods-title" onClick={(event) => event.stopPropagation()}>

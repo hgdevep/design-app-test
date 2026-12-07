@@ -1,6 +1,7 @@
 import type { Design } from '@/data/entities/Design'
 import type { BusinessFont, BusinessFontVariant, BusinessTypography } from '@/data/entities/BusinessFont'
 import type { Item } from '@/data/entities/Item'
+import { contrastTextColor } from '@/helpers/imageTone'
 
 type DesignDocumentOptions = {
   products?: Item[]
@@ -8,16 +9,24 @@ type DesignDocumentOptions = {
   includePaymentSpace?: boolean
   fonts?: BusinessFont[]
   typography?: BusinessTypography
+  colors?: string[]
 }
 
-export function buildDesignDocument(design: Design, { products = [], hideScroll = false, includePaymentSpace = false, fonts = [], typography }: DesignDocumentOptions = {}): string {
-  const html = (design.htmlContent ?? '').replaceAll('{{products}}', renderProducts(products))
+export function buildDesignDocument(design: Design, { products = [], hideScroll = false, includePaymentSpace = false, fonts = [], typography, colors = [] }: DesignDocumentOptions = {}): string {
+  const colorValues = colors.length > 0 ? colors : ['#A3F52B', '#111111', '#FFFFFF']
+  const html = replaceDesignVariables((design.htmlContent ?? '').replaceAll('{{products}}', renderProducts(products)), colorValues)
   const scrollCss = hideScroll ? 'html,body{scrollbar-width:none}html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}' : ''
   const paymentSpaceCss = includePaymentSpace ? 'body{padding-bottom:88px}' : ''
   const fontLinks = renderGoogleFontLinks(fonts)
   const fontCss = renderFontCss(fonts, typography)
+  const contrastCss = colorValues.map((color, index) => `--design-on-color${index}:${contrastTextColor(color)};`).join('')
 
-  return `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">${fontLinks}<style>${design.cssContent ?? ''}${scrollCss}${paymentSpaceCss}</style>${fontCss ? `<style id="design-fonts">${fontCss}</style>` : ''}</head><body>${html}</body></html>`
+  const css = replaceDesignVariables(design.cssContent ?? '', colorValues)
+  return `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">${fontLinks}<style>:root{${contrastCss}}${css}${scrollCss}${paymentSpaceCss}</style>${fontCss ? `<style id="design-fonts">${fontCss}</style>` : ''}</head><body>${html}</body></html>`
+}
+
+function replaceDesignVariables(content: string, colors: string[]): string {
+  return content.replace(/\{\{color(\d+)\}\}/gi, (_, index: string) => colors[Number(index)] ?? colors[0] ?? '#000000')
 }
 
 function renderGoogleFontLinks(fonts: BusinessFont[]): string {

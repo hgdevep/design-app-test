@@ -1,5 +1,5 @@
 export type DesignModality = 'PHYSICAL' | 'DIGITAL' | 'BOTH'
-export type DesignStatus = 'DRAFT' | 'ACTIVE' | 'INACTIVE' | 'ARCHIVED'
+export type DesignStatus = 'DRAFT' | 'ACTIVE' | 'INACTIVE' | 'ARCHIVED' | 'DELETED'
 
 export interface DesignStats {
   totalViews: number
@@ -12,6 +12,10 @@ export interface DesignStats {
 
 export interface Design {
   id: string
+  publicCode: string
+  hasInventory: boolean
+  uniqueProductService: boolean
+  inventoryProductIds: string[]
   businessId: string
   categoryId: string
   categoryName: string

@@ -2,6 +2,7 @@ import type { Design, DesignStats } from '@/data/entities/Design'
 
 export type DesignCategorySupabaseRow = {
   id: string
+  codigoPublico: string
   slug: string
   nombre: string
 }
@@ -15,8 +16,17 @@ export type DesignStatsSupabaseRow = {
   ultimaVisualizacion: string | null
 }
 
+export type DesignInventorySupabaseRow = {
+  productoServicioId: string
+  orden: number
+  estado: 'ACTIVE' | 'DELETED'
+}
+
 export type DesignSupabaseRow = {
   id: string
+  codigoPublico: string
+  tieneInventario: boolean
+  unicoProductoServicio: boolean
   negocioId: string
   categoriaId: string
   nombre: string
@@ -32,6 +42,7 @@ export type DesignSupabaseRow = {
   fechaActualizacion: string
   categoria: DesignCategorySupabaseRow | DesignCategorySupabaseRow[] | null
   estadisticas: DesignStatsSupabaseRow | DesignStatsSupabaseRow[] | null
+  inventario: DesignInventorySupabaseRow[] | null
 }
 
 function one<T>(value: T | T[] | null): T | null {
@@ -55,6 +66,10 @@ export class DesignMapper {
 
     return {
       id: row.id,
+      publicCode: row.codigoPublico,
+      hasInventory: row.tieneInventario,
+      uniqueProductService: row.unicoProductoServicio,
+      inventoryProductIds: (row.inventario ?? []).filter((item) => item.estado === 'ACTIVE').sort((left, right) => left.orden - right.orden).map((item) => item.productoServicioId),
       businessId: row.negocioId,
       categoryId: row.categoriaId,
       categoryName: category?.nombre ?? 'Sin categoría',

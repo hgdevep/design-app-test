@@ -3,11 +3,11 @@ import type { Design, DesignModality, DesignStatus } from '@/data/entities/Desig
 import type { BusinessFont, BusinessTypography } from '@/data/entities/BusinessFont'
 import { buildDesignDocument } from '@/helpers/designDocument'
 
-export function DesignListRow({ design, fonts, typography, onOpen }: { design: Design; fonts: BusinessFont[]; typography: BusinessTypography; onOpen: () => void }) {
+export function DesignListRow({ design, fonts, typography, colors, onOpen }: { design: Design; fonts: BusinessFont[]; typography: BusinessTypography; colors: string[]; onOpen: () => void }) {
   return (
     <article onClick={onOpen} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') onOpen() }} role="button" tabIndex={0} className="group flex cursor-pointer items-center gap-3 py-4 text-left transition hover:bg-neutral/40 sm:gap-5">
       <div className="h-24 w-20 shrink-0 overflow-hidden rounded-xl bg-neutral ring-1 ring-black/5 sm:h-28 sm:w-24">
-        <DesignPreview design={design} fonts={fonts} typography={typography} />
+        <DesignPreview design={design} fonts={fonts} typography={typography} colors={colors} />
       </div>
       <div className="min-w-0 flex-1">
         <p className="truncate text-xs text-muted">{design.categoryName}</p>
@@ -25,9 +25,9 @@ export function DesignListRow({ design, fonts, typography, onOpen }: { design: D
   )
 }
 
-function DesignPreview({ design, fonts, typography }: { design: Design; fonts: BusinessFont[]; typography: BusinessTypography }) {
+function DesignPreview({ design, fonts, typography, colors }: { design: Design; fonts: BusinessFont[]; typography: BusinessTypography; colors: string[] }) {
   if (design.thumbnailUrl) return <img src={design.thumbnailUrl} alt="" className="h-full w-full object-cover" />
-  if (design.htmlContent) return <iframe title={`Vista previa de ${design.name}`} srcDoc={buildDesignDocument(design, { fonts, typography, hideScroll: true })} sandbox="" scrolling="no" className="pointer-events-none h-full w-full border-0 bg-paper" />
+  if (design.htmlContent) return <iframe title={`Vista previa de ${design.name}`} srcDoc={buildDesignDocument(design, { fonts, typography, colors, hideScroll: true })} sandbox="" scrolling="no" className="pointer-events-none h-full w-full border-0 bg-paper" />
   return <div className="flex h-full w-full flex-col items-center justify-center bg-ink text-paper"><FileText size={30} weight="Outline" aria-hidden /><span className="mt-2 px-2 text-center text-xs text-paper/70">Vista previa no disponible</span></div>
 }
 

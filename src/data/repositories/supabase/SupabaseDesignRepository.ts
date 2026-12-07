@@ -1,9 +1,12 @@
 import type { Design } from '@/data/entities/Design'
+import type { Item } from '@/data/entities/Item'
 import type { DesignRepository } from '@/data/repositories/DesignRepository'
 import { supabase } from '@/data/config/supabase/SupabaseConfig'
 import { DesignMapper, type DesignSupabaseRow } from '@/data/mappers/supabase/DesignMapper'
+import { BusinessProfileMapper, type BusinessFontSupabaseRow } from '@/data/mappers/supabase/BusinessProfileMapper'
+import type { PublicDesignBranding } from '@/data/repositories/DesignRepository'
 
-const designSelect = '*, categoria:CategoriasDisenos(id, slug, nombre), estadisticas:EstadisticasDisenos(*)'
+const designSelect = '*, categoria:CategoriasDisenos(id, slug, nombre), estadisticas:EstadisticasDisenos(*), inventario:DisenosInventario(productoServicioId, orden, estado)'
 
 export class SupabaseDesignRepository implements DesignRepository {
   async getAll(businessId: string): Promise<Design[]> {
@@ -11,6 +14,7 @@ export class SupabaseDesignRepository implements DesignRepository {
       .from('Disenos')
       .select(designSelect)
       .eq('negocioId', businessId)
+      .neq('estado', 'DELETED')
       .order('fechaActualizacion', { ascending: false })
 
     if (error) throw error
@@ -22,6 +26,7 @@ export class SupabaseDesignRepository implements DesignRepository {
       .from('Disenos')
       .select(designSelect)
       .eq('negocioId', businessId)
+      .neq('estado', 'DELETED')
       .order('fechaActualizacion', { ascending: false })
       .limit(limit)
 
@@ -35,9 +40,159 @@ export class SupabaseDesignRepository implements DesignRepository {
       .select(designSelect)
       .eq('negocioId', businessId)
       .eq('id', id)
+      .neq('estado', 'DELETED')
       .maybeSingle()
 
     if (error) throw error
     return data ? DesignMapper.toEntity(data as DesignSupabaseRow) : null
+  }
+
+  async getByPublicCode(code: string): Promise<Design | null> {
+    const { data, error } = await supabase
+      .from('Disenos')
+      .select(designSelect)
+      .eq('codigoPublico', code)
+      .eq('estado', 'ACTIVE')
+      .maybeSingle()
+
+    if (error) throw error
+    return data ? DesignMapper.toEntity(data as DesignSupabaseRow) : null
+  }
+
+  async getPublicBranding(businessId: string): Promise<PublicDesignBranding> {
+    const { data: business, error: businessError } = await supabase
+      .from('Negocios')
+      .select('nombre')
+      .eq('id', businessId)
+      .maybeSingle()
+    if (businessError) throw businessError
+
+    const { data: visual, error: visualError } = await supabase
+      .from('IdentidadesVisualesNegocios')
+      .select('colorPrincipal, colorSecundario, colorAdicional, fuenteTitulosId, fuenteSubtitulosId, fuenteTextosId')
+      .eq('negocioId', businessId)
+      .maybeSingle()
+
+    if (visualError) throw visualError
+
+    const { data: businessColors, error: colorsError } = await supabase
+      .from('ColoresIdentidadVisualNegocios')
+      .select('color, orden')
+      .eq('negocioId', businessId)
+      .order('orden')
+
+    if (colorsError) throw colorsError
+
+    const fontIds = [visual?.fuenteTitulosId, visual?.fuenteSubtitulosId, visual?.fuenteTextosId]
+      .filter((fontId): fontId is string => Boolean(fontId))
+    if (fontIds.length === 0) {
+      return {
+        fonts: [],
+        typography: { titleFontId: null, subtitleFontId: null, bodyFontId: null },
+        colors: (businessColors ?? []).map((color) => color.color).filter(Boolean),
+        businessName: business?.nombre ?? '',
+      }
+    }
+
+    const { data: fonts, error: fontsError } = await supabase
+      .from('FuentesTipograficas')
+      .select('id, negocioId, proveedor, claveProveedor, nombre, familiaCss, variantes:VariantesFuentes(id, peso, estilo, formato, rutaStorage)')
+      .eq('negocioId', businessId)
+      .eq('estado', 'ACTIVE')
+      .in('id', fontIds)
+
+    if (fontsError) throw fontsError
+    return {
+      fonts: BusinessProfileMapper.toFonts((fonts ?? []) as BusinessFontSupabaseRow[]),
+      typography: {
+        titleFontId: visual?.fuenteTitulosId ?? null,
+        subtitleFontId: visual?.fuenteSubtitulosId ?? null,
+        bodyFontId: visual?.fuenteTextosId ?? null,
+      },
+      colors: (businessColors ?? []).map((color) => color.color).filter(Boolean).length > 0
+        ? (businessColors ?? []).map((color) => color.color).filter(Boolean)
+        : [visual?.colorPrincipal, visual?.colorSecundario, visual?.colorAdicional]
+          .filter((color): color is string => Boolean(color?.trim())),
+      businessName: business?.nombre ?? '',
+    }
+  }
+
+  async recordPublicEvent(code: string, type: 'VIEW' | 'SHARE' | 'CTA_CLICK'): Promise<void> {
+    const { data: design, error: designError } = await supabase
+      .from('Disenos')
+      .select('id')
+      .eq('codigoPublico', code)
+      .eq('estado', 'ACTIVE')
+      .in('modalidad', ['DIGITAL', 'BOTH'])
+      .maybeSingle()
+    if (designError) throw designError
+    if (!design) return
+
+    const { data: stats, error: statsError } = await supabase
+      .from('EstadisticasDisenos')
+      .select('id, visualizacionesTotal, visitantesUnicos, clicsTotal, compartidosTotal')
+      .eq('disenoId', design.id)
+      .maybeSingle()
+    if (statsError) throw statsError
+    if (!stats) return
+
+    const increments = {
+      visualizacionesTotal: type === 'VIEW' ? 1 : 0,
+      visitantesUnicos: type === 'VIEW' ? 1 : 0,
+      clicsTotal: type === 'CTA_CLICK' ? 1 : 0,
+      compartidosTotal: type === 'SHARE' ? 1 : 0,
+    }
+    const { error: updateError } = await supabase
+      .from('EstadisticasDisenos')
+      .update({
+        visualizacionesTotal: Number(stats.visualizacionesTotal) + increments.visualizacionesTotal,
+        visitantesUnicos: Number(stats.visitantesUnicos) + increments.visitantesUnicos,
+        clicsTotal: Number(stats.clicsTotal) + increments.clicsTotal,
+        compartidosTotal: Number(stats.compartidosTotal) + increments.compartidosTotal,
+        ultimaVisualizacion: type === 'VIEW' ? new Date().toISOString() : undefined,
+      })
+      .eq('id', stats.id)
+    if (updateError) throw updateError
+
+    const { error: eventError } = await supabase
+      .from('EventosDisenos')
+      .insert({ disenoId: design.id, tipo: type })
+    if (eventError) throw eventError
+  }
+
+  async saveInventory(designId: string, businessId: string, items: Item[]): Promise<void> {
+    const { error: updateError } = await supabase
+      .from('DisenosInventario')
+      .update({ estado: 'DELETED' })
+      .eq('disenoId', designId)
+    if (updateError) throw updateError
+
+    if (items.length > 0) {
+      const { error: upsertError } = await supabase
+        .from('DisenosInventario')
+        .upsert(items.map((item, index) => ({
+          disenoId: designId,
+          productoServicioId: item.id,
+          orden: index,
+          estado: 'ACTIVE',
+        })), { onConflict: 'disenoId,productoServicioId' })
+      if (upsertError) throw upsertError
+    }
+
+    const { error: designError } = await supabase
+      .from('Disenos')
+      .update({ tieneInventario: items.length > 0 })
+      .eq('id', designId)
+      .eq('negocioId', businessId)
+    if (designError) throw designError
+  }
+
+  async delete(designId: string, businessId: string): Promise<void> {
+    const { error } = await supabase
+      .from('Disenos')
+      .update({ estado: 'DELETED' })
+      .eq('id', designId)
+      .eq('negocioId', businessId)
+    if (error) throw error
   }
 }

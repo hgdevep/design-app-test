@@ -7,11 +7,13 @@ export enum RoutePath {
   IndividualDesigns = '/designs/individuals',
   Design = '/designs/:id',
   DesignView = '/designs/:id/view',
+  DesignInventory = '/designs/:id/inventory',
   DesignExport = '/designs/:id/export',
   DesignExportPreview = '/designs/:id/export/preview',
   DesignExportSuccess = '/designs/:id/export/success',
   Kits = '/designs/kits',
   Kit = '/designs/kits/:id',
+  PublicDesign = '/v/:code',
   Inventory = '/manage/inventory',
   InventoryAdd = '/manage/inventory/add',
   InventoryItem = '/manage/inventory/item/:id',
@@ -37,9 +39,11 @@ export class Router {
   }
 
   currentPath(): RoutePath {
+    if (window.location.pathname.startsWith('/v/')) return RoutePath.PublicDesign
     if (window.location.pathname.startsWith('/business/profile/payment-method/') && window.location.pathname.endsWith('/edit')) return RoutePath.BusinessProfilePaymentMethodEdit
     if (window.location.pathname.startsWith('/business/profile/payment-method/')) return RoutePath.BusinessProfilePaymentMethod
     if (window.location.pathname.startsWith('/designs/') && window.location.pathname.endsWith('/view')) return RoutePath.DesignView
+    if (window.location.pathname.startsWith('/designs/') && window.location.pathname.endsWith('/inventory')) return RoutePath.DesignInventory
     if (window.location.pathname.startsWith('/designs/') && window.location.pathname.endsWith('/export/success')) return RoutePath.DesignExportSuccess
     if (window.location.pathname.startsWith('/designs/') && window.location.pathname.endsWith('/export/preview')) return RoutePath.DesignExportPreview
     if (window.location.pathname.startsWith('/designs/') && window.location.pathname.endsWith('/export')) return RoutePath.DesignExport

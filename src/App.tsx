@@ -62,6 +62,9 @@ import { loadDesignExportConfiguration, saveDesignExportConfiguration } from '@/
 import { DesignsHubPage } from '@/ui/pages/DesignsPage/DesignsHubPage'
 import { KitDetailPage, KitsPage } from '@/ui/pages/DesignsPage/KitsPage'
 import { DesignsSkeleton } from '@/ui/pages/DesignsPage/DesignsSkeleton'
+import { getDesignItems } from '@/helpers/designInventory'
+import { DesignInventoryPage } from '@/ui/pages/DesignsPage/DesignInventoryPage'
+import { PublicDesignPage } from '@/ui/pages/PublicDesignPage/PublicDesignPage'
 
 const router = new Router()
 const authRepository = new SupabaseAuthRepository()
@@ -87,6 +90,7 @@ const deleteItem = new DeleteItem(itemRepository)
 const getItemCategories = new GetItemCategories(itemRepository)
 const addItemImages = new AddItemImages(itemRepository)
 const designRepository = new SupabaseDesignRepository()
+const publicMetricEvents = new Set<string>()
 const getDesigns = new GetDesigns(designRepository)
 const getRecentDesigns = new GetRecentDesigns(designRepository)
 const designKitRepository = new SupabaseDesignKitRepository()
@@ -116,7 +120,7 @@ const inventoryPaths = new Set<RoutePath>([
   RoutePath.InventoryItem,
   RoutePath.InventoryItemEdit,
 ])
-const designPaths = new Set<RoutePath>([RoutePath.Designs, RoutePath.IndividualDesigns, RoutePath.Design, RoutePath.DesignView, RoutePath.DesignExport, RoutePath.DesignExportPreview, RoutePath.DesignExportSuccess, RoutePath.Kits, RoutePath.Kit])
+const designPaths = new Set<RoutePath>([RoutePath.Designs, RoutePath.IndividualDesigns, RoutePath.Design, RoutePath.DesignView, RoutePath.DesignInventory, RoutePath.DesignExport, RoutePath.DesignExportPreview, RoutePath.DesignExportSuccess, RoutePath.Kits, RoutePath.Kit])
 
 function App() {
   useEnsureFocusedInputVisible()
@@ -124,6 +128,7 @@ function App() {
   const [path, setPath] = useState(router.currentPath())
   const [session, setSession] = useState<Session | null>(null)
   const [isAuthLoading, setIsAuthLoading] = useState(true)
+  const isPublicDesignPath = path === RoutePath.PublicDesign
 
   useEffect(() => {
     let isMounted = true
@@ -189,6 +194,7 @@ function App() {
   const isIndividualDesignsPath = path === RoutePath.IndividualDesigns
   const isDesignDetailPath = path === RoutePath.Design
   const isDesignViewPath = path === RoutePath.DesignView
+  const isDesignInventoryPath = path === RoutePath.DesignInventory
   const isDesignExportPath = path === RoutePath.DesignExport
   const isDesignExportPreviewPath = path === RoutePath.DesignExportPreview
   const isDesignExportSuccessPath = path === RoutePath.DesignExportSuccess
@@ -199,7 +205,7 @@ function App() {
   const itemsFetch = useFetch(
     () => getItems.execute(businessProfile?.id ?? ''),
     {
-      enabled: Boolean(session && businessProfile && (isInventoryListPath || isDesignViewPath || isDesignExportPath || isDesignExportPreviewPath || isDesignExportSuccessPath)),
+      enabled: Boolean(session && businessProfile && (isInventoryListPath || isDesignDetailPath || isDesignViewPath || isDesignInventoryPath || isDesignExportPath || isDesignExportPreviewPath || isDesignExportSuccessPath)),
       cacheKey: `${session?.user.id ?? 'anonymous'}:${businessProfile?.id ?? 'business'}:inventory`,
     },
   )
@@ -220,10 +226,41 @@ function App() {
   const designsFetch = useFetch(
     () => getDesigns.execute(businessProfile?.id ?? ''),
     {
-      enabled: Boolean(session && businessProfile && (isIndividualDesignsPath || isDesignDetailPath || isDesignViewPath || isDesignExportPath || isDesignExportPreviewPath || isDesignExportSuccessPath)),
+      enabled: Boolean(session && businessProfile && (isIndividualDesignsPath || isDesignDetailPath || isDesignViewPath || isDesignInventoryPath || isDesignExportPath || isDesignExportPreviewPath || isDesignExportSuccessPath)),
       cacheKey: `${session?.user.id ?? 'anonymous'}:${businessProfile?.id ?? 'business'}:designs`,
     },
   )
+  const publicDesignCode = getPublicDesignCode()
+  const publicDesignFetch = useFetch(
+    () => designRepository.getByPublicCode(publicDesignCode ?? ''),
+    { enabled: isPublicDesignPath && Boolean(publicDesignCode), cacheKey: `public-design:${publicDesignCode ?? 'none'}` },
+  )
+  const publicItemsFetch = useFetch(
+    () => getItems.execute(publicDesignFetch.data?.businessId ?? ''),
+    { enabled: isPublicDesignPath && Boolean(publicDesignFetch.data), cacheKey: `public-design-products:${publicDesignFetch.data?.businessId ?? 'none'}` },
+  )
+  const publicBrandingFetch = useFetch(
+    () => designRepository.getPublicBranding(publicDesignFetch.data?.businessId ?? ''),
+    { enabled: isPublicDesignPath && Boolean(publicDesignFetch.data), cacheKey: `public-design-branding:${publicDesignFetch.data?.businessId ?? 'none'}` },
+  )
+  const publicPaymentMethodsFetch = useFetch(
+    () => getPaymentMethods.execute(publicDesignFetch.data?.businessId ?? ''),
+    { enabled: isPublicDesignPath && Boolean(publicDesignFetch.data), cacheKey: `public-design-payment-methods:${publicDesignFetch.data?.businessId ?? 'none'}` },
+  )
+
+  useEffect(() => {
+    if (!isPublicDesignPath || !publicDesignFetch.data || !publicDesignCode) return
+    const shared = new URLSearchParams(window.location.search).get('shared') === 'true'
+    const events: Array<'VIEW' | 'SHARE'> = shared ? ['VIEW', 'SHARE'] : ['VIEW']
+    for (const event of events) {
+      const eventKey = `${publicDesignCode}:${event}:${window.location.search}`
+      if (publicMetricEvents.has(eventKey)) continue
+      publicMetricEvents.add(eventKey)
+      void designRepository.recordPublicEvent(publicDesignCode, event).catch(() => {
+        publicMetricEvents.delete(eventKey)
+      })
+    }
+  }, [isPublicDesignPath, publicDesignCode, publicDesignFetch.data])
   const recentDesignsFetch = useFetch(
     () => getRecentDesigns.execute(businessProfile?.id ?? '', 5),
     {
@@ -239,6 +276,10 @@ function App() {
     },
   )
   const currentDesign = designsFetch.data?.find((design) => design.id === currentDesignId)
+  const currentDesignItems = currentDesign ? getDesignItems(currentDesign, itemsFetch.data ?? []) : []
+  const currentDesignSingleItem = currentDesign?.uniqueProductService
+    ? (itemsFetch.data ?? []).find((item) => item.id === currentDesign.inventoryProductIds[0]) ?? null
+    : null
   const currentKit = kitsFetch.data?.find((kit) => kit.id === currentKitId)
   const currentPaymentMethodId = getPaymentMethodId()
   const currentPaymentMethod = paymentMethodsFetch.data?.find((method) => method.id === currentPaymentMethodId)
@@ -248,10 +289,19 @@ function App() {
   useEffect(() => {
     if (isAuthLoading) return
     const isAuthRoute = authPaths.has(path)
-    if (!session && !isAuthRoute) navigate(RoutePath.SignStart)
+    if (!session && !isAuthRoute && !isPublicDesignPath) navigate(RoutePath.SignStart)
     if (session && isAuthRoute) navigate(RoutePath.Home)
   }, [isAuthLoading, path, session])
 
+  if (isPublicDesignPath) {
+    if (publicDesignFetch.error) return <DataError title="No se pudo cargar el diseño" message={publicDesignFetch.error.message} />
+    if (publicDesignFetch.isLoading || publicItemsFetch.isLoading || publicBrandingFetch.isLoading || publicPaymentMethodsFetch.isLoading) return <DesignsSkeleton />
+    if (!publicDesignFetch.data) return <DataError title="Diseño no disponible" message="El enlace no existe o el diseño no está publicado." />
+    if (publicItemsFetch.error) return <DataError title="No se pudieron cargar los productos" message={publicItemsFetch.error.message} />
+    if (publicBrandingFetch.error) return <DataError title="No se pudo cargar la identidad del diseño" message={publicBrandingFetch.error.message} />
+    if (publicPaymentMethodsFetch.error) return <DataError title="No se pudieron cargar los métodos de pago" message={publicPaymentMethodsFetch.error.message} />
+    return <PublicDesignPage design={publicDesignFetch.data} products={getDesignItems(publicDesignFetch.data, publicItemsFetch.data ?? [])} paymentMethods={publicPaymentMethodsFetch.data ?? []} branding={publicBrandingFetch.data ?? { fonts: [], colors: [], businessName: '', typography: { titleFontId: null, subtitleFontId: null, bodyFontId: null } }} onPaymentMethods={() => void designRepository.recordPublicEvent(publicDesignCode ?? '', 'CTA_CLICK')} />
+  }
   if (isAuthLoading || (!session && !authPaths.has(path)) || (session && authPaths.has(path))) {
     return <SplashScreen />
   }
@@ -281,11 +331,11 @@ function App() {
   if (isInventoryListPath && itemsFetch.isLoading) return <InventorySkeleton />
   if (isInventoryPath && categoriesFetch.isLoading) return <InventorySkeleton />
   if (isInventoryItemPath && itemFetch.isLoading) return <InventorySkeleton />
-   if ((isIndividualDesignsPath || isDesignDetailPath || isDesignViewPath || isDesignExportPath || isDesignExportPreviewPath || isDesignExportSuccessPath) && designsFetch.error) return <DataError title="No se pudieron cargar los diseños" message={designsFetch.error.message} />
-   if ((isIndividualDesignsPath || isDesignDetailPath || isDesignViewPath || isDesignExportPath || isDesignExportPreviewPath || isDesignExportSuccessPath) && designsFetch.isLoading) return <DesignsSkeleton />
+    if ((isIndividualDesignsPath || isDesignDetailPath || isDesignViewPath || isDesignInventoryPath || isDesignExportPath || isDesignExportPreviewPath || isDesignExportSuccessPath) && designsFetch.error) return <DataError title="No se pudieron cargar los diseños" message={designsFetch.error.message} />
+    if ((isIndividualDesignsPath || isDesignDetailPath || isDesignViewPath || isDesignInventoryPath || isDesignExportPath || isDesignExportPreviewPath || isDesignExportSuccessPath) && designsFetch.isLoading) return <DesignsSkeleton />
    if ((isDesignDetailPath || isDesignViewPath || isDesignExportPath || isDesignExportPreviewPath || isDesignExportSuccessPath) && designsFetch.data && !currentDesign) return <DataError title="No se encontró el diseño" message="Este diseño no está disponible para tu negocio." />
-   if ((isDesignViewPath || isDesignExportPath || isDesignExportPreviewPath || isDesignExportSuccessPath) && itemsFetch.error) return <DataError title="No se pudieron cargar los productos" message={itemsFetch.error.message} />
-   if ((isDesignViewPath || isDesignExportPath || isDesignExportPreviewPath || isDesignExportSuccessPath) && itemsFetch.isLoading) return <DesignsSkeleton />
+    if ((isDesignDetailPath || isDesignInventoryPath || isDesignViewPath || isDesignExportPath || isDesignExportPreviewPath || isDesignExportSuccessPath) && itemsFetch.error) return <DataError title="No se pudieron cargar los productos" message={itemsFetch.error.message} />
+    if ((isDesignDetailPath || isDesignInventoryPath || isDesignViewPath || isDesignExportPath || isDesignExportPreviewPath || isDesignExportSuccessPath) && itemsFetch.isLoading) return <DesignsSkeleton />
   if (isDesignViewPath && paymentMethodsFetch.isLoading) return <DesignsSkeleton />
   if ((isKitsPath || isKitDetailPath) && kitsFetch.error) return <DataError title="No se pudieron cargar los kits" message={kitsFetch.error.message} />
   if ((isKitsPath || isKitDetailPath) && kitsFetch.isLoading) return <DesignsSkeleton />
@@ -365,11 +415,17 @@ function App() {
         {path === RoutePath.SignIn && <SignInPage onBack={() => navigate(RoutePath.SignStart)} onCheckEmail={handleCheckEmail} onSubmit={handleSignIn} />}
        {path === RoutePath.SignUp && <SignUpPage onBack={() => navigate(RoutePath.SignStart)} onCheckEmail={handleCheckEmail} onSubmit={handleSignUp} />}
         {path === RoutePath.Designs && <DesignsHubPage onBack={() => navigate(RoutePath.Home)} onOpenIndividuals={() => navigate(RoutePath.IndividualDesigns)} onOpenKits={() => navigate(RoutePath.Kits)} />}
-         {path === RoutePath.IndividualDesigns && designsFetch.data && businessProfile && <DesignsPage designs={designsFetch.data} fonts={businessProfile.availableFonts} typography={businessProfile.visualIdentity.typography} onBack={() => navigate(RoutePath.Designs)} onOpenDesign={(id) => navigate(`/designs/${id}` as RoutePath)} />}
-          {path === RoutePath.Design && currentDesign && businessProfile && <DesignDetailPage design={currentDesign} fonts={businessProfile.availableFonts} typography={businessProfile.visualIdentity.typography} onBack={() => navigate(RoutePath.IndividualDesigns)} onView={() => navigate(`/designs/${currentDesign.id}/view` as RoutePath)} onExport={() => navigate(`/designs/${currentDesign.id}/export` as RoutePath)} />}
-           {path === RoutePath.DesignView && currentDesign && businessProfile && <DesignViewPage design={currentDesign} products={itemsFetch.data ?? []} paymentMethods={paymentMethodsFetch.data ?? []} businessName={businessProfile.name} primaryColor={businessProfile.visualIdentity.colors.find((color) => color.isPrimary)?.value ?? '#A3F52B'} secondaryColor={businessProfile.visualIdentity.colors.find((color) => !color.isPrimary)?.value ?? '#111111'} fonts={businessProfile.availableFonts} typography={businessProfile.visualIdentity.typography} onBack={() => navigate(`/designs/${currentDesign.id}` as RoutePath)} />}
-           {path === RoutePath.DesignExport && currentDesign && businessProfile && <DesignExportPage design={currentDesign} products={itemsFetch.data ?? []} fonts={businessProfile.availableFonts} typography={businessProfile.visualIdentity.typography} onBack={() => navigate(`/designs/${currentDesign.id}` as RoutePath)} onViewPreview={(configuration) => { saveDesignExportConfiguration(currentDesign.id, configuration); navigate(`/designs/${currentDesign.id}/export/preview` as RoutePath) }} onExportComplete={(configuration) => { saveDesignExportConfiguration(currentDesign.id, configuration); navigate(`/designs/${currentDesign.id}/export/success` as RoutePath) }} />}
-           {path === RoutePath.DesignExportPreview && currentDesign && businessProfile && <DesignExportPreviewPage design={currentDesign} products={itemsFetch.data ?? []} configuration={loadDesignExportConfiguration(currentDesign.id)} onBack={() => navigate(`/designs/${currentDesign.id}/export?step=2` as RoutePath)} />}
+          {path === RoutePath.IndividualDesigns && designsFetch.data && businessProfile && <DesignsPage designs={designsFetch.data} fonts={businessProfile.availableFonts} typography={businessProfile.visualIdentity.typography} colors={[...businessProfile.visualIdentity.colors].sort((left, right) => left.order - right.order).map((color) => color.value)} onBack={() => navigate(RoutePath.Designs)} onOpenDesign={(id) => navigate(`/designs/${id}` as RoutePath)} />}
+            {path === RoutePath.Design && currentDesign && businessProfile && <DesignDetailPage design={currentDesign} singleItem={currentDesignSingleItem} fonts={businessProfile.availableFonts} typography={businessProfile.visualIdentity.typography} colors={[...businessProfile.visualIdentity.colors].sort((left, right) => left.order - right.order).map((color) => color.value)} onBack={() => navigate(RoutePath.IndividualDesigns)} onView={() => navigate(`/designs/${currentDesign.id}/view` as RoutePath)} onExport={() => navigate(`/designs/${currentDesign.id}/export` as RoutePath)} onInventory={() => navigate(`/designs/${currentDesign.id}/inventory` as RoutePath)} onOpenItem={(id) => navigate(`/manage/inventory/item/${id}` as RoutePath)} onDelete={() => designRepository.delete(currentDesign.id, businessProfile.id)} />}
+           {path === RoutePath.DesignInventory && currentDesign && businessProfile && itemsFetch.data && <DesignInventoryPage design={currentDesign} items={itemsFetch.data} onBack={() => navigate(`/designs/${currentDesign.id}` as RoutePath)} onSave={async (items) => {
+             await designRepository.saveInventory(currentDesign.id, businessProfile.id, items)
+             designsFetch.setData((designsFetch.data ?? []).map((design) => design.id === currentDesign.id
+               ? { ...design, hasInventory: items.length > 0, inventoryProductIds: items.map((item) => item.id) }
+               : design))
+           }} />}
+             {path === RoutePath.DesignView && currentDesign && businessProfile && <DesignViewPage design={currentDesign} products={currentDesignItems} paymentMethods={paymentMethodsFetch.data ?? []} businessName={businessProfile.name} primaryColor={businessProfile.visualIdentity.colors.find((color) => color.isPrimary)?.value ?? '#A3F52B'} secondaryColor={businessProfile.visualIdentity.colors.find((color) => !color.isPrimary)?.value ?? '#111111'} fonts={businessProfile.availableFonts} typography={businessProfile.visualIdentity.typography} colors={[...businessProfile.visualIdentity.colors].sort((left, right) => left.order - right.order).map((color) => color.value)} onBack={() => navigate(`/designs/${currentDesign.id}` as RoutePath)} />}
+            {path === RoutePath.DesignExport && currentDesign && businessProfile && <DesignExportPage design={currentDesign} products={currentDesignItems} fonts={businessProfile.availableFonts} typography={businessProfile.visualIdentity.typography} onBack={() => navigate(`/designs/${currentDesign.id}` as RoutePath)} onViewPreview={(configuration) => { saveDesignExportConfiguration(currentDesign.id, configuration); navigate(`/designs/${currentDesign.id}/export/preview` as RoutePath) }} onExportComplete={(configuration) => { saveDesignExportConfiguration(currentDesign.id, configuration); navigate(`/designs/${currentDesign.id}/export/success` as RoutePath) }} />}
+            {path === RoutePath.DesignExportPreview && currentDesign && businessProfile && <DesignExportPreviewPage design={currentDesign} products={currentDesignItems} configuration={loadDesignExportConfiguration(currentDesign.id)} onBack={() => navigate(`/designs/${currentDesign.id}/export?step=2` as RoutePath)} />}
            {path === RoutePath.DesignExportSuccess && currentDesign && <DesignExportSuccessPage designName={currentDesign.name} isImage={loadDesignExportConfiguration(currentDesign.id)?.target !== 'PRINT_PDF'} onViewDesign={() => navigate(`/designs/${currentDesign.id}` as RoutePath)} />}
         {path === RoutePath.Kits && kitsFetch.data && <KitsPage kits={kitsFetch.data} onBack={() => navigate(RoutePath.Designs)} onOpenKit={(id) => navigate(`/designs/kits/${id}` as RoutePath)} />}
         {path === RoutePath.Kit && currentKit && <KitDetailPage kit={currentKit} onBack={() => navigate(RoutePath.Kits)} />}
@@ -400,6 +456,11 @@ function getInventoryItemId(): string | null {
 function getDesignId(): string | null {
   const match = window.location.pathname.match(/^\/designs\/([^/]+)/)
   return match?.[1] ?? null
+}
+
+function getPublicDesignCode(): string | null {
+  const match = window.location.pathname.match(/^\/v\/([^/]+)/)
+  return match?.[1] ? decodeURIComponent(match[1]) : null
 }
 
 function getKitId(): string | null {

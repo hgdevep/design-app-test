@@ -1,7 +1,21 @@
 import type { Design } from '@/data/entities/Design'
+import type { BusinessFont, BusinessTypography } from '@/data/entities/BusinessFont'
+import type { Item } from '@/data/entities/Item'
+
+export type PublicDesignBranding = {
+  fonts: BusinessFont[]
+  typography: BusinessTypography
+  colors: string[]
+  businessName: string
+}
 
 export interface DesignRepository {
   getAll(businessId: string): Promise<Design[]>
   getRecent(businessId: string, limit: number): Promise<Design[]>
   getById(businessId: string, id: string): Promise<Design | null>
+  getByPublicCode(code: string): Promise<Design | null>
+  getPublicBranding(businessId: string): Promise<PublicDesignBranding>
+  recordPublicEvent(code: string, type: 'VIEW' | 'SHARE' | 'CTA_CLICK'): Promise<void>
+  saveInventory(designId: string, businessId: string, items: Item[]): Promise<void>
+  delete(designId: string, businessId: string): Promise<void>
 }

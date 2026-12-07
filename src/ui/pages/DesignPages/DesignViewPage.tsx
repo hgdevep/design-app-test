@@ -8,7 +8,7 @@ import { MenuDesignPage } from './Menu/MenuDesignPage'
 import { PresentationsDesignPage } from './Presentations/PresentationsDesignPage'
 import { GenericDesignPage } from './Shared/GenericDesignPage'
 
-export function CategoryDesignViewPage(props: { design: Design; products: Item[]; paymentMethods: PaymentMethod[]; businessName: string; primaryColor: string; secondaryColor: string; fonts: BusinessFont[]; typography: BusinessTypography; onBack: () => void }) {
+export function CategoryDesignViewPage(props: { design: Design; products: Item[]; paymentMethods: PaymentMethod[]; businessName: string; primaryColor: string; secondaryColor: string; fonts: BusinessFont[]; typography: BusinessTypography; colors: string[]; onBack: () => void }) {
   switch (props.design.categorySlug) {
     case 'menus':
       return <MenuDesignPage {...props} />

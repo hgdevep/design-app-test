@@ -83,6 +83,21 @@ No se deben crear llamadas a Supabase dentro de `src/ui`.
   mensajes seguros para el usuario.
 - No usar `any` para evitar definir un contrato.
 
+### Fuentes de diseños
+
+Las fuentes tipográficas del negocio se modelan como recursos independientes
+del proveedor. `FuentesTipograficas` representa la familia, `VariantesFuentes`
+sus pesos y estilos, y `IdentidadesVisualesNegocios` guarda la selección para
+`Títulos`, `Subtítulos` y `Textos`. Los diseños no seleccionan tipografías:
+reciben la identidad tipográfica del negocio al renderizarse. `DisenosFuentes`
+se conserva como relación histórica del catálogo anterior y no participa en el
+renderizado actual.
+
+El proveedor se guarda como un valor estable (`GOOGLE` o `STORAGE`). El
+renderizador recibe un manifiesto común y cada proveedor resuelve su fuente:
+Google Fonts genera una hoja CSS externa y Storage generará URLs firmadas para
+archivos WOFF2/WOFF. Las URLs resueltas no se persisten en la base de datos.
+
 ## Supabase
 
 El cliente se inicializa únicamente en:

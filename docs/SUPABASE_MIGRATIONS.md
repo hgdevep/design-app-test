@@ -75,6 +75,7 @@ La UI actual se refleja así:
 | Identidad visual | `IdentidadesVisualesNegocios`, `RecursosVisualesNegocios` |
 | Productos y servicios | `CategoriasProductosServicios`, `ProductosServicios`, `CaracteristicasProductosServicios`, `ImagenesProductosServicios` |
 | Diseños | `CategoriasDisenos`, `Disenos`, `EstadisticasDisenos`, `EventosDisenos` |
+| Tipografías de marca | `FuentesTipograficas`, `VariantesFuentes`, `IdentidadesVisualesNegocios` |
 | Kits de diseños | `KitsDisenos`, `ElementosKitsDisenos` |
 
 ## Registro atómico

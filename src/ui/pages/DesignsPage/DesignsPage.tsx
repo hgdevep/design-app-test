@@ -6,14 +6,18 @@ import { Input } from '@/ui/components/Input'
 import { DesignListRow } from '@/ui/components/DesignListRow'
 import { CategoryDesignViewPage } from '@/ui/pages/DesignPages/DesignViewPage'
 import type { PaymentMethod } from '@/data/entities/PaymentMethod'
+import type { BusinessFont, BusinessTypography } from '@/data/entities/BusinessFont'
+import { buildDesignDocument } from '@/helpers/designDocument'
 
 type DesignsPageProps = {
   designs: Design[]
+  fonts: BusinessFont[]
+  typography: BusinessTypography
   onBack: () => void
   onOpenDesign: (id: string) => void
 }
 
-export function DesignsPage({ designs, onBack, onOpenDesign }: DesignsPageProps) {
+export function DesignsPage({ designs, fonts, typography, onBack, onOpenDesign }: DesignsPageProps) {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('Todas')
   const [isExiting, setIsExiting] = useState(false)
@@ -61,7 +65,7 @@ export function DesignsPage({ designs, onBack, onOpenDesign }: DesignsPageProps)
 
         {visibleDesigns.length > 0 ? (
           <div className="mt-7 divide-y divide-border border-y border-border">
-            {visibleDesigns.map((design) => <DesignListRow key={design.id} design={design} onOpen={() => onOpenDesign(design.id)} />)}
+            {visibleDesigns.map((design) => <DesignListRow key={design.id} design={design} fonts={fonts} typography={typography} onOpen={() => onOpenDesign(design.id)} />)}
           </div>
         ) : (
           <EmptyDesignsState hasFilters={designs.length > 0} />
@@ -71,7 +75,7 @@ export function DesignsPage({ designs, onBack, onOpenDesign }: DesignsPageProps)
   )
 }
 
-export function DesignDetailPage({ design, onBack, onView }: { design: Design; onBack: () => void; onView: () => void }) {
+export function DesignDetailPage({ design, fonts, typography, onBack, onView }: { design: Design; fonts: BusinessFont[]; typography: BusinessTypography; onBack: () => void; onView: () => void }) {
   const hasDigitalStats = design.stats && (design.modality === 'DIGITAL' || design.modality === 'BOTH')
   const [isExiting, setIsExiting] = useState(false)
 
@@ -95,7 +99,7 @@ export function DesignDetailPage({ design, onBack, onView }: { design: Design; o
         </header>
 
         <div className="mt-7 overflow-hidden rounded-3xl border border-border bg-neutral">
-          <DesignPreview design={design} large />
+           <DesignPreview design={design} fonts={fonts} typography={typography} large />
         </div>
 
         <div className="mt-5 flex flex-wrap gap-2">
@@ -133,15 +137,15 @@ export function DesignDetailPage({ design, onBack, onView }: { design: Design; o
   )
 }
 
-export function DesignViewPage({ design, products, paymentMethods, businessName, primaryColor, secondaryColor, onBack }: { design: Design; products: Item[]; paymentMethods: PaymentMethod[]; businessName: string; primaryColor: string; secondaryColor: string; onBack: () => void }) {
-  return <CategoryDesignViewPage design={design} products={products} paymentMethods={paymentMethods} businessName={businessName} primaryColor={primaryColor} secondaryColor={secondaryColor} onBack={onBack} />
+export function DesignViewPage({ design, products, paymentMethods, businessName, primaryColor, secondaryColor, fonts, typography, onBack }: { design: Design; products: Item[]; paymentMethods: PaymentMethod[]; businessName: string; primaryColor: string; secondaryColor: string; fonts: BusinessFont[]; typography: BusinessTypography; onBack: () => void }) {
+  return <CategoryDesignViewPage design={design} products={products} paymentMethods={paymentMethods} businessName={businessName} primaryColor={primaryColor} secondaryColor={secondaryColor} fonts={fonts} typography={typography} onBack={onBack} />
 }
 
-function DesignPreview({ design, large = false }: { design: Design; large?: boolean }) {
+function DesignPreview({ design, fonts, typography, large = false }: { design: Design; fonts: BusinessFont[]; typography: BusinessTypography; large?: boolean }) {
   const frameClass = large ? 'aspect-[16/10] sm:aspect-[16/8]' : 'aspect-[4/3]'
   if (design.thumbnailUrl) return <img src={design.thumbnailUrl} alt="" className={`w-full object-cover ${frameClass}`} />
   if (design.htmlContent) {
-    return <iframe title={`Vista previa de ${design.name}`} srcDoc={buildDesignDocument(design)} sandbox="" scrolling="no" className={`pointer-events-none w-full border-0 bg-paper ${frameClass}`} />
+      return <iframe title={`Vista previa de ${design.name}`} srcDoc={buildDesignDocument(design, { fonts, typography, hideScroll: true })} sandbox="" scrolling="no" className={`pointer-events-none w-full border-0 bg-paper ${frameClass}`} />
   }
   return (
     <div className={`flex w-full flex-col items-center justify-center bg-ink text-paper ${frameClass}`}>
@@ -149,29 +153,6 @@ function DesignPreview({ design, large = false }: { design: Design; large?: bool
       <span className="mt-2 text-xs text-paper/70">Vista previa no disponible</span>
     </div>
   )
-}
-
-function buildDesignDocument(design: Design, hideScroll = false, products: Item[] = []): string {
-  if (!hideScroll && !design.cssContent) return design.htmlContent ?? ''
-  const scrollCss = hideScroll ? 'html,body{scrollbar-width:none}html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}' : ''
-  const html = (design.htmlContent ?? '').replaceAll('{{products}}', renderProducts(products))
-  return `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${design.cssContent ?? ''}${scrollCss}</style></head><body>${html}</body></html>`
-}
-
-function renderProducts(products: Item[]): string {
-  if (products.length === 0) return '<div class="product"><div class="product-info"><h3>Sin productos publicados</h3><p>Los productos del negocio aparecerán aquí.</p></div></div>'
-  return products.map((product) => {
-    const description = product.characteristics.map((characteristic) => characteristic.text).join(', ')
-    return `<article class="product"><div class="product-info"><h3>${escapeHtml(product.name)}</h3><p>${escapeHtml(description || product.categoria)}</p></div><strong>${formatPrice(product.price, product.currency)}</strong></article>`
-  }).join('')
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ?? character)
-}
-
-function formatPrice(price: number, currency: string): string {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(price)
 }
 
 function DesignBadge({ children, tone = 'purple' }: { children: string; tone?: 'purple' | 'green' | 'neutral' }) {

@@ -8,6 +8,7 @@
     "dev:usb": "adb reverse tcp:5173 tcp:5173 && vite --host 127.0.0.1 --port 5173 --strictPort",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "sync:google-fonts": "node scripts/syncGoogleFonts.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

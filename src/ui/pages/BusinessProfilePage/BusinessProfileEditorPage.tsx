@@ -4,8 +4,11 @@ import { ArrowLeft2, ArrowRight, At, CheckCircle, ChevronDown, Globe, ImagePlus,
 import { HexColorInput, HexColorPicker } from 'react-colorful'
 import { BusinessMode } from '@/data/enums/BusinessMode'
 import type { BusinessColor, BusinessProfile, BusinessProfileDraft, BusinessSchedule, BusinessVisualResource } from '@/data/entities/BusinessProfile'
+import type { BusinessFont } from '@/data/entities/BusinessFont'
+import type { FontPage } from '@/data/repositories/FontRepository'
 import type { BusinessType } from '@/data/entities/BusinessType'
 import { contrastTextColor } from '@/helpers/imageTone'
+import { buildGoogleFontStylesheetUrl } from '@/helpers/designDocument'
 import { Button } from '@/ui/components/Button'
 import { FullSheetMenu } from '@/ui/components/FullSheetMenu'
 import { Input } from '@/ui/components/Input'
@@ -22,12 +25,23 @@ import whatsappLogo from '@/assets/social/whatsapp.svg'
 type Step = 1 | 2 | 3
 type SaveBusinessProfile = (draft: BusinessProfileDraft) => Promise<BusinessProfile>
 type DeleteBusinessLogo = (resourceId: string) => Promise<BusinessProfile>
+type LoadFonts = (search: string, page: number, pageSize: number) => Promise<FontPage>
 
 const steps = ['Información', 'Identidad visual', 'Contacto y ubicación']
 const dayNames = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
 const timeOptions = ['06:00', '07:00', '08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', '20:00', '21:00', '22:00', '23:00']
+const defaultColors = ['#A3F52B', '#111111', '#FFFFFF']
 
 function createDraft(profile: BusinessProfile): BusinessProfileDraft {
+  const colors = [...profile.visualIdentity.colors].sort((left, right) => left.order - right.order)
+  const requiredColors: BusinessColor[] = defaultColors.map((fallback, index) => colors[index] ?? {
+    id: `default-color-${index}`,
+    value: fallback,
+    isPrimary: index === 0,
+    order: index,
+  })
+  const extraColors = colors.slice(defaultColors.length).map((color, index) => ({ ...color, order: index + defaultColors.length }))
+
   return {
     name: profile.name,
     activity: profile.activity,
@@ -44,11 +58,10 @@ function createDraft(profile: BusinessProfile): BusinessProfileDraft {
     address: profile.address,
     schedules: profile.schedules,
     visualIdentity: {
-      colors: profile.visualIdentity.colors.length > 0
-        ? profile.visualIdentity.colors
-        : [{ id: 'default-primary', value: '#A3F52B', isPrimary: true, order: 0 }],
-      logoUrl: profile.visualIdentity.logoUrl,
-      logoFiles: [],
+      colors: [...requiredColors, ...extraColors],
+        logoUrl: profile.visualIdentity.logoUrl,
+       typography: profile.visualIdentity.typography,
+       logoFiles: [],
       logoResources: profile.resources.filter((resource) => resource.type === 'LOGO'),
     },
   }
@@ -58,11 +71,12 @@ function updateSchedule(schedules: BusinessSchedule[], dayOfWeek: number, change
   return schedules.map((schedule) => schedule.dayOfWeek === dayOfWeek ? { ...schedule, ...changes } : schedule)
 }
 
-export function BusinessProfileEditPage({ profile, businessTypes, isBusinessTypesLoading, onBack, onComplete, onSave, onDeleteLogo }: { profile: BusinessProfile; businessTypes: BusinessType[]; isBusinessTypesLoading: boolean; onBack: () => void; onComplete: () => void; onSave: SaveBusinessProfile; onDeleteLogo: DeleteBusinessLogo }) {
+export function BusinessProfileEditPage({ profile, loadFonts, businessTypes, isBusinessTypesLoading, onBack, onComplete, onSave, onDeleteLogo }: { profile: BusinessProfile; loadFonts: LoadFonts; businessTypes: BusinessType[]; isBusinessTypesLoading: boolean; onBack: () => void; onComplete: () => void; onSave: SaveBusinessProfile; onDeleteLogo: DeleteBusinessLogo }) {
   useKeyboardInset()
   const [draft, setDraft] = useState(() => createDraft(profile))
   const [step, setStep] = useState<Step>(1)
   const [showSummary, setShowSummary] = useState(false)
+  const [previewFonts, setPreviewFonts] = useState(profile.availableFonts)
   const [showActivitySheet, setShowActivitySheet] = useState(false)
   const [showScheduleSheet, setShowScheduleSheet] = useState<number | null>(null)
   const [showBusinessModeSheet, setShowBusinessModeSheet] = useState(false)
@@ -163,13 +177,13 @@ export function BusinessProfileEditPage({ profile, businessTypes, isBusinessType
         <div key={showSummary ? 'summary' : `step-${step}`} className={transitionDirection === 'forward' ? 'screen-transition-forward' : 'screen-transition-backward'}>
           {showSummary ? (
             <>
-              <Summary draft={draft} onEdit={(targetStep) => { setTransitionDirection('backward'); setShowSummary(false); setStep(targetStep) }} />
+               <Summary draft={draft} fonts={previewFonts} onEdit={(targetStep) => { setTransitionDirection('backward'); setShowSummary(false); setStep(targetStep) }} />
               {saveError && <p className="mt-4 text-sm text-red-700" role="alert">{saveError}</p>}
             </>
           ) : (
             <>
                {step === 1 && <BusinessDetails draft={draft} businessTypes={businessTypes} onChange={updateDraft} onActivityClick={() => setShowActivitySheet(true)} />}
-              {step === 2 && <VisualIdentity draft={draft} onChange={updateVisual} onDeleteLogo={onDeleteLogo} />}
+                {step === 2 && <VisualIdentity draft={draft} fonts={previewFonts} loadFonts={loadFonts} onFontsChange={setPreviewFonts} onChange={updateVisual} onDeleteLogo={onDeleteLogo} />}
               {step === 3 && <ContactDetails draft={draft} onChange={updateDraft} onBusinessModeClick={() => setShowBusinessModeSheet(true)} onScheduleClick={(day) => setShowScheduleSheet(day)} />}
             </>
           )}
@@ -202,7 +216,7 @@ export function BusinessProfileEditPage({ profile, businessTypes, isBusinessType
   )
 }
 
-export function BusinessSectionEditor({ profile, step, businessTypes, isBusinessTypesLoading, onBack, onSave, onDeleteLogo }: { profile: BusinessProfile; step: Step; businessTypes: BusinessType[]; isBusinessTypesLoading: boolean; onBack: () => void; onSave: SaveBusinessProfile; onDeleteLogo?: DeleteBusinessLogo }) {
+export function BusinessSectionEditor({ profile, step, loadFonts, businessTypes, isBusinessTypesLoading, onBack, onSave, onDeleteLogo }: { profile: BusinessProfile; step: Step; loadFonts: LoadFonts; businessTypes: BusinessType[]; isBusinessTypesLoading: boolean; onBack: () => void; onSave: SaveBusinessProfile; onDeleteLogo?: DeleteBusinessLogo }) {
   const [draft, setDraft] = useState(() => createDraft(profile))
   const [showActivitySheet, setShowActivitySheet] = useState(false)
   const [showScheduleSheet, setShowScheduleSheet] = useState<number | null>(null)
@@ -269,7 +283,7 @@ export function BusinessSectionEditor({ profile, step, businessTypes, isBusiness
         </header>
         <div className="mt-2">
            {step === 1 && <BusinessDetails draft={draft} businessTypes={businessTypes} onChange={updateDraft} onActivityClick={() => setShowActivitySheet(true)} />}
-          {step === 2 && <VisualIdentity draft={draft} onChange={updateVisual} onDeleteLogo={onDeleteLogo} />}
+           {step === 2 && <VisualIdentity draft={draft} fonts={profile.availableFonts} loadFonts={loadFonts} onChange={updateVisual} onDeleteLogo={onDeleteLogo} />}
           {step === 3 && <ContactDetails draft={draft} onChange={updateDraft} onBusinessModeClick={() => setShowBusinessModeSheet(true)} onScheduleClick={(day) => setShowScheduleSheet(day)} />}
         </div>
         {saveError && <p className="mt-4 text-sm text-red-700" role="alert">{saveError}</p>}
@@ -305,9 +319,11 @@ function BusinessDetails({ draft, businessTypes, onChange, onActivityClick }: { 
   )
 }
 
-function VisualIdentity({ draft, onChange, onDeleteLogo }: { draft: BusinessProfileDraft; onChange: (changes: Partial<BusinessProfileDraft['visualIdentity']>) => void; onDeleteLogo?: DeleteBusinessLogo }) {
+function VisualIdentity({ draft, fonts, loadFonts, onFontsChange, onChange, onDeleteLogo }: { draft: BusinessProfileDraft; fonts: BusinessFont[]; loadFonts: LoadFonts; onFontsChange?: (fonts: BusinessFont[]) => void; onChange: (changes: Partial<BusinessProfileDraft['visualIdentity']>) => void; onDeleteLogo?: DeleteBusinessLogo }) {
   const [filePreviews, setFilePreviews] = useState<string[]>([])
   const [activeColor, setActiveColor] = useState<string | null>(null)
+  const [fontRole, setFontRole] = useState<'title' | 'subtitle' | 'body' | null>(null)
+  const [previewFonts, setPreviewFonts] = useState(fonts)
   const [selectedLogo, setSelectedLogo] = useState<BusinessVisualResource | null>(null)
   const [logoToDelete, setLogoToDelete] = useState<BusinessVisualResource | null>(null)
   const [showDeleteConfirmation, setShowDeleteConfirmation] = useState(false)
@@ -333,14 +349,13 @@ function VisualIdentity({ draft, onChange, onDeleteLogo }: { draft: BusinessProf
   const selectedColor = activeColor ? draft.visualIdentity.colors.find((color) => color.id === activeColor) : null
   const updateColor = (id: string, changes: Partial<BusinessColor>) => onChange({ colors: draft.visualIdentity.colors.map((color) => color.id === id ? { ...color, ...changes } : color) })
   const addColor = () => {
-    const color: BusinessColor = { id: crypto.randomUUID(), value: '#FFFFFF', isPrimary: draft.visualIdentity.colors.length === 0, order: draft.visualIdentity.colors.length }
+    const color: BusinessColor = { id: crypto.randomUUID(), value: '#FFFFFF', isPrimary: false, order: draft.visualIdentity.colors.length }
     onChange({ colors: [...draft.visualIdentity.colors, color] })
     setActiveColor(color.id)
   }
   const removeColor = (id: string) => {
-    if (draft.visualIdentity.colors.length <= 1) return
+    if (draft.visualIdentity.colors.length <= 3) return
     const remaining = draft.visualIdentity.colors.filter((color) => color.id !== id)
-    if (!remaining.some((color) => color.isPrimary)) remaining[0].isPrimary = true
     onChange({ colors: remaining.map((color, index) => ({ ...color, order: index })) })
     setActiveColor(null)
   }
@@ -349,7 +364,7 @@ function VisualIdentity({ draft, onChange, onDeleteLogo }: { draft: BusinessProf
       <section className="mt-8">
       <h1 className="text-3xl font-bold tracking-[-0.04em] sm:text-4xl">Dale personalidad a tu negocio.</h1>
       <p className="mt-2 text-sm text-muted">Utilizaremos tu identidad visual para personalizar tus creaciones.</p>
-      <h2 className="mt-6 font-display text-lg font-bold">Logotipo</h2>
+       <h2 className="mt-6 font-display text-lg font-bold">Logotipos</h2>
       <div className="mt-3 grid grid-cols-2 gap-3">
         {logos.map((logo) => <LogoTile key={logo.key} logo={logo} resources={draft.visualIdentity.logoResources} canDelete={Boolean(onDeleteLogo)} onSelect={(resource) => { setLogoDeleteError(null); setSelectedLogo(resource) }} />)}
         <label className="flex aspect-square cursor-pointer flex-col items-center justify-center rounded-2xl bg-neutral px-3 text-center transition hover:bg-neutral/70">
@@ -359,22 +374,28 @@ function VisualIdentity({ draft, onChange, onDeleteLogo }: { draft: BusinessProf
           <input type="file" multiple accept="image/png,image/jpeg,image/svg+xml" className="sr-only" onChange={(event) => { const files = Array.from(event.target.files ?? []); if (files.length > 0) onChange({ logoFiles: [...draft.visualIdentity.logoFiles, ...files] }); event.currentTarget.value = '' }} />
         </label>
       </div>
-      <h2 className="mt-6 font-display text-lg font-bold">Colores de tu negocio</h2>
+       <h2 className="mt-6 font-display text-lg font-bold">Colores</h2>
        <div className="mt-3 space-y-3">
-         {draft.visualIdentity.colors.map((color) => <ColorField key={color.id} label={color.isPrimary ? 'Color principal' : 'Color alternativo'} value={color.value} onClick={() => setActiveColor(color.id)} />)}
-          <button type="button" onClick={addColor} className="flex h-14 w-full items-center justify-center gap-2 rounded-xl border border-ink text-sm font-semibold transition hover:bg-neutral"><span className="text-lg leading-none">+</span>Agregar color</button>
-      </div>
-      <div className="mt-6 border-t border-border pt-5"><h2 className="font-display text-lg font-bold">Vista previa de tus colores</h2><div style={{ backgroundColor: previewSecondaryColor }} className="mt-3 rounded-2xl p-4 text-paper"><strong style={{ color: previewPrimaryColor }} className="font-display text-xl">{draft.name}</strong><p className="mt-1 text-sm">{draft.slogan}.</p><div style={{ backgroundColor: previewPrimaryColor, color: contrastTextColor(previewPrimaryColor) }} className="mt-3 rounded-xl py-2 text-center text-sm font-semibold">Nuestro menú</div></div></div>
+           {draft.visualIdentity.colors.map((color, index) => <ColorField key={color.id} label={index === 0 ? 'Color principal' : `Color alternativo ${index}`} value={color.value} onClick={() => setActiveColor(color.id)} />)}
+           <button type="button" onClick={addColor} className="flex h-14 w-full items-center justify-center gap-2 rounded-xl border border-ink text-sm font-semibold transition hover:bg-neutral"><span className="text-lg leading-none">+</span>Agregar color</button>
+       </div>
+       <h2 className="mt-6 font-display text-lg font-bold">Tipografías</h2>
+       <div className="mt-3 space-y-3">
+         <FontField label="Títulos" value={draft.visualIdentity.typography.titleFontId} fonts={previewFonts} onOpen={() => setFontRole('title')} />
+         <FontField label="Subtítulos" value={draft.visualIdentity.typography.subtitleFontId} fonts={previewFonts} onOpen={() => setFontRole('subtitle')} />
+         <FontField label="Textos" value={draft.visualIdentity.typography.bodyFontId} fonts={previewFonts} onOpen={() => setFontRole('body')} />
+       </div>
+       <DesignIdentityPreview draft={draft} logos={logos} fonts={previewFonts} primaryColor={previewPrimaryColor} secondaryColor={previewSecondaryColor} />
       </section>
       {logoDeleteError && <p className="mt-3 text-sm text-red-700" role="alert">{logoDeleteError}</p>}
       {selectedColor && (
         <ColorPickerSheet
-           label={selectedColor.isPrimary ? 'Color principal' : 'Color alternativo'}
+            label={selectedColor.isPrimary ? 'Color principal' : `Color alternativo ${selectedColor.order}`}
            color={selectedColor.value}
            onClose={() => setActiveColor(null)}
            onChange={(value) => { if (activeColor) updateColor(activeColor, { value }) }}
-           onRemove={selectedColor && !selectedColor.isPrimary && draft.visualIdentity.colors.length > 1 ? () => removeColor(selectedColor.id) : undefined}
-        />
+           onRemove={selectedColor.order >= 3 ? () => removeColor(selectedColor.id) : undefined}
+          />
       )}
       {selectedLogo && (
         <LogoOptionsSheet
@@ -409,7 +430,167 @@ function VisualIdentity({ draft, onChange, onDeleteLogo }: { draft: BusinessProf
           }}
         />
       )}
+      {fontRole && (
+        <FontSelectionSheet
+          role={fontRole}
+          fonts={fonts}
+          loadFonts={loadFonts}
+          selectedId={fontRole === 'title' ? draft.visualIdentity.typography.titleFontId : fontRole === 'subtitle' ? draft.visualIdentity.typography.subtitleFontId : draft.visualIdentity.typography.bodyFontId}
+          onClose={() => setFontRole(null)}
+          onSelect={(font) => {
+            onChange({
+              typography: {
+                ...draft.visualIdentity.typography,
+                ...(fontRole === 'title' ? { titleFontId: font.id } : fontRole === 'subtitle' ? { subtitleFontId: font.id } : { bodyFontId: font.id }),
+              },
+            })
+            setPreviewFonts((current) => {
+              const nextFonts = current.some((item) => item.id === font.id) ? current : [...current, font]
+              onFontsChange?.(nextFonts)
+              return nextFonts
+            })
+            setFontRole(null)
+          }}
+        />
+      )}
     </>
+  )
+}
+
+function FontField({ label, value, fonts, onOpen }: { label: string; value: string | null; fonts: BusinessFont[]; onOpen: () => void }) {
+  const font = fonts.find((item) => item.id === value)
+  return (
+    <div className="grid gap-2 text-sm font-semibold">
+      {label}
+      <button type="button" onClick={onOpen} className="flex h-14 w-full items-center gap-3 rounded-xl bg-transparent px-0 text-left text-base font-normal text-ink outline-none transition hover:bg-transparent focus:ring-2 focus:ring-acid-green">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-ink text-xl font-normal tracking-[-0.08em] text-paper" style={{ fontFamily: font?.cssFamily ?? 'inherit' }} aria-hidden>Aa</span>
+        <span className="min-w-0 flex-1 truncate">{font?.name ?? 'Seleccionar fuente'}</span>
+        <ArrowRight size={19} weight="Outline" aria-hidden />
+      </button>
+    </div>
+  )
+}
+
+function DesignIdentityPreview({ draft, logos, fonts, primaryColor, secondaryColor }: { draft: BusinessProfileDraft; logos: { key: string; url: string; label: string }[]; fonts: BusinessFont[]; primaryColor: string; secondaryColor: string }) {
+  const alternateColors = draft.visualIdentity.colors.filter((color) => !color.isPrimary).sort((left, right) => left.order - right.order)
+  const additionalColor = alternateColors[1]?.value || '#FFFFFF'
+  const titleFont = fonts.find((font) => font.id === draft.visualIdentity.typography.titleFontId)
+  const subtitleFont = fonts.find((font) => font.id === draft.visualIdentity.typography.subtitleFontId)
+  const bodyFont = fonts.find((font) => font.id === draft.visualIdentity.typography.bodyFontId)
+  const logo = logos[0]?.url ?? null
+  const googleFontsUrl = buildGoogleFontStylesheetUrl(fonts)
+
+  useEffect(() => {
+    if (!googleFontsUrl) return
+    const link = document.createElement('link')
+    link.rel = 'stylesheet'
+    link.href = googleFontsUrl
+    link.dataset.designFontPreview = 'true'
+    document.head.appendChild(link)
+    return () => link.remove()
+  }, [googleFontsUrl])
+
+  return (
+    <section className="mt-6 border-t border-border pt-5">
+      <h2 className="font-display text-lg font-bold">Vista previa de tu diseño</h2>
+      <div style={{ backgroundColor: secondaryColor }} className="mt-3 overflow-hidden rounded-2xl p-5 text-paper">
+        <div className="flex min-h-12 items-center justify-center">
+          {logo
+            ? <img src={logo} alt={`Logotipo de ${draft.name}`} className="h-12 max-w-36 rounded-lg object-contain" />
+            : <Store style={{ color: primaryColor }} size={28} weight="Outline" aria-hidden />}
+        </div>
+        <h3 style={{ color: primaryColor, fontFamily: titleFont?.cssFamily }} className="mt-4 text-center text-2xl font-bold">{draft.name}</h3>
+        <p style={{ color: additionalColor, fontFamily: bodyFont?.cssFamily }} className="mt-2 text-center text-sm">{draft.slogan || 'La mejor experiencia para tus clientes'}</p>
+        <div style={{ backgroundColor: primaryColor, color: contrastTextColor(primaryColor), fontFamily: subtitleFont?.cssFamily }} className="mt-4 rounded-xl py-3 text-center text-sm font-semibold">Conoce nuestro menú</div>
+      </div>
+    </section>
+  )
+}
+
+function FontSelectionSheet({ role, fonts: initialFonts, loadFonts, selectedId, onClose, onSelect }: { role: 'title' | 'subtitle' | 'body'; fonts: BusinessFont[]; loadFonts: LoadFonts; selectedId: string | null; onClose: () => void; onSelect: (font: BusinessFont) => void }) {
+  const [query, setQuery] = useState('')
+  const [fonts, setFonts] = useState<BusinessFont[]>(initialFonts)
+  const [page, setPage] = useState(0)
+  const [hasMore, setHasMore] = useState(true)
+  const [isLoading, setIsLoading] = useState(false)
+  const roleLabel = role === 'title' ? 'Títulos' : role === 'subtitle' ? 'Subtítulos' : 'Textos'
+  const debouncedQuery = useDebounce(query, 300)
+
+  useEffect(() => {
+    let mounted = true
+    setIsLoading(true)
+    void loadFonts(debouncedQuery, 0, 40)
+      .then((result) => {
+        if (!mounted) return
+        setFonts(result.items)
+        setPage(0)
+        setHasMore(result.hasMore)
+      })
+      .finally(() => {
+        if (mounted) setIsLoading(false)
+      })
+    return () => {
+      mounted = false
+    }
+  }, [debouncedQuery, loadFonts])
+
+  const loadNextPage = () => {
+    if (isLoading || !hasMore) return
+    const nextPage = page + 1
+    setIsLoading(true)
+    void loadFonts(debouncedQuery, nextPage, 40)
+      .then((result) => {
+        setFonts((current) => [...current, ...result.items])
+        setPage(nextPage)
+        setHasMore(result.hasMore)
+      })
+      .finally(() => setIsLoading(false))
+  }
+
+  return (
+    <FullSheetMenu title={`Fuente para ${roleLabel.toLocaleLowerCase()}`} onClose={onClose}>
+      <div className="relative mt-5">
+        <Search className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted" size={18} weight="Outline" aria-hidden />
+        <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar fuente" aria-label="Buscar fuente" className="h-11 pl-11 pr-4 text-sm" autoFocus />
+      </div>
+      <div
+        className="inventory-scroll mt-4 min-h-0 flex-1 overflow-y-auto divide-y divide-border border-y border-border"
+        onScroll={(event) => {
+          const element = event.currentTarget
+          if (element.scrollHeight - element.scrollTop - element.clientHeight < 120) loadNextPage()
+        }}
+      >
+        {fonts.map((font) => (
+          <button key={font.id} type="button" onClick={() => onSelect(font)} className="flex w-full items-center justify-between gap-4 py-4 text-left transition hover:bg-neutral/60">
+            <span>
+              <span className={`block text-sm ${font.id === selectedId ? 'font-semibold' : ''}`}>{font.name}</span>
+            </span>
+            <span className="flex items-center gap-3">
+              <span className="text-3xl font-normal tracking-[-0.08em]" style={{ fontFamily: font.cssFamily }} aria-hidden>Aa</span>
+              {font.id === selectedId && <CheckCircle size={22} weight="Filled" aria-label="Seleccionada" />}
+            </span>
+          </button>
+        ))}
+        {isLoading && <FontOptionsSkeleton />}
+        {!isLoading && fonts.length === 0 && <p className="py-8 text-center text-sm text-muted">No encontramos esa fuente.</p>}
+      </div>
+    </FullSheetMenu>
+  )
+}
+
+function FontOptionsSkeleton() {
+  return (
+    <div className="animate-pulse divide-y divide-border" aria-label="Cargando fuentes">
+      {[1, 2, 3].map((item) => (
+        <div key={item} className="flex items-center justify-between gap-4 py-4">
+          <span className="space-y-2">
+            <span className="block h-4 w-32 rounded bg-neutral" />
+            <span className="block h-3 w-20 rounded bg-neutral" />
+          </span>
+          <span className="h-9 w-10 rounded bg-ink/15" />
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -436,11 +617,11 @@ function ContactDetails({ draft, onChange, onBusinessModeClick, onScheduleClick 
   )
 }
 
-function Summary({ draft, onEdit }: { draft: BusinessProfileDraft; onEdit: (step: Step) => void }) {
-  return <section className="mt-8"><h1 className="text-3xl font-bold tracking-[-0.04em] sm:text-4xl">Tu negocio está tomando forma.</h1><p className="mt-2 text-sm text-muted">Revisa tu información antes de guardar los cambios.</p><div className="mt-5"><BusinessBrandCard draft={draft} /></div><div className="mt-6 divide-y divide-border border-y border-border"><SummaryRow title="Información del negocio" values={[draft.name, draft.activity]} onEdit={() => onEdit(1)} /><SummaryRow title="Identidad visual" values={['Color principal', 'Color secundario', 'Color adicional']} onEdit={() => onEdit(2)} /><SummaryRow title="Contacto comercial" values={[draft.phone || draft.whatsapp, draft.instagram]} onEdit={() => onEdit(3)} /></div></section>
+function Summary({ draft, fonts, onEdit }: { draft: BusinessProfileDraft; fonts: BusinessFont[]; onEdit: (step: Step) => void }) {
+  return <section className="mt-8"><h1 className="text-3xl font-bold tracking-[-0.04em] sm:text-4xl">Tu negocio está tomando forma.</h1><p className="mt-2 text-sm text-muted">Revisa tu información antes de guardar los cambios.</p><div className="mt-5"><BusinessBrandCard draft={draft} fonts={fonts} /></div><div className="mt-6 divide-y divide-border border-y border-border"><SummaryRow title="Información del negocio" values={[draft.name, draft.activity]} onEdit={() => onEdit(1)} /><SummaryRow title="Identidad visual" values={['Color principal', 'Color secundario', 'Color adicional']} onEdit={() => onEdit(2)} /><SummaryRow title="Contacto comercial" values={[draft.phone || draft.whatsapp, draft.instagram]} onEdit={() => onEdit(3)} /></div></section>
 }
 
-function BusinessBrandCard({ draft, compact = false }: { draft: BusinessProfileDraft; compact?: boolean }) {
+function BusinessBrandCard({ draft, fonts, compact = false }: { draft: BusinessProfileDraft; fonts: BusinessFont[]; compact?: boolean }) {
   const [filePreview, setFilePreview] = useState<string | null>(null)
   const [logoError, setLogoError] = useState(false)
   useEffect(() => {
@@ -461,15 +642,29 @@ function BusinessBrandCard({ draft, compact = false }: { draft: BusinessProfileD
 
   const primaryColor = draft.visualIdentity.colors.find((color) => color.isPrimary)?.value || draft.visualIdentity.colors[0]?.value || '#A3F52B'
   const secondaryColor = draft.visualIdentity.colors.find((color) => !color.isPrimary)?.value || '#111111'
-  const additionalColor = draft.visualIdentity.colors[2]?.value || '#FFFFFF'
+   const alternateColors = draft.visualIdentity.colors.filter((color) => !color.isPrimary).sort((left, right) => left.order - right.order)
+   const additionalColor = alternateColors[1]?.value || '#FFFFFF'
+   const titleFont = fonts.find((font) => font.id === draft.visualIdentity.typography.titleFontId)
+   const bodyFont = fonts.find((font) => font.id === draft.visualIdentity.typography.bodyFontId)
+   const googleFontsUrl = buildGoogleFontStylesheetUrl(fonts)
 
-  return (
-    <div style={{ backgroundColor: secondaryColor }} className={`rounded-2xl text-center ${compact ? 'p-4' : 'p-5'} text-paper`}>
-      {logoPreview && !logoError ? <img src={logoPreview} alt={`Logotipo de ${draft.name}`} onError={() => setLogoError(true)} className={`mx-auto rounded-lg object-contain ${compact ? 'h-12 max-w-28' : 'h-16 max-w-36'}`} /> : <Store className="mx-auto" style={{ color: primaryColor }} size={compact ? 27 : 29} weight="Outline" aria-hidden />}
-      <h2 style={{ color: primaryColor }} className={`${compact ? 'mt-2 text-xl' : 'mt-3 text-2xl'} font-display font-bold`}>{draft.name}</h2>
-      <p style={{ color: additionalColor }} className="mt-1 text-sm">{draft.slogan}</p>
-    </div>
-  )
+   useEffect(() => {
+     if (!googleFontsUrl) return
+     const link = document.createElement('link')
+     link.rel = 'stylesheet'
+     link.href = googleFontsUrl
+     link.dataset.designFontSummary = 'true'
+     document.head.appendChild(link)
+     return () => link.remove()
+   }, [googleFontsUrl])
+
+   return (
+     <div style={{ backgroundColor: secondaryColor }} className={`rounded-2xl text-center ${compact ? 'p-4' : 'p-5'} text-paper`}>
+       {logoPreview && !logoError ? <img src={logoPreview} alt={`Logotipo de ${draft.name}`} onError={() => setLogoError(true)} className={`mx-auto rounded-lg object-contain ${compact ? 'h-12 max-w-28' : 'h-16 max-w-36'}`} /> : <Store className="mx-auto" style={{ color: primaryColor }} size={compact ? 27 : 29} weight="Outline" aria-hidden />}
+       <h2 style={{ color: primaryColor, fontFamily: titleFont?.cssFamily }} className={`${compact ? 'mt-2 text-xl' : 'mt-3 text-2xl'} font-bold`}>{draft.name}</h2>
+       <p style={{ color: additionalColor, fontFamily: bodyFont?.cssFamily }} className="mt-1 text-sm">{draft.slogan}</p>
+     </div>
+   )
 }
 
 function ActivitySheet({ activities, isLoading, selected, onClose, onSelect }: { activities: BusinessType[]; isLoading: boolean; selected: string; onClose: () => void; onSelect: (value: string) => void }) {

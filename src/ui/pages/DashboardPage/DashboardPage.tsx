@@ -92,7 +92,7 @@ export function DashboardPage({ profile, designs, onDesigns, onOpenDesign, onInv
             <button onClick={onDesigns} className="text-[9px] font-bold text-creative-purple underline underline-offset-4">Ver todos</button>
           </div>
           <div className="mt-3 divide-y divide-border border-y border-border">
-            {recentDesigns.map((design) => <DesignListRow key={design.id} design={design} onOpen={() => onOpenDesign(design.id)} />)}
+             {recentDesigns.map((design) => <DesignListRow key={design.id} design={design} fonts={profile.availableFonts} typography={profile.visualIdentity.typography} onOpen={() => onOpenDesign(design.id)} />)}
           </div>
         </section>}
       </div>

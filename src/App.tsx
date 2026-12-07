@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { RoutePath, Router } from '@/ui/routers/Router'
 import { SplashScreen } from '@/ui/components/SplashScreen'
@@ -44,6 +44,7 @@ import { AddItemImages } from '@/data/useCases/AddItemImages'
 import { GetDesigns } from '@/data/useCases/GetDesigns'
 import { GetRecentDesigns } from '@/data/useCases/GetRecentDesigns'
 import { GetDesignKits } from '@/data/useCases/GetDesignKits'
+import { GetBusinessFontPage } from '@/data/useCases/GetBusinessFontPage'
 import type { CreateItemInput, UpdateItemInput } from '@/data/repositories/ItemRepository'
 import type { Item } from '@/data/entities/Item'
 import type { BusinessProfileDraft } from '@/data/entities/BusinessProfile'
@@ -52,6 +53,7 @@ import { useEnsureFocusedInputVisible } from '@/ui/hooks/useEnsureFocusedInputVi
 import { useFetch } from '@/ui/hooks/useFetch'
 import { SupabaseDesignRepository } from '@/data/repositories/supabase/SupabaseDesignRepository'
 import { SupabaseDesignKitRepository } from '@/data/repositories/supabase/SupabaseDesignKitRepository'
+import { SupabaseFontRepository } from '@/data/repositories/supabase/SupabaseFontRepository'
 import { DesignsPage, DesignDetailPage, DesignViewPage } from '@/ui/pages/DesignsPage/DesignsPage'
 import { DesignsHubPage } from '@/ui/pages/DesignsPage/DesignsHubPage'
 import { KitDetailPage, KitsPage } from '@/ui/pages/DesignsPage/KitsPage'
@@ -85,6 +87,8 @@ const getDesigns = new GetDesigns(designRepository)
 const getRecentDesigns = new GetRecentDesigns(designRepository)
 const designKitRepository = new SupabaseDesignKitRepository()
 const getDesignKits = new GetDesignKits(designKitRepository)
+const fontRepository = new SupabaseFontRepository()
+const getBusinessFontPage = new GetBusinessFontPage(fontRepository)
 const authPaths = new Set<RoutePath>([RoutePath.SignStart, RoutePath.SignIn, RoutePath.SignUp])
 const businessPaths = new Set<RoutePath>([
   RoutePath.BusinessProfile,
@@ -155,6 +159,10 @@ function App() {
     cacheKey: `${session?.user.id ?? 'anonymous'}:business-types`,
   })
   const businessProfile = businessProfileFetch.data
+  const loadBusinessFonts = useCallback(
+    (search: string, page: number, pageSize: number) => getBusinessFontPage.execute(businessProfile?.id ?? '', search, page, pageSize),
+    [businessProfile?.id],
+  )
   const businessTypes = businessTypesFetch.data ?? []
   const isBusinessLoading = businessProfileFetch.isLoading
   const businessError = businessProfileFetch.error?.message ?? null
@@ -350,9 +358,9 @@ function App() {
         {path === RoutePath.SignIn && <SignInPage onBack={() => navigate(RoutePath.SignStart)} onCheckEmail={handleCheckEmail} onSubmit={handleSignIn} />}
        {path === RoutePath.SignUp && <SignUpPage onBack={() => navigate(RoutePath.SignStart)} onCheckEmail={handleCheckEmail} onSubmit={handleSignUp} />}
         {path === RoutePath.Designs && <DesignsHubPage onBack={() => navigate(RoutePath.Home)} onOpenIndividuals={() => navigate(RoutePath.IndividualDesigns)} onOpenKits={() => navigate(RoutePath.Kits)} />}
-        {path === RoutePath.IndividualDesigns && designsFetch.data && <DesignsPage designs={designsFetch.data} onBack={() => navigate(RoutePath.Designs)} onOpenDesign={(id) => navigate(`/designs/${id}` as RoutePath)} />}
-        {path === RoutePath.Design && currentDesign && <DesignDetailPage design={currentDesign} onBack={() => navigate(RoutePath.IndividualDesigns)} onView={() => navigate(`/designs/${currentDesign.id}/view` as RoutePath)} />}
-         {path === RoutePath.DesignView && currentDesign && businessProfile && <DesignViewPage design={currentDesign} products={itemsFetch.data ?? []} paymentMethods={paymentMethodsFetch.data ?? []} businessName={businessProfile.name} primaryColor={businessProfile.visualIdentity.colors.find((color) => color.isPrimary)?.value ?? '#A3F52B'} secondaryColor={businessProfile.visualIdentity.colors.find((color) => !color.isPrimary)?.value ?? '#111111'} onBack={() => navigate(`/designs/${currentDesign.id}` as RoutePath)} />}
+         {path === RoutePath.IndividualDesigns && designsFetch.data && businessProfile && <DesignsPage designs={designsFetch.data} fonts={businessProfile.availableFonts} typography={businessProfile.visualIdentity.typography} onBack={() => navigate(RoutePath.Designs)} onOpenDesign={(id) => navigate(`/designs/${id}` as RoutePath)} />}
+         {path === RoutePath.Design && currentDesign && businessProfile && <DesignDetailPage design={currentDesign} fonts={businessProfile.availableFonts} typography={businessProfile.visualIdentity.typography} onBack={() => navigate(RoutePath.IndividualDesigns)} onView={() => navigate(`/designs/${currentDesign.id}/view` as RoutePath)} />}
+          {path === RoutePath.DesignView && currentDesign && businessProfile && <DesignViewPage design={currentDesign} products={itemsFetch.data ?? []} paymentMethods={paymentMethodsFetch.data ?? []} businessName={businessProfile.name} primaryColor={businessProfile.visualIdentity.colors.find((color) => color.isPrimary)?.value ?? '#A3F52B'} secondaryColor={businessProfile.visualIdentity.colors.find((color) => !color.isPrimary)?.value ?? '#111111'} fonts={businessProfile.availableFonts} typography={businessProfile.visualIdentity.typography} onBack={() => navigate(`/designs/${currentDesign.id}` as RoutePath)} />}
         {path === RoutePath.Kits && kitsFetch.data && <KitsPage kits={kitsFetch.data} onBack={() => navigate(RoutePath.Designs)} onOpenKit={(id) => navigate(`/designs/kits/${id}` as RoutePath)} />}
         {path === RoutePath.Kit && currentKit && <KitDetailPage kit={currentKit} onBack={() => navigate(RoutePath.Kits)} />}
        {path === RoutePath.Inventory && itemsFetch.error ? <DataError message={itemsFetch.error.message} /> : path === RoutePath.Inventory && itemsFetch.data && <InventoryPage items={itemsFetch.data} onBack={() => navigate(RoutePath.Home)} onAdd={() => navigate(RoutePath.InventoryAdd)} onOpenItem={(id) => navigate(`/manage/inventory/item/${id}` as RoutePath)} />}
@@ -360,13 +368,13 @@ function App() {
        {path === RoutePath.InventoryItem && itemFetch.error ? <DataError message={itemFetch.error.message} /> : path === RoutePath.InventoryItem && itemFetch.data && <InventoryItemPage item={itemFetch.data} onBack={() => navigate(RoutePath.Inventory)} onDelete={handleDeleteItem} onEdit={(section) => navigate(`/manage/inventory/item/${currentItemId}/edit/${section}` as RoutePath)} />}
        {path === RoutePath.InventoryItemEdit && itemFetch.data && categoriesFetch.data && <EditInventoryPage item={itemFetch.data} categories={categoriesFetch.data} section={window.location.pathname.split('/').pop() ?? 'general'} onBack={() => navigate(`/manage/inventory/item/${currentItemId}` as RoutePath)} onSave={handleUpdateItem} onAddImages={handleAddItemImages} />}
         {path === RoutePath.BusinessProfile && businessProfile && <BusinessProfilePage profile={businessProfile} onHome={() => navigate(RoutePath.Home)} onEdit={() => navigate(RoutePath.BusinessProfileEdit)} onEditVisual={() => navigate(RoutePath.BusinessProfileVisualEdit)} onEditSection={(section) => navigate(section === 'general' ? RoutePath.BusinessProfileGeneralEdit : section === 'contact' ? RoutePath.BusinessProfileContactEdit : section === 'location' ? RoutePath.BusinessProfileLocationEdit : section === 'payments' ? RoutePath.BusinessProfilePaymentMethods : RoutePath.BusinessProfileResourcesEdit)} />}
-        {path === RoutePath.BusinessProfileEdit && businessProfile && <BusinessProfileEditPage profile={businessProfile} businessTypes={businessTypes} isBusinessTypesLoading={businessTypesFetch.isLoading} onBack={() => navigate(RoutePath.BusinessProfile)} onComplete={() => navigate(RoutePath.BusinessUpdated)} onSave={handleBusinessSave} onDeleteLogo={handleBusinessVisualResourceDelete} />}
+         {path === RoutePath.BusinessProfileEdit && businessProfile && <BusinessProfileEditPage profile={businessProfile} loadFonts={loadBusinessFonts} businessTypes={businessTypes} isBusinessTypesLoading={businessTypesFetch.isLoading} onBack={() => navigate(RoutePath.BusinessProfile)} onComplete={() => navigate(RoutePath.BusinessUpdated)} onSave={handleBusinessSave} onDeleteLogo={handleBusinessVisualResourceDelete} />}
         {path === RoutePath.BusinessUpdated && <BusinessUpdatedPage onViewBusiness={() => navigate(RoutePath.BusinessProfile)} onGoHome={() => navigate(RoutePath.Home)} />}
-        {path === RoutePath.BusinessProfileVisualEdit && businessProfile && <BusinessSectionEditor profile={businessProfile} step={2} businessTypes={businessTypes} isBusinessTypesLoading={businessTypesFetch.isLoading} onBack={() => navigate(RoutePath.BusinessProfile)} onSave={handleBusinessSave} onDeleteLogo={handleBusinessVisualResourceDelete} />}
-        {path === RoutePath.BusinessProfileGeneralEdit && businessProfile && <BusinessSectionEditor profile={businessProfile} step={1} businessTypes={businessTypes} isBusinessTypesLoading={businessTypesFetch.isLoading} onBack={() => navigate(RoutePath.BusinessProfile)} onSave={handleBusinessSave} />}
-        {path === RoutePath.BusinessProfileContactEdit && businessProfile && <BusinessSectionEditor profile={businessProfile} step={3} businessTypes={businessTypes} isBusinessTypesLoading={businessTypesFetch.isLoading} onBack={() => navigate(RoutePath.BusinessProfile)} onSave={handleBusinessSave} />}
-        {path === RoutePath.BusinessProfileLocationEdit && businessProfile && <BusinessSectionEditor profile={businessProfile} step={3} businessTypes={businessTypes} isBusinessTypesLoading={businessTypesFetch.isLoading} onBack={() => navigate(RoutePath.BusinessProfile)} onSave={handleBusinessSave} />}
-         {path === RoutePath.BusinessProfileResourcesEdit && businessProfile && <BusinessSectionEditor profile={businessProfile} step={2} businessTypes={businessTypes} isBusinessTypesLoading={businessTypesFetch.isLoading} onBack={() => navigate(RoutePath.BusinessProfile)} onSave={handleBusinessSave} onDeleteLogo={handleBusinessVisualResourceDelete} />}
+         {path === RoutePath.BusinessProfileVisualEdit && businessProfile && <BusinessSectionEditor profile={businessProfile} loadFonts={loadBusinessFonts} step={2} businessTypes={businessTypes} isBusinessTypesLoading={businessTypesFetch.isLoading} onBack={() => navigate(RoutePath.BusinessProfile)} onSave={handleBusinessSave} onDeleteLogo={handleBusinessVisualResourceDelete} />}
+         {path === RoutePath.BusinessProfileGeneralEdit && businessProfile && <BusinessSectionEditor profile={businessProfile} loadFonts={loadBusinessFonts} step={1} businessTypes={businessTypes} isBusinessTypesLoading={businessTypesFetch.isLoading} onBack={() => navigate(RoutePath.BusinessProfile)} onSave={handleBusinessSave} />}
+         {path === RoutePath.BusinessProfileContactEdit && businessProfile && <BusinessSectionEditor profile={businessProfile} loadFonts={loadBusinessFonts} step={3} businessTypes={businessTypes} isBusinessTypesLoading={businessTypesFetch.isLoading} onBack={() => navigate(RoutePath.BusinessProfile)} onSave={handleBusinessSave} />}
+         {path === RoutePath.BusinessProfileLocationEdit && businessProfile && <BusinessSectionEditor profile={businessProfile} loadFonts={loadBusinessFonts} step={3} businessTypes={businessTypes} isBusinessTypesLoading={businessTypesFetch.isLoading} onBack={() => navigate(RoutePath.BusinessProfile)} onSave={handleBusinessSave} />}
+          {path === RoutePath.BusinessProfileResourcesEdit && businessProfile && <BusinessSectionEditor profile={businessProfile} loadFonts={loadBusinessFonts} step={2} businessTypes={businessTypes} isBusinessTypesLoading={businessTypesFetch.isLoading} onBack={() => navigate(RoutePath.BusinessProfile)} onSave={handleBusinessSave} onDeleteLogo={handleBusinessVisualResourceDelete} />}
          {path === RoutePath.BusinessProfilePaymentMethods && businessProfile && paymentBanksFetch.data && paymentMethodsFetch.data && <PaymentMethodsPage banks={paymentBanksFetch.data} methods={paymentMethodsFetch.data} onBack={() => navigate(RoutePath.BusinessProfile)} onOpenPaymentMethod={(id) => navigate(`/business/profile/payment-method/${id}` as RoutePath)} onCreate={handleCreatePaymentMethod} />}
          {path === RoutePath.BusinessProfilePaymentMethod && currentPaymentMethod && <PaymentMethodDetailPage method={currentPaymentMethod} onBack={() => navigate(RoutePath.BusinessProfilePaymentMethods)} onEdit={() => navigate(`/business/profile/payment-method/${currentPaymentMethod.id}/edit` as RoutePath)} onDelete={() => handleDeletePaymentMethod(currentPaymentMethod.id)} />}
          {path === RoutePath.BusinessProfilePaymentMethodEdit && currentPaymentMethod && paymentBanksFetch.data && <PaymentMethodEditPage method={currentPaymentMethod} banks={paymentBanksFetch.data} onBack={() => navigate(`/business/profile/payment-method/${currentPaymentMethod.id}` as RoutePath)} onSave={handleUpdatePaymentMethod} />}

@@ -1,7 +1,7 @@
 import type { BusinessProfile, BusinessProfileDraft } from '@/data/entities/BusinessProfile'
 import { BusinessMode, businessModeToDatabase } from '@/data/enums/BusinessMode'
 import { supabase } from '@/data/config/supabase/SupabaseConfig'
-import { BusinessProfileMapper, type BusinessSupabaseRow, type ColorSupabaseRow, type ResourceSupabaseRow, type ScheduleSupabaseRow, type VisualSupabaseRow } from '@/data/mappers/supabase/BusinessProfileMapper'
+import { BusinessProfileMapper, type BusinessFontSupabaseRow, type BusinessSupabaseRow, type ColorSupabaseRow, type ResourceSupabaseRow, type ScheduleSupabaseRow, type VisualSupabaseRow } from '@/data/mappers/supabase/BusinessProfileMapper'
 import type { BusinessProfileRepository } from '@/data/repositories/BusinessProfileRepository'
 
 const bucketName = 'business-assets'
@@ -31,7 +31,7 @@ export class SupabaseBusinessProfileRepository implements BusinessProfileReposit
 
     const [schedulesResult, visualResult, colorsResult, resourcesResult] = await Promise.all([
       supabase.from('HorariosNegocios').select('diaSemana, abierto, horaApertura, horaCierre').eq('negocioId', business.id).order('diaSemana'),
-      supabase.from('IdentidadesVisualesNegocios').select('colorPrincipal, colorSecundario, colorAdicional').eq('negocioId', business.id).maybeSingle(),
+      supabase.from('IdentidadesVisualesNegocios').select('colorPrincipal, colorSecundario, colorAdicional, fuenteTitulosId, fuenteSubtitulosId, fuenteTextosId').eq('negocioId', business.id).maybeSingle(),
       supabase.from('ColoresIdentidadVisualNegocios').select('id, color, esPrincipal, orden').eq('negocioId', business.id).order('orden'),
       supabase.from('RecursosVisualesNegocios').select('id, tipo, estado, nombre, url, ubicacionRecurso, esPrincipal, orden').eq('negocioId', business.id).eq('estado', 'ACTIVE').order('orden'),
     ])
@@ -40,6 +40,15 @@ export class SupabaseBusinessProfileRepository implements BusinessProfileReposit
     if (visualResult.error) throw visualResult.error
     if (colorsResult.error && colorsResult.error.code !== '42P01') throw colorsResult.error
     if (resourcesResult.error) throw resourcesResult.error
+    const selectedFontIds = [
+      visualResult.data?.fuenteTitulosId,
+      visualResult.data?.fuenteSubtitulosId,
+      visualResult.data?.fuenteTextosId,
+    ].filter((fontId): fontId is string => Boolean(fontId))
+    const fontsResult = selectedFontIds.length > 0
+      ? await supabase.from('FuentesTipograficas').select('id, negocioId, proveedor, claveProveedor, nombre, familiaCss, variantes:VariantesFuentes(id, peso, estilo, formato, rutaStorage)').eq('negocioId', business.id).eq('estado', 'ACTIVE').in('id', selectedFontIds)
+      : { data: [], error: null }
+    if (fontsResult.error) throw fontsResult.error
 
     return BusinessProfileMapper.toEntity(
       business as BusinessSupabaseRow,
@@ -47,6 +56,7 @@ export class SupabaseBusinessProfileRepository implements BusinessProfileReposit
       visualResult.data as VisualSupabaseRow | null,
       (colorsResult.error ? [] : colorsResult.data ?? []) as ColorSupabaseRow[],
       (resourcesResult.data ?? []) as ResourceSupabaseRow[],
+      (fontsResult.data ?? []) as BusinessFontSupabaseRow[],
     )
   }
 
@@ -110,6 +120,9 @@ export class SupabaseBusinessProfileRepository implements BusinessProfileReposit
       colorPrincipal: primaryColor.value,
       colorSecundario: normalizedColors.filter((color) => !color.isPrimary)[0]?.value ?? null,
       colorAdicional: normalizedColors.filter((color) => !color.isPrimary)[1]?.value ?? null,
+      fuenteTitulosId: input.visualIdentity.typography.titleFontId,
+      fuenteSubtitulosId: input.visualIdentity.typography.subtitleFontId,
+      fuenteTextosId: input.visualIdentity.typography.bodyFontId,
     }, { onConflict: 'negocioId' })
     if (visualError) throw visualError
 

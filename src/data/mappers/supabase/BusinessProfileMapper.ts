@@ -4,6 +4,7 @@ import type {
   BusinessSchedule,
   BusinessVisualResource,
 } from '@/data/entities/BusinessProfile'
+import type { BusinessFont, BusinessFontStyle, BusinessFontProvider, BusinessTypography } from '@/data/entities/BusinessFont'
 import { BusinessMode, databaseToBusinessMode } from '@/data/enums/BusinessMode'
 
 export type BusinessSupabaseRow = {
@@ -35,6 +36,27 @@ export type VisualSupabaseRow = {
   colorPrincipal: string | null
   colorSecundario: string | null
   colorAdicional: string | null
+  fuenteTitulosId: string | null
+  fuenteSubtitulosId: string | null
+  fuenteTextosId: string | null
+}
+
+export type BusinessFontVariantSupabaseRow = {
+  id: string
+  peso: number
+  estilo: BusinessFontStyle
+  formato: 'WOFF2' | 'WOFF' | null
+  rutaStorage: string | null
+}
+
+export type BusinessFontSupabaseRow = {
+  id: string
+  negocioId: string
+  proveedor: BusinessFontProvider
+  claveProveedor: string
+  nombre: string
+  familiaCss: string
+  variantes: BusinessFontVariantSupabaseRow[] | null
 }
 
 export type ColorSupabaseRow = {
@@ -60,12 +82,31 @@ function optionalValue(value: string | null): string {
 }
 
 export class BusinessProfileMapper {
+  static toFonts(rows: BusinessFontSupabaseRow[]): BusinessFont[] {
+    return rows.map((font) => ({
+      id: font.id,
+      businessId: font.negocioId,
+      provider: font.proveedor,
+      providerKey: font.claveProveedor,
+      name: font.nombre,
+      cssFamily: font.familiaCss,
+      variants: (font.variantes ?? []).map((variant) => ({
+        id: variant.id,
+        weight: variant.peso,
+        style: variant.estilo,
+        format: variant.formato,
+        storagePath: variant.rutaStorage,
+      })),
+    }))
+  }
+
   static toEntity(
     business: BusinessSupabaseRow,
     schedules: ScheduleSupabaseRow[],
     visual: VisualSupabaseRow | null,
     colors: ColorSupabaseRow[],
     resources: ResourceSupabaseRow[],
+    fonts: BusinessFontSupabaseRow[],
   ): BusinessProfile {
     const normalizedSchedules: BusinessSchedule[] = Array.from({ length: 7 }, (_, index) => {
       const row = schedules.find((schedule) => schedule.diaSemana === index + 1)
@@ -98,6 +139,14 @@ export class BusinessProfileMapper {
       visualColors[0].isPrimary = true
     }
 
+    const mappedFonts = BusinessProfileMapper.toFonts(fonts)
+    const findFontId = (providerKey: string): string | null => mappedFonts.find((font) => font.providerKey === providerKey)?.id ?? null
+    const typography: BusinessTypography = {
+      titleFontId: visual?.fuenteTitulosId ?? findFontId('Space Grotesk'),
+      subtitleFontId: visual?.fuenteSubtitulosId ?? findFontId('Space Grotesk'),
+      bodyFontId: visual?.fuenteTextosId ?? findFontId('Inter'),
+    }
+
     return {
       id: business.id,
       name: business.nombre,
@@ -117,8 +166,10 @@ export class BusinessProfileMapper {
       visualIdentity: {
         colors: visualColors,
         logoUrl: mappedResources.find((resource) => resource.type === 'LOGO' && resource.isPrimary)?.url ?? null,
+        typography,
       },
       resources: mappedResources,
+      availableFonts: mappedFonts,
       registeredAt: business.fechaRegistro,
     }
   }

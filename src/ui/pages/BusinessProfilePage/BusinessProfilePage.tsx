@@ -26,7 +26,7 @@ const commercialLinks = [
   { title: 'Datos del negocio', description: 'Nombre, actividad y descripción', icon: Store, section: 'general' as const },
   { title: 'Contacto y redes sociales', description: 'WhatsApp, Instagram y otros canales', icon: User, section: 'contact' as const },
   { title: 'Ubicación y horarios', description: 'Dirección y atención al público', icon: MapPoint, section: 'location' as const },
-  { title: 'Recursos visuales', description: 'Fotografías de tu negocio', icon: Image, section: 'resources' as const },
+  { title: 'Recursos visuales', description: 'Identidad visual de tu negocio', icon: Image, section: 'resources' as const },
   { title: 'Métodos de pago', description: 'Pago móvil y transferencias', icon: Wallet, section: 'payments' as const },
 ]
 
@@ -82,10 +82,18 @@ export function BusinessProfilePage({ profile, onHome, onEdit, onEditVisual, onE
             </div>
           </BrandCard>
 
-          <BrandCard title="Colores de marca" onEdit={onEditVisual}>
+          <BrandCard title="Colores" onEdit={onEditVisual}>
             <div className="grid grid-cols-3 gap-2">
               {profile.visualIdentity.colors.map((color) => <ColorAsset key={color.id} label={color.isPrimary ? 'Principal' : 'Alternativo'} value={color.value} fallback="#FFFFFF" />)}
               <ColorAsset label="Agregar" value="" fallback="#FFFFFF" add />
+            </div>
+          </BrandCard>
+
+          <BrandCard title="Tipografías" onEdit={onEditVisual}>
+            <div className="grid grid-cols-3 gap-2">
+              <FontAsset label="Títulos" fontId={profile.visualIdentity.typography.titleFontId} fonts={profile.availableFonts} tone="green" />
+              <FontAsset label="Subtítulos" fontId={profile.visualIdentity.typography.subtitleFontId} fonts={profile.availableFonts} tone="purple" />
+              <FontAsset label="Textos" fontId={profile.visualIdentity.typography.bodyFontId} fonts={profile.availableFonts} tone="neutral" />
             </div>
           </BrandCard>
         </section>
@@ -164,6 +172,19 @@ function ColorAsset({ label, value, fallback, add = false }: { label: string; va
       </div>
       <p className="mt-1 text-xs">{label}</p>
       {!add && <p className={`mt-0.5 text-xs ${value ? 'text-muted' : 'text-muted/60'}`}>{displayValue}</p>}
+    </div>
+  )
+}
+
+function FontAsset({ label, fontId, fonts }: { label: string; fontId: string | null; fonts: BusinessProfile['availableFonts']; tone?: 'green' | 'purple' | 'neutral' }) {
+  const font = fonts.find((item) => item.id === fontId)
+  return (
+    <div className="min-w-0">
+      <div className="flex aspect-square items-center justify-center overflow-hidden rounded-xl bg-ink p-2 text-center text-paper">
+        <span className="text-3xl font-medium tracking-[-0.08em]" style={{ fontFamily: font?.cssFamily ?? 'inherit' }} aria-hidden>Aa</span>
+      </div>
+      <p className="mt-1 truncate text-xs text-muted">{label}</p>
+      <p className="truncate text-xs font-semibold" title={font?.name ?? 'Sin configurar'}>{font?.name ?? 'Sin configurar'}</p>
     </div>
   )
 }

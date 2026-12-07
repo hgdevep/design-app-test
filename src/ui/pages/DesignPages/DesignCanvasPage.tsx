@@ -3,7 +3,9 @@ import { ArrowLeft2, Bank as BankIcon, CheckCircle, Copy, X } from 'reicon-react
 import type { Design } from '@/data/entities/Design'
 import type { Item } from '@/data/entities/Item'
 import type { PaymentMethod } from '@/data/entities/PaymentMethod'
+import type { BusinessFont, BusinessTypography } from '@/data/entities/BusinessFont'
 import { contrastTextColor } from '@/helpers/imageTone'
+import { buildDesignDocument } from '@/helpers/designDocument'
 
 type DesignCanvasPageProps = {
   design: Design
@@ -12,16 +14,18 @@ type DesignCanvasPageProps = {
   businessName: string
   primaryColor: string
   secondaryColor: string
+  fonts: BusinessFont[]
+  typography: BusinessTypography
   onBack: () => void
 }
 
-export function DesignCanvasPage({ design, products, paymentMethods, businessName, primaryColor, secondaryColor, onBack }: DesignCanvasPageProps) {
+export function DesignCanvasPage({ design, products, paymentMethods, businessName, primaryColor, secondaryColor, fonts, typography, onBack }: DesignCanvasPageProps) {
   const [showPaymentMethods, setShowPaymentMethods] = useState(false)
   const canShowPaymentMethods = design.showPaymentMethods === true && paymentMethods.length > 0
 
   return (
     <main className="relative h-[100dvh] overflow-hidden bg-paper">
-      <iframe title={`Diseño completo: ${design.name}`} srcDoc={buildDesignDocument(design, products)} sandbox="" className="h-full w-full border-0 bg-paper" />
+      <iframe title={`Diseño completo: ${design.name}`} srcDoc={buildDesignDocument(design, { products, fonts, typography, hideScroll: true, includePaymentSpace: true })} sandbox="" className="h-full w-full border-0 bg-paper" />
       <button type="button" onClick={onBack} aria-label="Volver al detalle" title="Volver al detalle" className="absolute left-4 top-4 z-10 rounded-xl border border-ink/20 bg-paper/90 p-3 text-ink shadow-sm backdrop-blur transition hover:bg-paper sm:left-8 sm:top-8">
         <ArrowLeft2 size={18} weight="Outline" aria-hidden />
       </button>
@@ -29,19 +33,6 @@ export function DesignCanvasPage({ design, products, paymentMethods, businessNam
       {showPaymentMethods && <PaymentMethodsSheet methods={paymentMethods} businessName={businessName} onClose={() => setShowPaymentMethods(false)} />}
     </main>
   )
-}
-
-function buildDesignDocument(design: Design, products: Item[]): string {
-  const html = (design.htmlContent ?? '').replaceAll('{{products}}', renderProducts(products))
-  return `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${design.cssContent ?? ''}html,body{scrollbar-width:none}html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}body{padding-bottom:88px}</style></head><body>${html}</body></html>`
-}
-
-function renderProducts(products: Item[]): string {
-  if (products.length === 0) return '<div class="product"><div class="product-info"><h3>Sin productos publicados</h3><p>Los productos del negocio aparecerán aquí.</p></div></div>'
-  return products.map((product) => {
-    const description = product.characteristics.map((characteristic) => characteristic.text).join(', ')
-    return `<article class="product"><div class="product-info"><h3>${escapeHtml(product.name)}</h3><p>${escapeHtml(description || product.categoria)}</p></div><strong>${formatPrice(product.price, product.currency)}</strong></article>`
-  }).join('')
 }
 
 function PaymentMethodsSheet({ methods, businessName, onClose }: { methods: PaymentMethod[]; businessName: string; onClose: () => void }) {
@@ -112,14 +103,6 @@ function CopyDetail({ label, value }: { label: string; value: string }) {
       </button>
     </div>
   )
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ?? character)
-}
-
-function formatPrice(price: number, currency: string): string {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(price)
 }
 
 function formatIdentification(value: string, type: PaymentMethod['identificationType']): string {

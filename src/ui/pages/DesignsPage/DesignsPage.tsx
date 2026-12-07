@@ -208,11 +208,12 @@ export function DesignDetailPage({ design, fonts, typography, colors, singleItem
 function SingleProductCard({ item, onOpen }: { item: Item; onOpen: () => void }) {
   const image = item.images.find((currentImage) => currentImage.isPrimary) ?? item.images[0]
   const typeLabel = item.tipo === 'SERVICE' ? 'Servicio' : 'Producto'
+  const associatedLabel = item.tipo === 'SERVICE' ? 'Servicio asociado' : 'Producto asociado'
 
   return (
     <section className="mt-8">
-      <p className="text-sm font-semibold text-creative-purple">Producto asociado</p>
-      <button type="button" onClick={onOpen} className="mt-3 flex w-full items-center gap-4 overflow-hidden rounded-3xl bg-ink p-4 text-left text-paper transition hover:bg-ink/90">
+      <p className="text-sm font-semibold text-ink">{associatedLabel}</p>
+      <button type="button" onClick={onOpen} className="mt-3 flex w-full items-center gap-4 overflow-hidden rounded-3xl border border-border bg-white p-4 text-left text-ink transition hover:bg-neutral/50">
         <span className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-neutral text-creative-purple">
           {image?.url
             ? <img src={image.url} alt="" className="h-full w-full object-cover" />
@@ -221,9 +222,9 @@ function SingleProductCard({ item, onOpen }: { item: Item; onOpen: () => void })
               : <Box size={28} weight="Outline" aria-hidden />}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-xs font-medium text-paper/65">{typeLabel}</span>
+          <span className="block text-xs font-medium text-muted">{typeLabel}</span>
           <strong className="mt-1 block truncate text-lg font-bold">{item.name}</strong>
-          <span className="mt-1 block text-sm font-semibold text-acid-green">{formatItemPrice(item.price, item.currency)}</span>
+          <span className="mt-1 block text-sm font-semibold text-creative-purple">{formatItemPrice(item.price, item.currency)}</span>
         </span>
         <ArrowRight size={20} weight="Outline" aria-hidden />
       </button>

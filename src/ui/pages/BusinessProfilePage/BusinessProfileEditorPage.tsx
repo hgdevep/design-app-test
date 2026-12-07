@@ -85,6 +85,7 @@ export function BusinessProfileEditPage({ profile, loadFonts, businessTypes, isB
   const [saveError, setSaveError] = useState<string | null>(null)
   const [transitionDirection, setTransitionDirection] = useState<'forward' | 'backward'>('forward')
   const hasChanges = useRef(false)
+  const isFinalizing = useRef(false)
   const onSaveRef = useRef(onSave)
   const debouncedDraft = useDebounce(draft, 700)
   useEffect(() => {
@@ -101,7 +102,7 @@ export function BusinessProfileEditPage({ profile, loadFonts, businessTypes, isB
   }
 
   useEffect(() => {
-    if (!hasChanges.current) return
+    if (!hasChanges.current || isFinalizing.current) return
     setIsSaving(true)
     setSaveError(null)
     void onSaveRef.current(debouncedDraft)
@@ -135,10 +136,26 @@ export function BusinessProfileEditPage({ profile, loadFonts, businessTypes, isB
         onBack()
         return
       }
+      isFinalizing.current = true
       setIsSaving(true)
       void onSave(draft)
-        .then(onBack)
-        .catch((error: unknown) => setSaveError(error instanceof Error ? error.message : 'No se pudieron guardar los cambios'))
+        .then((savedProfile) => {
+          hasChanges.current = false
+          setDraft((current) => ({
+            ...current,
+            visualIdentity: {
+              ...current.visualIdentity,
+              logoUrl: savedProfile.visualIdentity.logoUrl,
+              logoFiles: [],
+              logoResources: savedProfile.resources.filter((resource) => resource.type === 'LOGO'),
+            },
+          }))
+          onBack()
+        })
+        .catch((error: unknown) => {
+          isFinalizing.current = false
+          setSaveError(error instanceof Error ? error.message : 'No se pudieron guardar los cambios')
+        })
         .finally(() => setIsSaving(false))
     }
   }
@@ -153,11 +170,27 @@ export function BusinessProfileEditPage({ profile, loadFonts, businessTypes, isB
     }
   }
   const finishSummary = () => {
+    isFinalizing.current = true
     setIsUpdating(true)
     setSaveError(null)
     void onSave(draft)
-      .then(onComplete)
-      .catch((error: unknown) => setSaveError(error instanceof Error ? error.message : 'No se pudieron guardar los cambios'))
+      .then((savedProfile) => {
+        hasChanges.current = false
+        setDraft((current) => ({
+          ...current,
+          visualIdentity: {
+            ...current.visualIdentity,
+            logoUrl: savedProfile.visualIdentity.logoUrl,
+            logoFiles: [],
+            logoResources: savedProfile.resources.filter((resource) => resource.type === 'LOGO'),
+          },
+        }))
+        onComplete()
+      })
+      .catch((error: unknown) => {
+        isFinalizing.current = false
+        setSaveError(error instanceof Error ? error.message : 'No se pudieron guardar los cambios')
+      })
       .finally(() => setIsUpdating(false))
   }
   return (
@@ -202,8 +235,8 @@ export function BusinessProfileEditPage({ profile, loadFonts, businessTypes, isB
         {showSummary && (
           <div className="fixed inset-x-0 z-20 m-0 bg-paper p-0 shadow-[0_-4px_16px_rgba(17,17,17,0.08)]" style={{ bottom: 'calc(var(--keyboard-offset, 0px) + env(safe-area-inset-bottom, 0px))' }}>
             <div className="mx-auto max-w-3xl m-0 p-0">
-              <Button type="button" onClick={finishSummary} disabled={isUpdating} className="no-focus-ring m-0 w-full rounded-none py-3.5" style={{ borderRadius: 0 }}>
-                Actualizar negocio
+               <Button type="button" onClick={finishSummary} disabled={isUpdating || isSaving} className="no-focus-ring m-0 w-full rounded-none py-3.5" style={{ borderRadius: 0 }}>
+                 {isSaving ? 'Guardando cambios...' : 'Actualizar negocio'}
               </Button>
             </div>
           </div>
@@ -224,6 +257,7 @@ export function BusinessSectionEditor({ profile, step, loadFonts, businessTypes,
   const [isSaving, setIsSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const hasChanges = useRef(false)
+  const isFinalizing = useRef(false)
   const onSaveRef = useRef(onSave)
   const debouncedDraft = useDebounce(draft, 700)
   useEffect(() => {
@@ -239,7 +273,7 @@ export function BusinessSectionEditor({ profile, step, loadFonts, businessTypes,
   }
 
   useEffect(() => {
-    if (!hasChanges.current) return
+    if (!hasChanges.current || isFinalizing.current) return
     setIsSaving(true)
     setSaveError(null)
     void onSaveRef.current(debouncedDraft)
@@ -265,10 +299,26 @@ export function BusinessSectionEditor({ profile, step, loadFonts, businessTypes,
       onBack()
       return
     }
+    isFinalizing.current = true
     setIsSaving(true)
     void onSave(draft)
-      .then(onBack)
-      .catch((error: unknown) => setSaveError(error instanceof Error ? error.message : 'No se pudieron guardar los cambios'))
+      .then((savedProfile) => {
+        hasChanges.current = false
+        setDraft((current) => ({
+          ...current,
+          visualIdentity: {
+            ...current.visualIdentity,
+            logoUrl: savedProfile.visualIdentity.logoUrl,
+            logoFiles: [],
+            logoResources: savedProfile.resources.filter((resource) => resource.type === 'LOGO'),
+          },
+        }))
+        onBack()
+      })
+      .catch((error: unknown) => {
+        isFinalizing.current = false
+        setSaveError(error instanceof Error ? error.message : 'No se pudieron guardar los cambios')
+      })
       .finally(() => setIsSaving(false))
   }
 

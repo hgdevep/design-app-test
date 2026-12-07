@@ -31,7 +31,7 @@ export function DashboardPage({ profile, designs, onDesigns, onOpenDesign, onInv
         <header className="flex items-center justify-between">
           <button onClick={onBusiness} className="flex items-center gap-3 text-left" aria-label="Abrir mi negocio">
             <span className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl bg-ink font-display text-lg font-bold text-paper">
-              {profile.visualIdentity.logoUrl ? <img src={profile.visualIdentity.logoUrl} alt={`Logotipo de ${profile.name}`} className="h-full w-full object-contain p-1" /> : profile.name.slice(0, 1).toUpperCase()}
+              {profile.visualIdentity.logoUrl ? <img src={profile.visualIdentity.logoUrl} alt={`Logotipo de ${profile.name}`} className="h-full w-full object-cover" /> : profile.name.slice(0, 1).toUpperCase()}
             </span>
             <span>
               <span className="block text-xs text-muted">Mi negocio</span>

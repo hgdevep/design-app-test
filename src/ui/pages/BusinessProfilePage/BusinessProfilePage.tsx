@@ -54,7 +54,7 @@ export function BusinessProfilePage({ profile, onHome, onEdit, onEditVisual, onE
           <div className="flex items-center gap-3">
             <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-ink text-paper">
               {profile.visualIdentity.logoUrl
-                ? <img src={profile.visualIdentity.logoUrl} alt={`Logotipo de ${profile.name}`} className="h-full w-full rounded-2xl object-contain p-2" />
+                ? <img src={profile.visualIdentity.logoUrl} alt={`Logotipo de ${profile.name}`} className="h-full w-full rounded-2xl object-cover" />
                 : <Store size={31} weight="Outline" aria-hidden />}
             </div>
             <div className="min-w-0">

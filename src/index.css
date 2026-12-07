@@ -39,6 +39,12 @@ button, input { font: inherit; }
 .horizontal-scroll::-webkit-scrollbar { display: none; }
 .safe-bottom-action { bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); }
 
+@media print {
+  .pdf-preview-actions { display: none !important; }
+  .pdf-preview-page { padding: 0 !important; background: #fff !important; }
+  .pdf-preview-page > div { box-shadow: none !important; max-width: none !important; }
+}
+
 h1, h2, h3 { font-family: var(--font-display); }
 
 @keyframes screen-enter-from-right {

@@ -77,6 +77,7 @@ La UI actual se refleja así:
 | Diseños | `CategoriasDisenos`, `Disenos`, `EstadisticasDisenos`, `EventosDisenos` |
 | Tipografías de marca | `FuentesTipograficas`, `VariantesFuentes`, `IdentidadesVisualesNegocios` |
 | Kits de diseños | `KitsDisenos`, `ElementosKitsDisenos` |
+| Exportaciones | `VersionesDisenos`, `PerfilesExportacion`, `FormatosPapel`, `PlantillasHojasEtiquetas`, `CapacidadesExportacionDisenos`, `ConfiguracionesExportacionDisenos`, `SolicitudesExportacionDisenos`, `ArchivosExportacionDisenos` |
 
 ## Registro atómico
 
@@ -103,6 +104,13 @@ con los valores `PHYSICAL`, `VIRTUAL` y `PHYSICAL_AND_VIRTUAL`. La UI utiliza
 
 No se debe editar una migración que ya se haya aplicado en remoto. Para cambios
 posteriores se crea otra migración nueva.
+
+`20261207130000_design_export_architecture.sql` crea el catálogo de perfiles de
+salida, tamaños de papel, plantillas de hojas de etiquetas, versiones
+reproducibles de diseños, configuraciones guardadas, solicitudes de generación y
+archivos resultantes. La aplicación puede configurar una exportación desde el
+frontend, pero la generación de PDF/X, conversión de color, preflight y entrega
+del archivo deben ejecutarse en un renderer/worker controlado.
 
 Fuentes:
 

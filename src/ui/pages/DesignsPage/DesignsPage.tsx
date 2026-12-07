@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ArrowLeft2, Eye, FileText, Search } from 'reicon-react'
+import { ArrowLeft2, ArrowRight, Eye, FileText, Search } from 'reicon-react'
 import type { Design, DesignModality, DesignStatus } from '@/data/entities/Design'
 import type { Item } from '@/data/entities/Item'
 import { Input } from '@/ui/components/Input'
@@ -75,7 +75,7 @@ export function DesignsPage({ designs, fonts, typography, onBack, onOpenDesign }
   )
 }
 
-export function DesignDetailPage({ design, fonts, typography, onBack, onView }: { design: Design; fonts: BusinessFont[]; typography: BusinessTypography; onBack: () => void; onView: () => void }) {
+export function DesignDetailPage({ design, fonts, typography, onBack, onView, onExport }: { design: Design; fonts: BusinessFont[]; typography: BusinessTypography; onBack: () => void; onView: () => void; onExport: () => void }) {
   const hasDigitalStats = design.stats && (design.modality === 'DIGITAL' || design.modality === 'BOTH')
   const [isExiting, setIsExiting] = useState(false)
 
@@ -126,12 +126,15 @@ export function DesignDetailPage({ design, fonts, typography, onBack, onView }: 
       </div>
       </main>
       <div className="fixed inset-x-0 bottom-0 z-20 bg-paper p-0 shadow-[0_-4px_16px_rgba(17,17,17,0.08)]" style={{ bottom: 'calc(var(--keyboard-offset, 0px) + env(safe-area-inset-bottom, 0px))' }}>
-        <div className="mx-auto max-w-5xl">
-          <button type="button" onClick={onView} className="flex h-14 w-full items-center justify-center gap-2 bg-ink px-5 text-sm font-bold text-paper transition hover:bg-ink/85 focus:outline-none focus:ring-2 focus:ring-creative-purple focus:ring-offset-2">
-            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-acid-green text-ink"><Eye size={16} weight="Outline" aria-hidden /></span>
-            Ver diseño
-          </button>
-        </div>
+          <div className="mx-auto flex max-w-5xl items-stretch">
+           <button type="button" onClick={onView} className="flex h-14 min-w-0 flex-1 items-center justify-center gap-2 bg-ink px-3 text-sm font-bold text-paper transition hover:bg-ink/85 focus:outline-none focus:ring-2 focus:ring-creative-purple focus:ring-offset-2 sm:px-5">
+             <span className="flex h-6 w-6 items-center justify-center rounded-full bg-acid-green text-ink"><Eye size={16} weight="Outline" aria-hidden /></span>
+             Ver diseño
+           </button>
+           <button type="button" onClick={onExport} className="no-focus-ring flex h-14 w-28 shrink-0 items-center justify-center gap-1.5 bg-paper px-2 text-sm font-medium text-ink underline underline-offset-4 transition hover:bg-neutral focus:outline-none focus:ring-2 focus:ring-creative-purple focus:ring-offset-2 sm:w-32">
+             Exportar <ArrowRight size={17} weight="Outline" aria-hidden />
+           </button>
+         </div>
       </div>
     </>
   )

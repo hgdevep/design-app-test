@@ -190,3 +190,46 @@ estable entre idiomas.
 6. No exponer credenciales administrativas ni secretos en la UI.
 7. Ejecutar `npm run build` y `npm run lint`.
 8. Actualizar esta guía solo cuando cambie una convención arquitectónica.
+
+## Exportaciones de diseños
+
+Una exportación no es una propiedad aislada del diseño ni debe resolverse con
+campos como `pdfWidth`. El flujo conceptual es:
+
+```text
+Diseño -> perfil de exportación -> configuración -> composición -> archivo
+```
+
+El diseño conserva su contenido y geometría de referencia. Un perfil define el
+uso (`PRINT_PDF`, `IMAGE` y futuros destinos sociales), mientras que una
+composición define cómo se organiza la salida (`SINGLE_PAGE`,
+`REPEATED_GRID`, `COLLECTION_GRID` o `PAGINATED`). El archivo generado debe
+referenciar una versión inmutable del diseño y guardar la configuración que
+produjo el resultado.
+
+La pantalla de exportación permite configurar menús con tamaño terminado,
+orientación, sangrado, zona segura y paginación; etiquetas con tamaño final,
+forma, cantidad, repetición o colección; y salidas sociales con lienzo y zona
+segura por plataforma. El tamaño terminado y el tamaño físico del PDF son
+conceptos distintos: el sangrado se calcula al generar la salida. Las hojas de
+etiquetas, sus plantillas de fabricante y sus grillas se modelan como
+catálogos independientes.
+
+La vista web puede usar HTML/CSS, pero el renderer de impresión no debe
+depender de fuentes remotas ni de la pantalla. La generación futura debe
+validar fuentes, imágenes, desbordamientos, cajas PDF, resolución y perfiles
+de color antes de entregar el archivo.
+
+Los perfiles iniciales cubren:
+
+- Menú en una página, menú paginado, imagen y salida social.
+- Etiqueta repetida y colección de etiquetas.
+- Grillas automáticas sobre A4/Letter y plantillas de fabricante.
+- Formatos sociales 9:16 y cuadrado.
+- Versiones de diseño, configuraciones reutilizables, solicitudes asíncronas y
+  archivos de salida.
+
+La UI puede ofrecer una configuración local mientras se construye el renderer.
+La persistencia definitiva debe utilizar `ConfiguracionesExportacionDisenos` y
+las generaciones deben registrar `SolicitudesExportacionDisenos`; no se debe
+usar `localStorage` como fuente de verdad del negocio.

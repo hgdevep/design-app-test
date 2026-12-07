@@ -7,6 +7,9 @@ export enum RoutePath {
   IndividualDesigns = '/designs/individuals',
   Design = '/designs/:id',
   DesignView = '/designs/:id/view',
+  DesignExport = '/designs/:id/export',
+  DesignExportPreview = '/designs/:id/export/preview',
+  DesignExportSuccess = '/designs/:id/export/success',
   Kits = '/designs/kits',
   Kit = '/designs/kits/:id',
   Inventory = '/manage/inventory',
@@ -37,6 +40,9 @@ export class Router {
     if (window.location.pathname.startsWith('/business/profile/payment-method/') && window.location.pathname.endsWith('/edit')) return RoutePath.BusinessProfilePaymentMethodEdit
     if (window.location.pathname.startsWith('/business/profile/payment-method/')) return RoutePath.BusinessProfilePaymentMethod
     if (window.location.pathname.startsWith('/designs/') && window.location.pathname.endsWith('/view')) return RoutePath.DesignView
+    if (window.location.pathname.startsWith('/designs/') && window.location.pathname.endsWith('/export/success')) return RoutePath.DesignExportSuccess
+    if (window.location.pathname.startsWith('/designs/') && window.location.pathname.endsWith('/export/preview')) return RoutePath.DesignExportPreview
+    if (window.location.pathname.startsWith('/designs/') && window.location.pathname.endsWith('/export')) return RoutePath.DesignExport
     if (window.location.pathname.startsWith('/designs/kits/')) return RoutePath.Kit
     if (window.location.pathname === '/designs/kits') return RoutePath.Kits
     if (window.location.pathname === '/designs/individuals') return RoutePath.IndividualDesigns

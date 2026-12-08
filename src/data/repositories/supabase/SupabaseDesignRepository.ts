@@ -1,14 +1,30 @@
 import type { Design } from '@/data/entities/Design'
 import type { Item } from '@/data/entities/Item'
-import type { DesignRepository } from '@/data/repositories/DesignRepository'
+import type { DesignInventoryQuery, DesignRepository } from '@/data/repositories/DesignRepository'
 import { supabase } from '@/data/config/supabase/SupabaseConfig'
 import { DesignMapper, type DesignSupabaseRow } from '@/data/mappers/supabase/DesignMapper'
 import { BusinessProfileMapper, type BusinessFontSupabaseRow } from '@/data/mappers/supabase/BusinessProfileMapper'
 import type { PublicDesignBranding } from '@/data/repositories/DesignRepository'
+import { loadDesignInventory } from './designInventoryQuery'
 
-const designSelect = '*, categoria:CategoriasDisenos(id, slug, nombre), estadisticas:EstadisticasDisenos(*), inventario:DisenosInventario(productoServicioId, orden, estado)'
+const designViewSelect = '*, categoria:CategoriasDisenos(id, slug, nombre), estadisticas:EstadisticasDisenos(*)'
+const designSelect = `${designViewSelect}, inventario:DisenosInventario(productoServicioId, orden, estado)`
 
 export class SupabaseDesignRepository implements DesignRepository {
+  getInventory(input: DesignInventoryQuery): Promise<Item[]> {
+    return loadDesignInventory(supabase, input)
+  }
+
+  async createFromTemplate(businessId: string, templateId: string): Promise<Design> {
+    const { data, error } = await supabase.rpc('crearDisenoDesdePlantilla', {
+      p_negocio_id: businessId, p_plantilla_id: templateId,
+    }).single()
+    if (error) throw new Error('No se pudo crear el diseño desde la plantilla publicada.', { cause: error })
+    const design = await this.getById(businessId, (data as { id: string }).id)
+    if (!design) throw new Error('No se pudo cargar el diseño creado.')
+    return design
+  }
+
   async getAll(businessId: string): Promise<Design[]> {
     const { data, error } = await supabase
       .from('Disenos')
@@ -37,7 +53,7 @@ export class SupabaseDesignRepository implements DesignRepository {
   async getById(businessId: string, id: string): Promise<Design | null> {
     const { data, error } = await supabase
       .from('Disenos')
-      .select(designSelect)
+      .select(designViewSelect)
       .eq('negocioId', businessId)
       .eq('id', id)
       .neq('estado', 'DELETED')
@@ -50,7 +66,7 @@ export class SupabaseDesignRepository implements DesignRepository {
   async getByPublicCode(code: string): Promise<Design | null> {
     const { data, error } = await supabase
       .from('Disenos')
-      .select(designSelect)
+      .select(designViewSelect)
       .eq('codigoPublico', code)
       .eq('estado', 'ACTIVE')
       .maybeSingle()
@@ -83,14 +99,30 @@ export class SupabaseDesignRepository implements DesignRepository {
 
     if (colorsError) throw colorsError
 
+    const { data: logos, error: logoError } = await supabase
+      .from('RecursosVisualesNegocios')
+      .select('url, esPrincipal, orden')
+      .eq('negocioId', businessId)
+      .eq('tipo', 'LOGO')
+      .eq('estado', 'ACTIVE')
+      .order('esPrincipal', { ascending: false })
+      .order('orden')
+      .limit(1)
+    if (logoError) throw logoError
+    const logoUrl = logos?.[0]?.url ?? null
+
     const fontIds = [visual?.fuenteTitulosId, visual?.fuenteSubtitulosId, visual?.fuenteTextosId]
       .filter((fontId): fontId is string => Boolean(fontId))
     if (fontIds.length === 0) {
       return {
         fonts: [],
         typography: { titleFontId: null, subtitleFontId: null, bodyFontId: null },
-        colors: (businessColors ?? []).map((color) => color.color).filter(Boolean),
+        colors: (businessColors ?? []).map((color) => color.color).filter(Boolean).length > 0
+          ? (businessColors ?? []).map((color) => color.color).filter(Boolean)
+          : [visual?.colorPrincipal, visual?.colorSecundario, visual?.colorAdicional]
+            .filter((color): color is string => Boolean(color?.trim())),
         businessName: business?.nombre ?? '',
+        logoUrl,
       }
     }
 
@@ -114,6 +146,7 @@ export class SupabaseDesignRepository implements DesignRepository {
         : [visual?.colorPrincipal, visual?.colorSecundario, visual?.colorAdicional]
           .filter((color): color is string => Boolean(color?.trim())),
       businessName: business?.nombre ?? '',
+      logoUrl,
     }
   }
 

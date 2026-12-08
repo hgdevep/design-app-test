@@ -7,9 +7,19 @@ export type PublicDesignBranding = {
   typography: BusinessTypography
   colors: string[]
   businessName: string
+  logoUrl?: string | null
+}
+
+export type DesignInventoryQuery = {
+  businessId: string
+  designId: string
+  itemType: 'PRODUCT' | 'SERVICE' | null
+  limit: 1 | null
 }
 
 export interface DesignRepository {
+  getInventory(query: DesignInventoryQuery): Promise<Item[]>
+  createFromTemplate(businessId: string, templateId: string): Promise<Design>
   getAll(businessId: string): Promise<Design[]>
   getRecent(businessId: string, limit: number): Promise<Design[]>
   getById(businessId: string, id: string): Promise<Design | null>

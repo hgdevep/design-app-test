@@ -4,6 +4,7 @@ import type { Design } from '@/data/entities/Design'
 import type { DesignExportConfiguration, LabelExportConfiguration, MenuExportConfiguration, SocialExportConfiguration } from '@/data/entities/DesignExport'
 import type { Item } from '@/data/entities/Item'
 import { formatMillimeters, formatPixels, getLabelGrid, getMenuPdfSize, getSocialProfile } from '@/helpers/designExport'
+import { buildDesignArtwork } from '@/helpers/designDocument'
 
 type DesignExportPreviewPageProps = {
   design: Design
@@ -110,33 +111,9 @@ function SummaryItem({ label, value }: { label: string; value: string }) {
 }
 
 function InlineDesignPreview({ design, products, safeZoneMm = 2, fixedCanvas = false, className }: { design: Design; products: Item[]; safeZoneMm?: number; fixedCanvas?: boolean; className: string }) {
-  const html = scopeInlineHtml((design.htmlContent ?? '').replaceAll('{{products}}', renderInlineProducts(products)))
-  const css = scopeInlineCss(design.cssContent ?? '')
+  const html = buildDesignArtwork(design, { products })
 
-  return <div style={{ '--preview-safe-zone': `${Math.max(8, safeZoneMm * 3.78)}px` } as React.CSSProperties} className={`export-inline-design ${fixedCanvas ? 'fixed-design-canvas' : ''} flex items-center justify-center overflow-hidden ${className}`} dangerouslySetInnerHTML={{ __html: `<style>${css}</style><div class="design-inline-content">${html}</div>` }} />
-}
-
-function scopeInlineHtml(html: string): string {
-  return html.replace(/<style([^>]*)>([\s\S]*?)<\/style>/gi, (_match, attributes: string, styles: string) => `<style${attributes}>${scopeInlineCss(styles)}</style>`)
-}
-
-function renderInlineProducts(products: Item[]): string {
-  if (products.length === 0) return '<div class="product"><div class="product-info"><h3>Sin productos publicados</h3><p>Los productos del negocio aparecerán aquí.</p></div></div>'
-  return products.map((product) => `<article class="product"><div class="product-info"><h3>${escapeInlineHtml(product.name)}</h3><p>${escapeInlineHtml(product.characteristics.map((characteristic) => characteristic.text).join(', ') || product.categoria)}</p></div><strong>${escapeInlineHtml(String(product.price))}</strong></article>`).join('')
-}
-
-function escapeInlineHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ?? character)
-}
-
-function scopeInlineCss(css: string): string {
-  const scoped = css
-    .replace(/\b(html|body)\b/g, '.design-inline-content')
-    .replace(/:root/g, '.design-inline-content')
-    .replace(/\bposition\s*:\s*fixed\b/g, 'position:absolute')
-    .replace(/(-?(?:\d+\.?\d*|\.\d+))(?:vw|vh|vmin|vmax)\b/gi, '$1%')
-
-  return `.export-inline-design{position:relative;width:100%;height:100%;overflow:hidden;isolation:isolate}.design-inline-content{position:relative;display:block;width:100%;height:100%;min-width:0;min-height:0;overflow:hidden;box-sizing:border-box;padding:var(--preview-safe-zone,8px)!important}.design-inline-content .sticker-stage{width:100%!important;height:100%!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;margin:0!important;padding:0!important;position:relative!important;display:grid!important;place-items:center!important;overflow:visible!important;transform:none!important}.design-inline-content .sticker{position:relative!important;inset:auto!important;top:auto!important;right:auto!important;bottom:auto!important;left:auto!important;margin:0!important;transform:none!important;width:82%!important;max-width:82%!important;height:auto!important;max-height:82%!important;aspect-ratio:1!important;flex:none!important}.fixed-design-canvas{width:360px!important;height:360px!important}.fixed-design-canvas .design-inline-content{width:360px!important;height:360px!important;padding:8px!important}.fixed-design-canvas .design-inline-content .sticker-stage{width:360px!important;height:360px!important}.fixed-design-canvas .design-inline-content .sticker{width:309.6px!important;max-width:none!important;height:309.6px!important;max-height:none!important}${scoped}`
+  return <div style={{ padding: `${Math.max(8, safeZoneMm * 3.78)}px` }} className={`flex items-center justify-center overflow-hidden ${fixedCanvas ? 'h-[360px] w-[360px]' : ''} ${className}`} dangerouslySetInnerHTML={{ __html: html }} />
 }
 
 function getPreviewPage(configuration: DesignExportConfiguration): PreviewPage {

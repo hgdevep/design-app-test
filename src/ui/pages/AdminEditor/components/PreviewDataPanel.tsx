@@ -1,0 +1,190 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { BusinessFont } from '@/data/entities/BusinessFont'
+import type { TemplateData, TemplateValue } from '@/data/entities/DesignTemplate'
+import { isRecord } from '@/helpers/templateDocument'
+import { EditorField } from './EditorFields'
+import { FontAutocomplete } from './FontAutocomplete'
+
+const fallbackFonts = [
+  { name: 'Inter', cssFamily: 'Inter' },
+  { name: 'Space Grotesk', cssFamily: 'Space Grotesk' },
+  { name: 'Montserrat', cssFamily: 'Montserrat' },
+  { name: 'Jost', cssFamily: 'Jost' },
+  { name: 'Cormorant Garamond', cssFamily: 'Cormorant Garamond' },
+]
+function setValue(data: TemplateData, path: string, value: TemplateValue): TemplateData {
+  // Copy only the changed branch, not every inventory row and image.
+  const next = { ...data }
+  const parts = path.split('.')
+  let current: Record<string, TemplateValue> = next
+  for (const part of parts.slice(0, -1)) {
+    const existing = current[part]
+    current[part] = isRecord(existing) ? { ...existing } : {}
+    current = current[part] as Record<string, TemplateValue>
+  }
+  current[parts.at(-1) ?? path] = value
+  return next
+}
+
+function scalar(data: TemplateData, path: string, fallback = ''): string {
+  const value = path.split('.').reduce<TemplateValue | undefined>((current, part) => isRecord(current) ? current[part] : undefined, data)
+  return typeof value === 'string' || typeof value === 'number' ? String(value) : fallback
+}
+
+function arrayAt(data: TemplateData, path: string): Array<Record<string, TemplateValue>> {
+  const value = path.split('.').reduce<TemplateValue | undefined>((current, part) => isRecord(current) ? current[part] : undefined, data)
+  return Array.isArray(value) ? value.filter(isRecord).map((item) => item as Record<string, TemplateValue>) : []
+}
+
+function setArrayItem(data: TemplateData, path: string, index: number, key: string, value: string): TemplateData {
+  const items = arrayAt(data, path).map((item) => ({ ...item }))
+  if (!items[index]) items[index] = {}
+  items[index][key] = value
+  return setValue(data, path, items)
+}
+
+export function PreviewDataPanel({ data, onChange, fonts = [], searchFonts, hasInventory, inventoryLoading, inventoryError, canLoadInventory, onReloadInventory, hasFooterTextureLayer = true, onCreateFooterTexture, onClose }: {
+  data: TemplateData
+  onChange: (data: TemplateData) => void
+  fonts?: BusinessFont[]
+  searchFonts?: (search: string) => Promise<BusinessFont[]>
+  hasInventory: boolean
+  inventoryLoading: boolean
+  inventoryError: string
+  canLoadInventory: boolean
+  onReloadInventory: () => void
+  hasFooterTextureLayer?: boolean
+  onCreateFooterTexture?: () => void
+  onClose?: () => void
+}) {
+  const [selectedFonts, setSelectedFonts] = useState<BusinessFont[]>([])
+  const availableFonts = useMemo(() => [...(fonts.length > 0 ? fonts : fallbackFonts), ...selectedFonts], [fonts, selectedFonts])
+  const findFonts = useCallback((search: string) => searchFonts
+    ? searchFonts(search)
+    : Promise.resolve(fonts.filter((font) => font.name.toLowerCase().includes(search.toLowerCase())).slice(0, 20)), [searchFonts, fonts])
+  const [open, setOpen] = useState({ brand: true, assets: true, typography: true, inventory: true })
+  const productLists = arrayAt(data, 'product.productList').length > 0 ? arrayAt(data, 'product.productList') : arrayAt(data, 'product.productLists')
+  const serviceLists = arrayAt(data, 'service.serviceLists')
+  const inventoryLists = arrayAt(data, 'inventory.inventoryLists')
+  const hasPreviewInventory = inventoryLists.length > 0 || productLists.length > 0 || serviceLists.length > 0
+
+  const fontFamilies = useMemo(() => availableFonts.map((font) => font.cssFamily).filter(Boolean), [availableFonts])
+  const selectedFontQuery = [...new Set((['title', 'subtitle', 'body'] as const)
+    .map((role) => scalar(data, `brand.${role}Font`, fontFamilies[0] ?? 'Inter')))]
+    .filter((family) => {
+      const font = availableFonts.find((font) => font.cssFamily === family)
+      return !font || !('provider' in font) || font.provider === 'GOOGLE'
+    })
+    .sort().map((family) => `family=${encodeURIComponent(family).replace(/%20/g, '+')}:wght@400;500;600;700`).join('&')
+  useEffect(() => {
+    if (!selectedFontQuery) return
+    const link = window.document.createElement('link')
+    link.rel = 'stylesheet'
+    link.href = `https://fonts.googleapis.com/css2?${selectedFontQuery}&display=swap`
+    window.document.head.appendChild(link)
+    return () => link.remove()
+  }, [selectedFontQuery])
+
+  const update = (path: string, value: TemplateValue) => onChange(setValue(data, path, value))
+  const updateInventory = (next: TemplateData) => {
+    onChange(next)
+  }
+  const updateAsset = async (path: string, file: File) => {
+    if (file.size > 5 * 1024 * 1024) return
+    const source = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result))
+      reader.onerror = () => reject(new Error('No se pudo leer el archivo.'))
+      reader.readAsDataURL(file)
+    })
+    update(path, source)
+    if (path === 'brand.logoUrl') onChange(setValue(setValue(data, 'brand.logo', source), 'brand.logoUrl', source))
+  }
+  const removeAsset = (path: string) => {
+    const next = setValue(data, path, '')
+    onChange(path === 'brand.logoUrl' ? setValue(next, 'brand.logo', '') : next)
+  }
+  const toggle = (key: keyof typeof open) => setOpen((current) => ({ ...current, [key]: !current[key] }))
+  const clearInventory = () => updateInventory({
+    ...data,
+    product: { productList: [], productLists: [], productWithCategories: [] },
+    service: { serviceLists: [] },
+    inventory: { inventoryLists: [] },
+  })
+
+  return <div className="ae-preview-panel">
+    <div className="ae-preview-heading"><div><span className="ae-kicker">DATOS DE PRUEBA</span><h2>Vista previa final</h2></div>{onClose && <button onClick={onClose}>Cerrar</button>}</div>
+    <p className="ae-hint">Estos valores solo cambian la previsualización. No modifican la plantilla ni el inventario real.</p>
+    <PreviewSection title="Marca y colores" open={open.brand} onToggle={() => toggle('brand')}>
+      <EditorField label="Nombre de la marca" value={scalar(data, 'brand.name')} onChange={(value) => update('brand.name', value)} />
+      <div className="ae-preview-colors">{['color0', 'color1', 'color2'].map((key, index) => <PreviewColor key={key} label={`Color ${index}`} value={/^#[0-9A-F]{6}$/i.test(scalar(data, `brand.${key}`)) ? scalar(data, `brand.${key}`) : '#FFFFFF'} onCommit={(color) => {
+        const aliases: Record<string, string> = { color0: 'primaryColor', color1: 'secondaryColor', color2: 'textColor' }
+        onChange(setValue(setValue(data, `brand.${key}`, color), `brand.${aliases[key]}`, color))
+      }} />)}</div>
+      <EditorField label="Contacto" value={scalar(data, 'brand.contactInfo')} onChange={(value) => update('brand.contactInfo', value)} />
+      <EditorField label="Subtítulo" value={scalar(data, 'brand.subtitle')} onChange={(value) => update('brand.subtitle', value)} />
+      <EditorField label="Título de categoría" value={scalar(data, 'category.title')} onChange={(value) => update('category.title', value)} />
+      <EditorField label="Título principal" value={scalar(data, 'tpl.mainTitle')} onChange={(value) => update('tpl.mainTitle', value)} />
+    </PreviewSection>
+    <PreviewSection title="Imágenes y assets" open={open.assets} onToggle={() => toggle('assets')}>
+      <AssetField label="Logo de la marca" path="brand.logoUrl" data={data} onUpload={updateAsset} onRemove={removeAsset} />
+      {['assets.headerLeft', 'assets.headerRight', 'assets.footerTexture'].map((path) => <AssetField key={path} label={path.split('.').at(-1) ?? path} path={path} data={data} onUpload={updateAsset} onRemove={removeAsset} />)}
+      {!hasFooterTextureLayer && <div>
+        <p className="ae-hint">footerTexture no tiene una capa asociada en este diseño. Subir una imagen no crea la capa.</p>
+        {onCreateFooterTexture && <button type="button" onClick={onCreateFooterTexture}>Crear capa footerTexture</button>}
+      </div>}
+      <p className="ae-hint">Las imágenes subidas se guardan como data URL dentro de los datos de prueba. Máximo 5 MB.</p>
+    </PreviewSection>
+    <PreviewSection title="Tipografías" open={open.typography} onToggle={() => toggle('typography')}>
+      {(['title', 'subtitle', 'body'] as const).map((role) => <FontAutocomplete key={role}
+        label={role === 'title' ? 'Títulos' : role === 'subtitle' ? 'Subtítulos' : 'Textos'}
+        value={scalar(data, `brand.${role}Font`, fontFamilies[0] ?? 'Inter')} searchFonts={findFonts}
+        onSelect={(font) => {
+          setSelectedFonts((current) => [...current.filter((item) => item.cssFamily !== font.cssFamily), font])
+          update(`brand.${role}Font`, font.cssFamily)
+        }} />)}
+      <p className="ae-hint">Se usan en capas con `fontRole: title`, `subtitle` o `body`.</p>
+    </PreviewSection>
+    {hasInventory ? <PreviewSection title="Inventario dummy" open={open.inventory} onToggle={() => toggle('inventory')}>
+      <p className="ae-hint">Catálogo compartido por categoría de diseño. Los cambios aquí solo afectan los datos de esta vista previa.</p>
+      {inventoryLoading && <p role="status" className="ae-hint">Cargando inventario de la categoría…</p>}
+      {inventoryError && <p role="alert" className="ae-error">{inventoryError}</p>}
+      {!canLoadInventory && <p className="ae-hint">Selecciona una categoría de diseño en Configuración.</p>}
+      {!hasPreviewInventory && <><p className="ae-hint">Carga los productos o servicios de la categoría seleccionada.</p><button className="ae-primary" disabled={!canLoadInventory || inventoryLoading} onClick={onReloadInventory}>Cargar inventario de categoría</button></>}
+      {hasPreviewInventory && <><div className="ae-preview-inventory-actions"><span>{inventoryLists.length || productLists.length + serviceLists.length} elementos</span><button disabled={inventoryLoading} onClick={onReloadInventory}>Restablecer desde categoría</button><button disabled={inventoryLoading} onClick={clearInventory}>Limpiar vista previa</button></div>
+        {productLists.map((item, index) => <PreviewItem key={`product-${index}`} item={item} index={index} path={arrayAt(data, 'product.productList').length > 0 ? 'product.productList' : 'product.productLists'} label="Producto" onChange={(patch) => {
+          const path = arrayAt(data, 'product.productList').length > 0 ? 'product.productList' : 'product.productLists'
+          const next = Object.entries(patch).reduce((current, [key, value]) => setArrayItem(current, path, index, key, value), data)
+          updateInventory(next)
+        }} />)}
+        {serviceLists.map((item, index) => <PreviewItem key={`service-${index}`} item={item} index={index} path="service.serviceLists" label="Servicio" onChange={(patch) => {
+          updateInventory(Object.entries(patch).reduce((current, [key, value]) => setArrayItem(current, 'service.serviceLists', index, key, value), data))
+        }} />)}
+      </>}
+    </PreviewSection> : <section className="ae-preview-section"><p className="ae-hint">Esta plantilla no está configurada para usar inventario.</p></section>}
+  </div>
+}
+
+function PreviewColor({ label, value, onCommit }: { label: string; value: string; onCommit: (value: string) => void }) {
+  const [draft, setDraft] = useState(value)
+  useEffect(() => { setDraft(value) }, [value])
+  useEffect(() => {
+    if (draft === value) return
+    const timer = window.setTimeout(() => onCommit(draft), 150)
+    return () => window.clearTimeout(timer)
+  }, [draft, value, onCommit])
+  return <label><span>{label}</span><input type="color" value={draft} onChange={(event) => setDraft(event.target.value)} onBlur={() => { if (draft !== value) onCommit(draft) }} /></label>
+}
+
+function PreviewSection({ title, open, onToggle, children }: { title: string; open: boolean; onToggle: () => void; children: React.ReactNode }) {
+  return <section className="ae-preview-section"><button className="ae-preview-section-title" onClick={onToggle}><strong>{title}</strong><span>{open ? '−' : '+'}</span></button>{open && <div className="ae-preview-section-body">{children}</div>}</section>
+}
+
+function AssetField({ label, path, data, onUpload, onRemove }: { label: string; path: string; data: TemplateData; onUpload: (path: string, file: File) => void; onRemove: (path: string) => void }) {
+  const value = scalar(data, path)
+  return <div className="ae-asset-field"><label className="ae-field"><span>{label}</span><input value={value.startsWith('data:') ? 'Imagen cargada' : value} placeholder={`{{${path}}}`} onChange={() => undefined} readOnly /></label><label className="ae-upload">Subir<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={(event) => { const file = event.target.files?.[0]; if (file) void onUpload(path, file); event.target.value = '' }} /></label>{value && <button type="button" aria-label={`Quitar ${label}`} onClick={() => onRemove(path)}>Quitar</button>}</div>
+}
+
+function PreviewItem({ item, index, path, label, onChange }: { item: Record<string, TemplateValue>; index: number; path: string; label: string; onChange: (patch: Record<string, string>) => void }) {
+  return <div className="ae-preview-item"><div className="ae-preview-item-label"><span>{label} {index + 1}</span><small>{path}</small></div><EditorField label="Nombre" value={String(item.title ?? item.name ?? '')} onChange={(value) => onChange({ name: value, title: value })} /><div className="ae-grid-two"><EditorField label="Precio" value={String(item.price ?? '')} onChange={(value) => onChange({ price: value })} /><EditorField label="Descripción" value={String(item.description ?? '')} onChange={(value) => onChange({ description: value })} /></div></div>
+}

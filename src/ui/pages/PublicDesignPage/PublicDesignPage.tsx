@@ -16,7 +16,7 @@ export function PublicDesignPage({ design, products, branding, paymentMethods, o
     <main className="min-h-screen bg-white">
       <iframe
         title={design.name}
-        srcDoc={buildDesignDocument(design, { products, fonts: branding.fonts, typography: branding.typography, colors: branding.colors, hideScroll: true, includePaymentSpace: paymentMethods.length > 0 })}
+        srcDoc={buildDesignDocument(design, { products, fonts: branding.fonts, typography: branding.typography, colors: branding.colors, businessName: branding.businessName, logoUrl: branding.logoUrl, useBusinessBranding: true, mobileTypography: true, hideScroll: true, includePaymentSpace: paymentMethods.length > 0 })}
         sandbox=""
         className="block min-h-screen w-full border-0"
       />

@@ -7,4 +7,5 @@ export interface FontPage {
 
 export interface FontRepository {
   getPage(businessId: string, search: string, page: number, pageSize: number): Promise<FontPage>
+  getCatalog(search?: string): Promise<BusinessFont[]>
 }

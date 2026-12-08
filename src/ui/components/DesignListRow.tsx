@@ -26,8 +26,8 @@ export function DesignListRow({ design, fonts, typography, colors, onOpen }: { d
 }
 
 function DesignPreview({ design, fonts, typography, colors }: { design: Design; fonts: BusinessFont[]; typography: BusinessTypography; colors: string[] }) {
+  if (design.document || design.previewDocument) return <iframe title={`Vista previa de ${design.name}`} srcDoc={buildDesignDocument(design, { fonts, typography, colors, hideScroll: true, preview: true })} sandbox="" scrolling="no" className="pointer-events-none h-full w-full border-0 bg-paper" />
   if (design.thumbnailUrl) return <img src={design.thumbnailUrl} alt="" className="h-full w-full object-cover" />
-  if (design.htmlContent) return <iframe title={`Vista previa de ${design.name}`} srcDoc={buildDesignDocument(design, { fonts, typography, colors, hideScroll: true })} sandbox="" scrolling="no" className="pointer-events-none h-full w-full border-0 bg-paper" />
   return <div className="flex h-full w-full flex-col items-center justify-center bg-ink text-paper"><FileText size={30} weight="Outline" aria-hidden /><span className="mt-2 px-2 text-center text-xs text-paper/70">Vista previa no disponible</span></div>
 }
 

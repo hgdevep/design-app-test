@@ -1,0 +1,192 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { buildDesignArtwork, buildDesignDocument } from '../src/helpers/designDocument.ts'
+import { renderTemplateDocument } from '../src/helpers/templateRenderer.ts'
+
+const text = (id, value, extra = {}) => ({ id, type: 'text', x: 0, y: 0, text: value, width: 800, ...extra })
+const document = (layers = []) => ({ version: 1, width: 1080, height: 1528, background: '#111111', layers })
+const design = (layers) => ({
+  document: document(layers), previewDocument: { templateDocument: document(layers), sampleData: {
+    brand: { name: 'Ejemplo', color0: '#ff0000', logoUrl: 'https://example.com/dummy.png' },
+    product: { productList: [{ title: 'Producto dummy' }] },
+  } },
+  hasInventory: true, inventoryType: 'PRODUCTS', uniqueItemType: null, categoryId: 'menus',
+})
+
+test('category banner grows around multiline customer titles, including mobile font scaling', () => {
+  const source = document([{
+    id: 'categories', type: 'list', source: '{{groups}}', width: 420, height: 'auto', layout: 'flow',
+    children: [{
+      id: 'category-header', type: 'group', x: 0, y: 0, width: 420, height: 58,
+      children: [
+        { id: 'category-banner', type: 'polygon', x: 100, y: 0, width: 220, height: 58, fill: '#f60',
+          points: [[12, 0], [208, 0], [220, 29], [208, 58], [12, 58], [0, 29]] },
+        text('category-title', '{{category.title}}', { x: 120, width: 180, height: 58, fontSize: 30, textTransform: 'uppercase', align: 'center' }),
+      ],
+    }, text('next', 'Productos', { height: 40 })],
+  }])
+  const original = structuredClone(source)
+  for (const fontScale of [1, 1.5]) {
+    const svg = renderTemplateDocument(source, { groups: [{ title: 'Pollo a la brasa', products: [] }] }, { fontScale })
+    const points = svg.match(/<polygon points="([^"]+)"/)[1].split(' ').map(Number)
+    const maxHeight = Math.max(...points.filter((_, index) => index % 2 === 1))
+    const maxWidth = Math.max(...points.filter((_, index) => index % 2 === 0))
+    const title = svg.match(/<text[^>]+font-size="([\d.]+)"[^>]*>([\s\S]*?)<\/text>/)
+    const lines = [...title[2].matchAll(/<tspan/g)].length
+    assert.ok(maxHeight >= lines * Number(title[1]) * 1.2 + 16)
+    assert.ok(maxWidth <= 420)
+    if (fontScale === 1.5) assert.ok(maxHeight > 58)
+  }
+  assert.deepEqual(source, original)
+})
+
+test('JSON renders a responsive document with groups, transforms and safe text', () => {
+  const html = buildDesignDocument(design([text('title', '<script>alert("x")</script>')] ))
+  assert.match(html, /viewBox="0 0 1080 1528"/)
+  assert.match(html, /width:100%;height:auto/)
+  assert.match(html, /&lt;script&gt;/)
+  assert.doesNotMatch(html, /<script>/)
+})
+
+test('runtime uses business inventory and brand without mutating the snapshot', () => {
+  const source = design([text('name', '{{brand.name}}'), {
+    id: 'items', type: 'list', source: '{{product.productList}}', x: 0, y: 100,
+    children: [text('product', '{{product.title}} {{product.price}}')],
+  }, { id: 'logo', type: 'image', x: 0, y: 0, width: 100, height: 100, isLogo: true, src: '{{brand.logoUrl}}' }])
+  const original = structuredClone(source)
+  const html = buildDesignArtwork(source, { businessName: 'Negocio real', logoUrl: 'https://example.com/logo.png', products: [{
+    id: 'p', tipo: 'PRODUCT', name: 'Pollo real', price: 12, currency: 'USD',
+    categoria: 'Pollos', characteristics: [], images: [],
+  }] })
+  assert.match(html, /Negocio real/)
+  assert.match(html, /Pollo real \$12.00/)
+  assert.match(html, /https:\/\/example.com\/logo.png/)
+  assert.doesNotMatch(html, /Producto dummy|dummy.png/)
+  assert.deepEqual(source, original)
+  assert.doesNotMatch(buildDesignArtwork(source, { products: [] }), /Producto dummy/)
+})
+
+test('device view expands beyond fixed sheet height without cutting the last group', () => {
+  const svg = renderTemplateDocument(document([{
+    id: 'group', type: 'group', x: 0, y: 100, width: 800, height: 100,
+    children: [text('last', 'Último producto', { y: 2500, height: 50 })],
+  }]), {})
+  assert.match(svg, /viewBox="0 0 1080 2650"/)
+  assert.match(svg, /Último producto/)
+})
+
+test('unsafe image sources and attribute injection do not become active markup', () => {
+  const svg = renderTemplateDocument(document([
+    { id: 'bad', type: 'image', x: 0, y: 0, src: 'javascript:alert(1)' },
+    { id: 'shape', type: 'rect', x: 0, y: 0, fill: 'red" onload="alert(1)' },
+    text('text', 'Seguro', { fontFamily: 'Foo" onload="alert(1)' }),
+  ]), {})
+  assert.doesNotMatch(svg, /href="javascript:| onload="/)
+  assert.match(svg, /&quot; onload=&quot;/)
+})
+
+test('missing or malformed legacy documents fail with a readable empty state', () => {
+  assert.match(buildDesignArtwork({ document: null, previewDocument: null }), /no disponible/)
+  assert.match(buildDesignArtwork({ document: {}, previewDocument: null }), /no es válido/)
+})
+
+test('business metatags replace demo colors, logos and all three font roles', () => {
+  const source = design([
+    text('title', '{{brand.name}}', { fontFamily: '{{brand.titleFont}}', fill: '{{brand.color0}}' }),
+    text('subtitle', 'Subtítulo', { fontFamily: '{{brand.subtitleFont}}', fill: '{{brand.color1}}' }),
+    text('body', 'Texto', { fontRole: 'body', fill: '{{brand.textColor}}' }),
+    { id: 'logo', type: 'image', x: 0, y: 0, width: 100, height: 100, src: '{{brand.logo}}', isLogo: true },
+  ])
+  source.previewDocument.sampleData.brand.bodyFont = 'DemoFont'
+  source.previewDocument.sampleData['brand.titleFont'] = 'FlatDemoFont'
+  const fonts = ['Anton', 'Barlow Condensed', 'Inter'].map((family, index) => ({
+    id: String(index), cssFamily: family, provider: 'GOOGLE', providerKey: family, variants: [],
+  }))
+  const html = buildDesignDocument(source, {
+    useBusinessBranding: true, businessName: 'Negocio', logoUrl: 'https://example.com/real.png',
+    colors: ['#E66321', '#2B2A2A', '#FFFFFF'], fonts,
+    typography: { titleFontId: '0', subtitleFontId: '1', bodyFontId: '2' }, products: [],
+  })
+  for (const color of ['#E66321', '#2B2A2A', '#FFFFFF']) assert.ok(html.includes(`fill="${color}"`))
+  for (const font of ['Anton', 'Barlow Condensed', 'Inter']) assert.ok(html.includes(`font-family="${font}"`))
+  assert.match(html, /https:\/\/example.com\/real.png/)
+  assert.match(html, /fonts.googleapis.com\/css2/)
+  assert.doesNotMatch(html, /DemoFont|dummy.png|#ff0000|\{\{/)
+})
+
+test('an incomplete business identity never falls back to template demo branding', () => {
+  const source = design([text('title', '{{brand.titleFont}} {{brand.color0}}'), {
+    id: 'logo', type: 'image', x: 0, y: 0, width: 100, height: 100, src: '{{brand.logoUrl}}',
+  }])
+  const html = buildDesignArtwork(source, { useBusinessBranding: true, products: [] })
+  assert.match(html, /Inter #111111/)
+  assert.doesNotMatch(html, /dummy.png|#ff0000/)
+})
+
+test('mobile typography grows nested text and recalculates list rows without modifying JSON', () => {
+  const source = document([{
+    id: 'products', type: 'list', source: '{{items}}', x: 0, y: 0, width: 200, height: 'auto', gap: 10,
+    children: [text('name', '{{item.name}}', { width: 200, fontSize: 25, lineHeight: 1 })],
+  }])
+  const original = structuredClone(source)
+  const data = { items: [{ name: 'Uno' }, { name: 'Dos' }] }
+  const reference = renderTemplateDocument(source, data)
+  const mobile = renderTemplateDocument(source, data, { fontScale: 1.5 })
+  assert.match(reference, /font-size="25"/)
+  assert.match(mobile, /font-size="37.5"/)
+  assert.match(reference, /translate\(0 35\)/)
+  assert.match(mobile, /translate\(0 47.5\)/)
+  assert.deepEqual(source, original)
+})
+
+test('only device views opt into mobile typography, using screen-only media queries', () => {
+  const source = design([text('name', 'Nombre', { fontSize: 25 })])
+  const mobile = buildDesignDocument(source, { mobileTypography: true })
+  assert.match(mobile, /@media screen and \(max-width:640px\)/)
+  assert.match(mobile, /font-size="25"/)
+  assert.match(mobile, /font-size="37.5"/)
+  const reference = buildDesignDocument(source)
+  assert.doesNotMatch(reference, /design-artwork-mobile|font-size="37.5"/)
+  const preview = buildDesignDocument(source, { preview: true, mobileTypography: true })
+  assert.doesNotMatch(preview, /design-artwork-mobile/)
+})
+
+test('only mobile logos grow 10%; other images and backgrounds remain unchanged', () => {
+  const source = document([
+    { id: 'background', type: 'image', x: 0, y: 0, width: 1080, height: 1528, src: 'https://example.com/bg.png' },
+    { id: 'photo', type: 'image', x: 300, y: 200, width: 200, height: 100, src: 'https://example.com/photo.png' },
+    { id: 'logo', type: 'image', isLogo: true, x: 100, y: 100, width: 200, height: 100, src: 'https://example.com/logo.png' },
+  ])
+  const original = structuredClone(source)
+  const svg = renderTemplateDocument(source, {}, { logoScale: 1.1 })
+  assert.match(svg, /translate\(90 95\) rotate\(0\) scale\(1.1 1.1\)/)
+  assert.match(svg, /translate\(0 0\) rotate\(0\) scale\(1 1\)/)
+  assert.match(svg, /translate\(300 200\) rotate\(0\) scale\(1 1\)/)
+  assert.deepEqual(source, original)
+})
+
+test('mobile and desktop round image masks have distinct IDs and local references', () => {
+  const source = design([{
+    id: 'header', type: 'image', x: 35, y: 0, width: 550, height: 320,
+    src: 'https://example.com/header.png', fit: 'cover',
+    clipPath: { type: 'ellipse', cx: 300, cy: 40, rx: 300, ry: 280 },
+  }, {
+    id: 'clipped-group', type: 'group', x: 0, y: 0, width: 100, height: 100,
+    overflow: 'clip', children: [text('name', 'Texto')],
+  }])
+  const original = structuredClone(source)
+  const html = buildDesignDocument(source, { mobileTypography: true })
+  const ids = [...html.matchAll(/<clipPath id="([^"]+)"/g)].map((match) => match[1])
+  assert.equal(ids.length, 4)
+  assert.equal(new Set(ids).size, ids.length, 'Hidden desktop masks must not shadow mobile masks')
+  const [reference, mobile] = html.split('<div class="design-artwork-mobile">')
+  for (const [markup, variant] of [[reference, 'reference'], [mobile, 'mobile']]) {
+    const localIds = [...markup.matchAll(/<clipPath id="([^"]+)"/g)].map((match) => match[1])
+    for (const match of markup.matchAll(/clip-path="url\(#([^)]+)\)"/g)) {
+      assert.ok(localIds.includes(match[1]))
+      assert.ok(match[1].includes(variant))
+    }
+    assert.match(markup, /<ellipse cx="300" cy="40" rx="300" ry="280"\/>/)
+  }
+  assert.deepEqual(source, original)
+})

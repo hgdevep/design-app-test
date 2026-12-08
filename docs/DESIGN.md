@@ -46,3 +46,25 @@ Use semantic classes such as `bg-ink`, `text-muted`, `border-border`, and `bg-ac
 3. Do not add gradients, unapproved colors, fonts, logos, or brand names.
 4. Keep page-specific styling in the page folder and reusable styling in shared components.
 5. If the design system changes, update both `DESIGN_SYSTEM.md` and this implementation guide.
+
+## Internal AdminEditor workspace
+
+`src/ui/pages/AdminEditor/AdminEditor.css` scopes the desktop editing workspace.
+Its persistent white side panels use the existing field/border/typography tokens;
+the artwork is separated from application controls with borders and shadows.
+Acid green marks the primary publish action; creative purple marks selection.
+Drafts autosave separately from publication. The canvas artwork may use arbitrary user-defined
+colors and typefaces; those are document data, not application design tokens.
+On narrow screens panels stack instead of reducing the canvas to an unusable
+column. Other customer-facing pages retain the original light composition.
+
+## Mobile business artwork
+
+In `/designs/:id/view` and `/v/:code`, viewports up to 640 px display artwork
+with text 50% larger and logos 10% larger than the JSON's reference sizes.
+Ordinary images and backgrounds keep their original size.
+Apply the enlargement
+before expanding lists so flow and automatic heights are recalculated. Preserve
+the original canvas width, image crops, palette and document data; do not zoom
+the whole sheet or introduce horizontal scrolling. Desktop, thumbnails, editor
+and exports retain reference sizes. Print media uses the reference artwork.

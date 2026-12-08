@@ -1,4 +1,6 @@
 export type DesignModality = 'PHYSICAL' | 'DIGITAL' | 'BOTH'
+export type DesignInventoryType = 'PRODUCTS' | 'SERVICES' | 'BOTH'
+export type DesignUniqueItemType = 'PRODUCT' | 'SERVICE'
 export type DesignStatus = 'DRAFT' | 'ACTIVE' | 'INACTIVE' | 'ARCHIVED' | 'DELETED'
 
 export interface DesignStats {
@@ -15,6 +17,8 @@ export interface Design {
   publicCode: string
   hasInventory: boolean
   uniqueProductService: boolean
+  inventoryType: DesignInventoryType | null
+  uniqueItemType: DesignUniqueItemType | null
   inventoryProductIds: string[]
   businessId: string
   categoryId: string
@@ -24,8 +28,9 @@ export interface Design {
   description: string
   modality: DesignModality
   status: DesignStatus
-  htmlContent: string | null
-  cssContent: string | null
+  templateId: string | null
+  document: TemplateDocument | null
+  previewDocument: PublishedTemplatePreview | null
   showPaymentMethods: boolean | null
   thumbnailUrl: string | null
   publishedAt: string | null
@@ -33,3 +38,4 @@ export interface Design {
   updatedAt: string
   stats: DesignStats | null
 }
+import type { PublishedTemplatePreview, TemplateDocument } from './DesignTemplate.ts'

@@ -120,6 +120,98 @@ key, contraseña de base de datos o Personal Access Token.
 La publishable key solo permite operaciones autorizadas por las políticas RLS.
 No concede permisos administrativos.
 
+### Excepción temporal: AdminEditor interno
+
+`/admin/editor` es una ruta pública explícita, fuera del guard de sesión. Su UI
+vive en `src/ui/pages/AdminEditor/` y React Konva se importa de forma diferida.
+Sigue el flujo `UI -> ManageDesignTemplates -> DesignTemplateRepository ->
+SupabaseDesignTemplateRepository -> DesignTemplateMapper`. El composition root
+permanece en `App.tsx`.
+
+`DisenosPlantillas` guarda un documento JSON declarativo versionado, datos de
+prueba separados, categoría y opciones de inventario. No se persiste el árbol
+interno de Konva ni se sobrescriben los metatags con los valores de prueba.
+`helpers/templateDocument.ts` es el contrato reutilizable para editores
+y adaptadores de cuenta. La revisión es informativa: por decisión explícita,
+el último guardado sobrescribe el borrador remoto. No reemplaza un historial
+inmutable.
+
+El inventario dummy de `DisenosPlantillasInventario` pertenece a la categoría
+de diseño mediante `disenoCategoriaId`, no a cada plantilla. El editor solo
+consulta ese catálogo y trabaja con una copia de prueba. Autoguardar no modifica
+el catálogo ni el snapshot publicado. **Publicar plantilla** sube las imágenes
+locales de preview a Storage y congela configuración y composición en
+`documentoVistaPrevia`, marcando `publicada = true`.
+
+Por solicitud explícita, esta tabla **no tiene RLS** y admite SELECT/INSERT/UPDATE
+anónimos. Es una excepción exclusiva del MVP interno, no un patrón para otras
+tablas ni una configuración apta para producción. `CategoriasDisenos` mantiene
+RLS y añade lectura anónima de categorías activas. El borrador de recuperación
+local del editor no constituye persistencia de negocio. Véase
+[`ADMIN_EDITOR.md`](ADMIN_EDITOR.md) para contrato, riesgos y límites.
+
+### Diseños de negocio basados en JSON
+
+`Disenos` utiliza `documento`, `documentoVistaPrevia` y `disenoPlantillaId`
+(FK a `DisenosPlantillas`, borrado restringido), sin columnas HTML/CSS.
+`Design.document`, `previewDocument` y `templateId` son sus equivalentes internos.
+La RPC `crearDisenoDesdePlantilla` copia ambos JSON y la configuración de una
+plantilla activa/publicada en una transacción, registra su versión inicial y
+selecciona únicamente inventario real del negocio compatible con su configuración.
+Es `SECURITY INVOKER`, solo ejecutable por `authenticated`, y conserva las RLS
+existentes de negocio; no se amplía el acceso anónimo a `Disenos`.
+
+El flujo reutilizable es `CreateDesignFromTemplate -> DesignRepository ->
+SupabaseDesignRepository`. Los documentos son copias independientes: editar una
+plantilla después no cambia diseños existentes. La migración guarda el último
+HTML/CSS anterior en `VersionesDisenos` antes de retirar las columnas, sin
+inventar una conversión automática de HTML a capas JSON. Los diseños históricos
+sin documento conservan un estado de vista previa no disponible.
+
+`helpers/designDocument.ts` adapta identidad e inventario a metatags; los datos
+dummy se usan solo cuando no se entrega inventario real (miniaturas). Una lista
+real vacía nunca recupera productos dummy. `helpers/templateRenderer.ts` convierte
+las capas declarativas en SVG sin scripts, con texto/atributos escapados,
+fuentes de imagen restringidas, grupos, listas, formas, recortes y transformaciones.
+Dispositivo, enlace público y vistas de exportación comparten este renderer:
+el SVG se ajusta al ancho y su altura crece para no cortar el inventario.
+La pantalla permite desplazamiento vertical; no implementa la paginación de
+imprenta declarada en `pagination`. El ajuste de líneas sigue la estimación del
+contrato de plantillas; no garantiza paridad tipográfica exacta con Konva.
+
+Las vistas de dispositivo activan `mobileTypography`: `buildDesignDocument`
+incluye variantes de referencia y móvil sin scripts, seleccionadas con
+`@media screen and (max-width:640px)`. La variante móvil aplica `fontScale: 1.5`
+y `logoScale: 1.1` (solo logos centrados; imágenes y fondo no se amplían)
+a una copia parseada antes de expandir las capas, recalculando el flujo y las
+alturas automáticas sin mutar el JSON. No cambia el editor, las miniaturas ni
+las exportaciones; imprimir utiliza la variante de referencia.
+Cada variante utiliza un prefijo SVG distinto para sus máscaras `clipPath`.
+Los IDs de SVG comparten el documento HTML: nunca deben repetirse entre las
+variantes visible y oculta, o el recorte puede apuntar a una máscara oculta.
+
+Las rutas `/designs/:id/view` y `/v/:codigo` cargan primero los metadatos del
+diseño **sin embeber inventario**. La vista privada consulta su diseño por ID,
+no la lista completa de diseños. `GetDesignInventory` no llama al repositorio si
+`hasInventory` es falso. Cuando es verdadero, consulta `DisenosInventario` por
+diseño/estado activo y une únicamente productos/servicios activos del mismo
+negocio con sus características, imágenes y categoría. El modo único filtra el
+tipo y aplica `limit(1)` en la petición; el múltiple pagina todos los registros
+habilitados en orden `orden, productoServicioId`. No se descarga el catálogo del
+negocio para filtrarlo en React. La pantalla de selección de inventario mantiene
+su consulta de catálogo completo, porque permite habilitar nuevos elementos.
+
+Ambas vistas usan `useBusinessBranding` para resolver `brand.colorN`,
+`primaryColor`, `secondaryColor`, `textColor`, `logo`/`logoUrl` y las tres familias
+`titleFont`, `subtitleFont`, `bodyFont`. La identidad real reemplaza la de
+prueba, incluso cuando falta un campo: no reaparecen logos, colores ni fuentes
+dummy. Los valores literales y las fuentes personalizadas sin metatags se
+respetan. El logo es el activo principal o el primer activo por orden.
+Para visitantes anónimos, RLS permite leer solo logos activos de negocios con
+un diseño `ACTIVE` de modalidad `DIGITAL` o `BOTH`, sin ampliar escritura ni
+exponer fotos/logos eliminados. `useFetch` oculta datos de otra clave durante
+una recarga para no mezclar identidad ni inventario entre diseños.
+
 ## Autenticación
 
 - Las credenciales y sesiones se gestionan con Supabase Auth.

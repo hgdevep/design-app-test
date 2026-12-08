@@ -27,14 +27,17 @@ export type DesignSupabaseRow = {
   codigoPublico: string
   tieneInventario: boolean
   unicoProductoServicio: boolean
+  tipoInventario: Design['inventoryType']
+  tipoElementoUnico: Design['uniqueItemType']
   negocioId: string
   categoriaId: string
   nombre: string
   descripcion: string | null
   modalidad: Design['modality']
   estado: Design['status']
-  contenidoHtml: string | null
-  contenidoCss: string | null
+  disenoPlantillaId: string | null
+  documento: Design['document']
+  documentoVistaPrevia: Design['previewDocument']
   mostrarMetodosPagos: boolean | null
   miniaturaUrl: string | null
   fechaPublicacion: string | null
@@ -42,7 +45,7 @@ export type DesignSupabaseRow = {
   fechaActualizacion: string
   categoria: DesignCategorySupabaseRow | DesignCategorySupabaseRow[] | null
   estadisticas: DesignStatsSupabaseRow | DesignStatsSupabaseRow[] | null
-  inventario: DesignInventorySupabaseRow[] | null
+  inventario?: DesignInventorySupabaseRow[] | null
 }
 
 function one<T>(value: T | T[] | null): T | null {
@@ -69,6 +72,8 @@ export class DesignMapper {
       publicCode: row.codigoPublico,
       hasInventory: row.tieneInventario,
       uniqueProductService: row.unicoProductoServicio,
+      inventoryType: row.tieneInventario ? row.tipoInventario ?? 'BOTH' : null,
+      uniqueItemType: row.unicoProductoServicio ? row.tipoElementoUnico ?? 'PRODUCT' : null,
       inventoryProductIds: (row.inventario ?? []).filter((item) => item.estado === 'ACTIVE').sort((left, right) => left.orden - right.orden).map((item) => item.productoServicioId),
       businessId: row.negocioId,
       categoryId: row.categoriaId,
@@ -78,8 +83,9 @@ export class DesignMapper {
       description: row.descripcion ?? '',
       modality: row.modalidad,
       status: row.estado,
-      htmlContent: row.contenidoHtml,
-      cssContent: row.contenidoCss,
+      templateId: row.disenoPlantillaId,
+      document: row.documento,
+      previewDocument: row.documentoVistaPrevia,
       showPaymentMethods: row.mostrarMetodosPagos,
       thumbnailUrl: row.miniaturaUrl,
       publishedAt: row.fechaPublicacion,

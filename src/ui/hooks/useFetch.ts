@@ -21,14 +21,12 @@ type UseFetchResult<T> = {
 export function useFetch<T>(fetcher: () => Promise<T>, { enabled = true, cacheKey }: UseFetchOptions): UseFetchResult<T> {
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<Error | null>(null)
-  const [isLoading, setIsLoading] = useState(false)
   const [loadedKey, setLoadedKey] = useState<string | null>(null)
 
   useEffect(() => {
     if (!enabled || loadedKey === cacheKey) return
 
     let isMounted = true
-    setIsLoading(true)
     setError(null)
     void fetcher()
       .then((result) => {
@@ -41,9 +39,6 @@ export function useFetch<T>(fetcher: () => Promise<T>, { enabled = true, cacheKe
         setError(fetchError instanceof Error ? fetchError : new Error('No se pudieron cargar los datos'))
         setLoadedKey(cacheKey)
       })
-      .finally(() => {
-        if (isMounted) setIsLoading(false)
-      })
 
     return () => {
       isMounted = false
@@ -51,9 +46,11 @@ export function useFetch<T>(fetcher: () => Promise<T>, { enabled = true, cacheKe
   }, [cacheKey, enabled, loadedKey])
 
   return {
-    data,
-    error,
-    isLoading,
+    // Do not expose a previous design/business while the key is changing or
+    // being refreshed. Disabled requests must not keep a screen loading.
+    data: loadedKey === cacheKey ? data : null,
+    error: loadedKey === cacheKey ? error : null,
+    isLoading: enabled && loadedKey !== cacheKey,
     refetch: () => {
       setLoadedKey(null)
     },

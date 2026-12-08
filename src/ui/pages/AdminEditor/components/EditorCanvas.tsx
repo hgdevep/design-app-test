@@ -1,0 +1,212 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Circle, Group, Image as KonvaImage, Layer, Line, Rect, Stage, Text, Transformer } from 'react-konva'
+import Konva from 'konva'
+import type { TemplateData, TemplateDocument, TemplateLayer } from '@/data/entities/DesignTemplate'
+import { expandTemplateLayers, resolveTemplateString, safeImageSource } from '@/helpers/templateDocument'
+import { templateTextContent } from '@/helpers/templateText'
+
+function color(value: unknown, fallback = 'transparent'): string {
+  return typeof value === 'string' && CSS.supports('color', value) && !value.startsWith('var(') ? value : fallback
+}
+
+function CanvasImage({ layer }: { layer: TemplateLayer }) {
+  const src = safeImageSource(layer.src ?? '')
+  const [loaded, setLoaded] = useState<{ src: string; image: HTMLImageElement } | null>(null)
+  const width = typeof layer.width === 'number' ? layer.width : 300
+  const height = typeof layer.height === 'number' ? layer.height : 300
+  useEffect(() => {
+    if (!src) { setLoaded(null); return }
+    let active = true
+    const image = new window.Image()
+    image.crossOrigin = 'anonymous'
+    image.onload = () => { if (active) setLoaded({ src, image }) }
+    image.onerror = () => { if (active) setLoaded(null) }
+    image.src = src
+    return () => { active = false }
+  }, [src])
+  if (layer.src === '') return null
+  const image = loaded && loaded.src === src ? loaded.image : null
+  const fit = layer.fit ?? (layer.objectFit === 'fill' ? 'stretch' : layer.objectFit)
+  const scale = image ? (fit === 'cover'
+    ? Math.max(width / image.width, height / image.height)
+    : Math.min(width / image.width, height / image.height)) : 1
+  const w = image ? fit === 'stretch' ? width : image.width * scale : width
+  const h = image ? fit === 'stretch' ? height : image.height * scale : height
+  const clipPath = layer.clipPath
+  return (
+    <Group clipFunc={(ctx) => {
+      ctx.beginPath()
+      if (clipPath?.type === 'ellipse') ctx.ellipse(clipPath.cx ?? width / 2, clipPath.cy ?? height / 2, clipPath.rx ?? width / 2, clipPath.ry ?? height / 2, 0, 0, Math.PI * 2)
+      else ctx.roundRect(0, 0, width, height, layer.cornerRadius ?? 0)
+      ctx.closePath()
+    }}>
+      <Rect width={width} height={height} fill={image ? 'transparent' : '#EDE3FF'} />
+      {image
+        ? <KonvaImage image={image} x={(width - w) / 2} y={(height - h) / 2} width={w} height={h} />
+        : <Text x={12} y={Math.max(12, height / 2 - 16)} width={Math.max(20, width - 24)} text={layer.src?.includes('{{') ? layer.src : 'Imagen no disponible\nRevisa URL / CORS'} align="center" fontSize={Math.min(24, width / 10)} fill="#111111" />}
+    </Group>
+  )
+}
+
+interface EditorCanvasProps {
+  document: TemplateDocument
+  sampleData: TemplateData
+  selectedId: string | null
+  onSelect: (id: string | null) => void
+  onPatch: (id: string, patch: Partial<TemplateLayer>) => void
+  stageRef: React.RefObject<Konva.Stage | null>
+  scale: number
+  preview: boolean
+}
+
+export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPatch, stageRef, scale, preview }: EditorCanvasProps) {
+  const transformerRef = useRef<Konva.Transformer>(null)
+  const contentRef = useRef<Konva.Group>(null)
+  const [contentHeight, setContentHeight] = useState(document.height)
+  const [scrollTop, setScrollTop] = useState(0)
+  const [fontRevision, setFontRevision] = useState(0)
+  useEffect(() => {
+    // Konva caches line widths when a Text node is created. A webfont loading
+    // later does not invalidate that cache: glyphs change but alignment keeps
+    // using fallback-font widths. Recreate only Text nodes after font loading.
+    let active = true
+    const refresh = () => { if (active) setFontRevision((revision) => revision + 1) }
+    const fonts = window.document.fonts
+    fonts.addEventListener('loadingdone', refresh)
+    void fonts.ready.then(refresh)
+    return () => {
+      active = false
+      fonts.removeEventListener('loadingdone', refresh)
+    }
+  }, [])
+  const rendered = useMemo(() => expandTemplateLayers(document.layers, sampleData, {
+    preserveLogoBindings: !preview, preserveTextBindings: !preview, preserveImageBindings: !preview,
+    availableWidth: document.width,
+    measureTextSize: (layer) => {
+      const family = layer.fontFamily?.trim()
+      const node = new Konva.Text({
+        text: templateTextContent(layer),
+        fontFamily: family && !family.includes('{{') ? family : 'Inter',
+        fontSize: layer.fontSize ?? 32, fontStyle: layer.fontStyle ?? 'normal',
+        lineHeight: layer.lineHeight ?? 1.2, letterSpacing: layer.letterSpacing ?? 0,
+        width: typeof layer.width === 'number' ? layer.width : undefined,
+        wrap: 'word',
+      })
+      const size = { width: node.getTextWidth(), height: node.height() }
+      node.destroy()
+      return size
+    },
+  }), [document.layers, document.width, sampleData, preview, fontRevision])
+  const backgroundLayer = rendered.find((layer) => layer.id === 'background' && ['rect', 'image'].includes(layer.type))
+  const findSourceLayer = (layers: TemplateLayer[]): TemplateLayer | undefined => {
+    for (const layer of layers) {
+      if (layer.id === selectedId) return layer
+      const nested = layer.children ? findSourceLayer(layer.children) : undefined
+      if (nested) return nested
+    }
+    return undefined
+  }
+  const selected = findSourceLayer(document.layers)
+  useLayoutEffect(() => {
+    const measure = () => {
+      const stage = stageRef.current
+      const content = contentRef.current
+      if (!stage || !content) return
+      const bounds = content.getClientRect({ relativeTo: content.getParent() ?? stage })
+      setContentHeight(Math.max(document.height, Math.ceil(bounds.y + bounds.height + 24)))
+    }
+    measure()
+  }, [rendered, document.height, scale, stageRef, fontRevision])
+  useEffect(() => {
+    const node = stageRef.current?.findOne((candidate: Konva.Node) => candidate.getAttr('sourceId') === selectedId || candidate.id() === selectedId)
+    transformerRef.current?.nodes(node && !selected?.locked && selected?.visible !== false && !preview ? [node] : [])
+    transformerRef.current?.getLayer()?.batchDraw()
+  }, [selectedId, selected, rendered, preview, scale, stageRef, fontRevision])
+
+  const renderNode = (entry: TemplateLayer, interactive: boolean, parentWidth?: number): React.ReactNode => {
+    const sourceId = typeof entry.sourceId === 'string' ? entry.sourceId : entry.id
+    const selectedLayer = interactive && selectedId === sourceId
+    const textWidth = entry.type === 'text' && typeof entry.width !== 'number' ? parentWidth : undefined
+    const common = {
+      id: entry.id, x: entry.x, y: entry.y,
+      width: typeof entry.width === 'number' ? entry.width : textWidth,
+      height: typeof entry.height === 'number' ? entry.height : undefined,
+      rotation: entry.rotation ?? 0, scaleX: entry.scaleX ?? 1, scaleY: entry.scaleY ?? 1,
+      opacity: entry.opacity ?? 1, visible: entry.visible !== false,
+      draggable: interactive && !entry.locked && !preview && entry !== backgroundLayer && sourceId !== backgroundLayer?.id,
+      sourceId,
+      onClick: interactive ? (event: Konva.KonvaEventObject<MouseEvent>) => { event.cancelBubble = true; if (!preview) onSelect(sourceId) } : undefined,
+      onTap: interactive ? (event: Konva.KonvaEventObject<TouchEvent>) => { event.cancelBubble = true; if (!preview) onSelect(sourceId) } : undefined,
+      onDragStart: interactive ? (event: Konva.KonvaEventObject<DragEvent>) => {
+        if (event.target !== event.currentTarget) return
+        event.cancelBubble = true
+        onSelect(sourceId)
+      } : undefined,
+      onDragEnd: interactive ? (event: Konva.KonvaEventObject<DragEvent>) => {
+        if (event.target !== event.currentTarget) return
+        onPatch(sourceId, { x: Math.round(event.currentTarget.x()), y: Math.round(event.currentTarget.y()) })
+      } : undefined,
+      onTransformEnd: interactive ? (event: Konva.KonvaEventObject<Event>) => {
+        if (event.target !== event.currentTarget) return
+        event.cancelBubble = true
+        const node = event.currentTarget
+        onPatch(sourceId, {
+          x: Math.round(node.x()), y: Math.round(node.y()), rotation: Math.round(node.rotation()),
+          scaleX: Number(node.scaleX().toFixed(4)), scaleY: Number(node.scaleY().toFixed(4)),
+        })
+      } : undefined,
+    }
+    const paint = {
+      fill: color(entry.fill), stroke: color(entry.stroke),
+      strokeWidth: entry.strokeWidth ?? 0,
+      shadowEnabled: Boolean(entry.hasShadow),
+      shadowColor: color(entry.shadowColor, '#111111'),
+      shadowBlur: Number(entry.shadowBlur ?? 20),
+      shadowOffsetX: Number(entry.shadowOffsetX ?? 5),
+      shadowOffsetY: Number(entry.shadowOffsetY ?? 10),
+      shadowOpacity: 0.25,
+    }
+    switch (entry.type) {
+      case 'rect': return <Rect key={entry.id} {...common} {...paint} cornerRadius={entry.cornerRadius ?? 0} />
+      case 'circle': return <Circle key={entry.id} {...common} width={undefined} height={undefined} {...paint} radius={entry.radius ?? 100} />
+      case 'polygon': return <Line key={entry.id} {...common} {...paint} points={(entry.points ?? []).flatMap((point) => point)} closed fill={color(entry.fill)} />
+      case 'line': return <Line key={entry.id} {...common} {...paint} points={(entry.points ?? []).flatMap((point) => point)} />
+      case 'text': {
+        // Case styling applies to copy, never to the binding's case-sensitive key.
+        const text = templateTextContent(entry)
+        // An empty/unresolved family produces an invalid canvas font declaration:
+        // the browser silently keeps its previous font, ignoring fontSize.
+        const family = entry.fontFamily?.trim()
+        return <Text key={`${entry.id}:font:${fontRevision}`} _useStrictMode {...common} {...paint} fill={color(entry.fill, '#111111')} text={text} fontFamily={family && !family.includes('{{') ? family : 'Inter'} fontStyle={entry.fontStyle ?? 'normal'} fontSize={entry.fontSize ?? 32} align={entry.align ?? 'left'} verticalAlign={typeof entry.verticalAlign === 'string' ? entry.verticalAlign : 'top'} lineHeight={entry.lineHeight ?? 1.2} letterSpacing={entry.letterSpacing ?? 0} />
+      }
+      case 'image': return <Group key={entry.id} {...common}><CanvasImage layer={entry} />{entry.strokeWidth && typeof entry.width === 'number' && typeof entry.height === 'number' ? <Rect width={entry.width} height={entry.height} fill="transparent" stroke={color(entry.stroke)} strokeWidth={entry.strokeWidth} cornerRadius={entry.cornerRadius ?? 0} /> : null}</Group>
+      case 'group': return <Group key={entry.id} {...common} clipWidth={entry.overflow === 'clip' && typeof entry.width === 'number' ? entry.width : undefined} clipHeight={entry.overflow === 'clip' && typeof entry.height === 'number' ? entry.height : undefined}>
+        {typeof entry.width === 'number' && typeof entry.height === 'number' ? <Rect width={entry.width} height={entry.height} fill="transparent" stroke={selectedLayer && !preview ? '#9361E8' : undefined} strokeWidth={selectedLayer ? 1 / scale : 0} /> : null}
+         {entry.children?.map((child) => renderNode(child, interactive, typeof entry.width === 'number' ? entry.width : parentWidth))}
+      </Group>
+      default: return null
+    }
+  }
+
+  return (
+    <div className="ae-artboard-scroll" aria-label="Hoja del diseño" tabIndex={0} onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)} style={{ width: document.width * scale, height: document.height * scale }}>
+    <div style={{ height: contentHeight * scale }}>
+    <div style={{ position: 'sticky', top: 0 }}>
+    <Stage ref={stageRef} width={document.width * scale} height={document.height * scale} scaleX={scale} scaleY={scale}
+      onMouseDown={(event) => { if (event.target === event.target.getStage() || event.target.name() === 'canvas-background') onSelect(null) }}
+      onTouchStart={(event) => { if (event.target === event.target.getStage() || event.target.name() === 'canvas-background') onSelect(null) }}>
+      <Layer name="editor-artwork" y={-scrollTop / scale} clipWidth={document.width}>
+        <Rect name="canvas-background" width={document.width} height={contentHeight} fill={color(resolveTemplateString(document.background, sampleData), '#FFFFFF')} />
+        {backgroundLayer && renderNode({ ...backgroundLayer, x: 0, y: 0, width: document.width, height: contentHeight, scaleX: 1, scaleY: 1, rotation: 0 }, true, document.width)}
+        <Group ref={contentRef}>{rendered.filter((layer) => layer !== backgroundLayer).map((layer) => renderNode(layer as TemplateLayer, true, document.width))}</Group>
+      </Layer>
+      <Layer name="editor-controls">
+        <Transformer ref={transformerRef} flipEnabled={false} rotateEnabled={selectedId !== backgroundLayer?.id} resizeEnabled={selectedId !== backgroundLayer?.id} borderStroke="#9361E8" anchorStroke="#9361E8" anchorFill="#FFFFFF" anchorSize={8} anchorCornerRadius={2} padding={2}
+          boundBoxFunc={(oldBox, nextBox) => nextBox.width < 5 || nextBox.height < 5 ? oldBox : nextBox} />
+      </Layer>
+    </Stage>
+    </div>
+    </div>
+    </div>
+  )
+}

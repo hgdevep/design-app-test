@@ -165,7 +165,9 @@ export class BusinessProfileMapper {
       schedules: normalizedSchedules,
       visualIdentity: {
         colors: visualColors,
-        logoUrl: mappedResources.find((resource) => resource.type === 'LOGO' && resource.isPrimary)?.url ?? null,
+        logoUrl: mappedResources.find((resource) => resource.type === 'LOGO' && resource.status === 'ACTIVE' && resource.isPrimary)?.url
+          ?? mappedResources.filter((resource) => resource.type === 'LOGO' && resource.status === 'ACTIVE')
+            .sort((a, b) => a.order - b.order)[0]?.url ?? null,
         typography,
       },
       resources: mappedResources,

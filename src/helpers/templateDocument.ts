@@ -1,0 +1,364 @@
+import type { TemplateData, TemplateDocument, TemplateLayer, TemplateValue } from '../data/entities/DesignTemplate.ts'
+import { fitAdaptiveTextGroup, isAdaptiveTextGroup, type MeasureTemplateText } from './templateText.ts'
+
+const layerTypes = new Set(['text', 'rect', 'circle', 'image', 'repeat', 'list', 'group', 'polygon', 'line'])
+const numericFields = ['x', 'y', 'width', 'height', 'radius', 'rotation', 'scaleX', 'scaleY', 'opacity', 'fontSize', 'strokeWidth', 'cornerRadius', 'lineHeight', 'letterSpacing', 'columns', 'gap', 'rowHeight', 'limit', 'shadowBlur', 'shadowOffsetX', 'shadowOffsetY', 'contentPaddingX', 'contentPaddingY']
+const stringFields = ['id', 'name', 'text', 'src', 'fill', 'stroke', 'fontFamily', 'fontStyle', 'fontRole', 'align', 'fit', 'source', 'shadowColor']
+const booleanFields = ['visible', 'locked', 'hasShadow', 'listening', 'isLogo', 'fitText']
+const forbiddenKeys = new Set(['__proto__', 'prototype', 'constructor'])
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+export function parseTemplateData(value: unknown): TemplateData {
+  if (!isRecord(value)) throw new Error('Los datos de prueba deben ser un objeto JSON.')
+  const visit = (entry: unknown, depth: number) => {
+    if (depth > 20) throw new Error('El JSON tiene demasiados niveles.')
+    if (Array.isArray(entry)) entry.forEach((child) => visit(child, depth + 1))
+    else if (isRecord(entry)) Object.entries(entry).forEach(([key, child]) => {
+      if (forbiddenKeys.has(key)) throw new Error(`Clave no permitida: ${key}.`)
+      visit(child, depth + 1)
+    })
+    else if (entry !== null && !['string', 'number', 'boolean'].includes(typeof entry)) {
+      throw new Error('Solo se permiten valores JSON.')
+    }
+    else if (typeof entry === 'number' && !Number.isFinite(entry)) throw new Error('Número no válido.')
+  }
+  visit(value, 0)
+  return structuredClone(value) as TemplateData
+}
+
+export function parseTemplateDocument(value: unknown): TemplateDocument {
+  if (!isRecord(value)) throw new Error('El documento debe ser un objeto con width, height y layers.')
+  if (value.version !== undefined && value.version !== 1) throw new Error('Versión de documento no soportada.')
+  for (const key of ['width', 'height']) {
+    if (typeof value[key] !== 'number' || !Number.isFinite(value[key]) || value[key] < 1 || value[key] > 8192) {
+      throw new Error(`${key} debe estar entre 1 y 8192 píxeles.`)
+    }
+  }
+  if (value.background !== undefined && typeof value.background !== 'string') throw new Error('background debe ser un color o metatag.')
+  const ids = new Set<string>()
+  let count = 0
+  const parseLayers = (layers: unknown, depth: number, scopeIds = ids): TemplateLayer[] => {
+    if (!Array.isArray(layers)) throw new Error('layers/children debe ser un arreglo.')
+    if (depth > 8) throw new Error('Máximo 8 niveles de grupos/listados.')
+    return layers.map((raw) => {
+      if (++count > 500) throw new Error('Máximo 500 capas por plantilla.')
+      if (!isRecord(raw) || typeof raw.id !== 'string' || !raw.id.trim()) throw new Error('Cada capa necesita un id.')
+      const sourceId = raw.id.trim()
+      let normalizedId = sourceId
+      let duplicateIndex = 2
+      while (scopeIds.has(normalizedId)) normalizedId = `${sourceId}__${duplicateIndex++}`
+      scopeIds.add(normalizedId)
+      if (typeof raw.type !== 'string' || !layerTypes.has(raw.type)) throw new Error(`Tipo de capa no soportado en ${raw.id}.`)
+      const clean = parseTemplateData({ ...raw, id: normalizedId }) as unknown as TemplateLayer
+      for (const key of numericFields) {
+        if (key === 'height' && raw[key] === 'auto') continue
+        if (raw[key] !== undefined && (typeof raw[key] !== 'number' || !Number.isFinite(raw[key]) || Math.abs(raw[key]) > 100000)) {
+          throw new Error(`${raw.id}.${key} debe ser un número finito (máximo 100000).`)
+        }
+      }
+      for (const key of stringFields) {
+        if (raw[key] !== undefined && typeof raw[key] !== 'string') throw new Error(`${raw.id}.${key} debe ser texto.`)
+      }
+      for (const key of booleanFields) {
+        if (raw[key] !== undefined && typeof raw[key] !== 'boolean') throw new Error(`${raw.id}.${key} debe ser booleano.`)
+      }
+      for (const key of ['width', 'height', 'radius', 'fontSize', 'lineHeight', 'rowHeight', 'scaleX', 'scaleY']) {
+        if (typeof raw[key] === 'number' && raw[key] <= 0) throw new Error(`${raw.id}.${key} debe ser positivo.`)
+      }
+      if (typeof raw.opacity === 'number' && (raw.opacity < 0 || raw.opacity > 1)) throw new Error(`${raw.id}.opacity debe estar entre 0 y 1.`)
+      for (const key of ['contentPaddingX', 'contentPaddingY']) {
+        if (typeof raw[key] === 'number' && raw[key] < 0) throw new Error(`${raw.id}.${key} no puede ser negativo.`)
+      }
+      if (raw.type === 'repeat' || raw.type === 'list') {
+        if (typeof raw.source !== 'string' || !raw.source.trim()) throw new Error(`${raw.id} necesita source.`)
+        for (const key of ['limit', 'columns']) {
+          if (raw[key] !== undefined && (!Number.isInteger(raw[key]) || Number(raw[key]) < 1 || Number(raw[key]) > 100)) {
+            throw new Error(`${raw.id}.${key} debe ser un entero entre 1 y 100.`)
+          }
+        }
+      }
+      clean.x = Number(raw.x ?? 0)
+      clean.y = Number(raw.y ?? 0)
+      if (raw.type === 'list' && raw.source === undefined) throw new Error(`${raw.id} necesita source.`)
+      if (raw.children !== undefined) {
+        if (!['repeat', 'list', 'group'].includes(raw.type as string)) throw new Error(`${raw.id}: solo grupos/listados admiten children.`)
+        clean.children = parseLayers(raw.children, depth + 1, raw.type === 'repeat' || raw.type === 'list' ? new Set<string>() : scopeIds)
+      }
+      if (raw.layers !== undefined && raw.children === undefined) {
+        if (!['group'].includes(raw.type as string)) throw new Error(`${raw.id}: layers solo está permitido en group.`)
+        clean.children = parseLayers(raw.layers, depth + 1, scopeIds)
+      }
+      if (raw.itemTemplate !== undefined && raw.children === undefined) {
+        if (!['list', 'repeat'].includes(raw.type as string) || !isRecord(raw.itemTemplate)) throw new Error(`${raw.id}: itemTemplate solo está permitido en list.`)
+        const templateLayers = raw.itemTemplate.layers
+        // itemTemplate is an instance blueprint. Its IDs are intentionally
+        // reused for every item, but must still be unique inside that blueprint.
+        clean.children = parseLayers(templateLayers, depth + 1, new Set<string>())
+        if (typeof raw.itemTemplate.layout === 'string') clean.layout = raw.itemTemplate.layout as TemplateLayer['layout']
+        if (typeof raw.itemTemplate.direction === 'string') clean.direction = raw.itemTemplate.direction as TemplateLayer['direction']
+        if (typeof raw.itemTemplate.gap === 'number') clean.itemTemplateGap = raw.itemTemplate.gap
+      }
+      // `children` is canonical. Never retain stale duplicate blueprints that
+      // could overwrite inspector edits on the next save/import.
+      delete clean.layers
+      delete clean.itemTemplate
+      return clean
+    })
+  }
+  return fitTemplateBackground({
+    version: 1, width: Number(value.width), height: Number(value.height),
+    background: typeof value.background === 'string' ? value.background : '#FFFFFF',
+    layers: parseLayers(value.layers, 0),
+  })
+}
+
+/** The root background is sized by the sheet, not by manual transforms. */
+export function fitTemplateBackground(document: TemplateDocument): TemplateDocument {
+  return {
+    ...document,
+    layers: document.layers.map((layer) => layer.id === 'background' && ['rect', 'image'].includes(layer.type)
+      ? { ...layer, x: 0, y: 0, width: document.width, height: document.height, scaleX: 1, scaleY: 1, rotation: 0 }
+      : layer),
+  }
+}
+
+/** Supports both home.html's flat keys and nested account data; never evaluates JS. */
+export function templateValue(data: TemplateData, path: string): TemplateValue | undefined {
+  const parts = path.trim().split('.')
+  if (parts.some((part) => forbiddenKeys.has(part))) return undefined
+  if (Object.hasOwn(data, path.trim())) return data[path.trim()]
+  let current: TemplateValue = data
+  for (const part of parts) {
+    if (Array.isArray(current)) current = current[Number(part)]
+    else if (isRecord(current) && Object.hasOwn(current, part)) current = current[part] as TemplateValue
+    else return undefined
+  }
+  return current
+}
+
+export function resolveTemplateString(value: string, data: TemplateData): string {
+  return value.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (tag, key: string) => {
+    const found = templateValue(data, key)
+    return found !== undefined && found !== null && typeof found !== 'object' ? String(found) : tag
+  })
+}
+
+export function repeatItems(source: string, data: TemplateData): TemplateValue[] {
+  const key = source.replace(/^\s*\{\{\s*|\s*\}\}\s*$/g, '').trim()
+  const value = templateValue(data, key)
+  return Array.isArray(value) ? value : []
+}
+
+export interface RenderTemplateLayer extends TemplateLayer {
+  children?: RenderTemplateLayer[]
+  /** Original document id. Expanded list instances keep a unique `id`. */
+  sourceId?: string
+}
+
+/** Adapt inventory records to template aliases without changing stored data. */
+function inventoryContext(data: TemplateData): TemplateData {
+  const normalize = (value: TemplateValue): TemplateValue => {
+    if (Array.isArray(value)) return value.map(normalize)
+    if (!isRecord(value)) return value
+    const record: TemplateData = Object.fromEntries(Object.entries(value).map(([key, child]) => [key, normalize(child as TemplateValue)]))
+    if (record.title === undefined && typeof record.name === 'string') record.title = record.name
+    const characteristics = record.characteristics ?? record.caracteristicas
+    if (record.features === undefined && Array.isArray(characteristics)) {
+      record.features = characteristics.map((entry) => typeof entry === 'string'
+        ? entry
+        : isRecord(entry) ? String(entry.text ?? entry.texto ?? '') : '').filter(Boolean).join('\n')
+    }
+    return record
+  }
+  const context = normalize(data) as TemplateData
+  // A standalone category heading can use the inventory category only when
+  // there is exactly one product category. Explicit values always win.
+  const products = templateValue(context, 'product.productList') ?? templateValue(context, 'product.productLists')
+  const groups = templateValue(context, 'product.productWithCategories')
+  const categories = Array.isArray(products) ? [...new Set(products.flatMap((item) => {
+    if (!isRecord(item)) return []
+    const category = item.category ?? item.categoria
+    return typeof category === 'string' && category ? [category] : []
+  }))] : []
+  const inferred = categories.length === 1 ? categories[0]
+    : Array.isArray(groups) && groups.length === 1 && isRecord(groups[0]) ? groups[0].title : undefined
+  if (typeof inferred === 'string' && templateValue(context, 'category.title') === undefined) {
+    context.category = { ...(isRecord(context.category) ? context.category : {}), title: inferred }
+  }
+  return context
+}
+
+/** Bounds expansion so a large inventory cannot freeze the editor. */
+export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData, options: { preserveLogoBindings?: boolean; preserveTextBindings?: boolean; preserveImageBindings?: boolean; measureTextHeight?: (layer: TemplateLayer) => number; measureTextSize?: MeasureTemplateText; availableWidth?: number } = {}): RenderTemplateLayer[] {
+  let budget = 2000
+  const expand = (entries: TemplateLayer[], context: TemplateData, prefix: string, availableWidth: number): RenderTemplateLayer[] => {
+    const result: RenderTemplateLayer[] = []
+    for (const entry of entries) {
+      if (--budget < 0) break
+      const layer = { ...entry, id: prefix + entry.id, sourceId: entry.id } as RenderTemplateLayer
+      for (const [key, value] of Object.entries(entry)) {
+        // Keep logo bindings visible in the authoring canvas. A customer logo
+        // is account data, not an editor demo asset; the final renderer will
+        // resolve {{brand.logoUrl}} when the account context is available.
+        const keepBinding = (options.preserveLogoBindings !== false && entry.type === 'image' && entry.isLogo === true && key === 'src')
+          || (options.preserveImageBindings === true && entry.type === 'image' && key === 'src')
+          || (options.preserveTextBindings === true && entry.type === 'text' && key === 'text')
+        if (typeof value === 'string' && !['id', 'type', 'source'].includes(key) && !keepBinding) layer[key] = resolveTemplateString(value, context)
+      }
+      if (entry.fontRole && entry.fontRole !== 'custom') {
+        layer.fontFamily = String(templateValue(context, `brand.${entry.fontRole}Font`) ?? entry.fontFamily ?? 'Inter')
+      }
+      if (entry.type === 'text' && options.measureTextHeight) {
+        layer.height = Math.max(typeof entry.height === 'number' ? entry.height : 0, options.measureTextHeight(layer))
+      }
+      if (entry.type === 'repeat' || entry.type === 'list') {
+        const items = repeatItems(entry.source ?? '', context).slice(0, Math.min(entry.limit ?? 20, 100))
+        const columns = entry.type === 'list' ? 1 : Math.max(1, entry.columns ?? 1)
+        const gap = entry.gap ?? 16
+        const listWidth = typeof entry.width === 'number' ? entry.width : 800
+        const cellWidth = (listWidth - gap * (columns - 1)) / columns
+        layer.type = 'group'
+        layer.width = listWidth
+        layer.children = []
+        let rowY = 0
+        let currentRowHeight = 0
+        for (const [index, item] of items.entries()) {
+          if (--budget < 0) break
+          const scoped: TemplateData = {
+            ...Object.fromEntries(Object.entries(context).filter(([key]) => !/^(item|product|service)\./.test(key))), item, index,
+            product: item, service: item,
+            category: isRecord(item) && Array.isArray(item.products) ? item : context.category ?? null,
+          }
+          const children = expand(entry.children ?? [], scoped, `${layer.id}:${index}:`, cellWidth)
+          if (entry.layout === 'flow') layoutFlow(children, entry.direction ?? 'vertical', Number(entry.itemTemplateGap ?? 8))
+          const rowHeight = hasAdaptiveText(children) ? Math.max(entry.rowHeight ?? 0, contentHeight(children)) : entry.rowHeight ?? contentHeight(children)
+          if (index % columns === 0 && index > 0) {
+            rowY += currentRowHeight + gap
+            currentRowHeight = 0
+          }
+          currentRowHeight = Math.max(currentRowHeight, rowHeight)
+          layer.children.push({
+            id: `${layer.id}:row:${index}`, type: 'group',
+            x: (index % columns) * (cellWidth + gap),
+            y: rowY,
+            width: cellWidth, height: rowHeight,
+            children,
+          })
+        }
+        if (entry.height === 'auto') layer.height = items.length ? rowY + currentRowHeight : 0
+      } else if (entry.children) {
+        layer.children = expand(entry.children, context, `${layer.id}:`, typeof entry.width === 'number' ? entry.width : availableWidth)
+        // Detect against the original blueprint (whose category tag is intact).
+        if (isAdaptiveTextGroup(entry)) {
+          layer.fitText = true
+          fitAdaptiveTextGroup(layer, availableWidth, options.measureTextSize)
+        } else if (entry.layout === 'flow') layoutFlow(layer.children, entry.direction ?? 'vertical', entry.gap ?? 0)
+        if (entry.height === 'auto') layer.height = contentHeight(layer.children)
+      }
+      if (layer.children && (options.measureTextHeight || hasAdaptiveText(layer.children)) && typeof layer.height === 'number' && layer.overflow !== 'clip') {
+        layer.height = Math.max(layer.height, contentHeight(layer.children))
+      }
+      result.push(layer)
+    }
+    return result
+  }
+  return expand(layers, inventoryContext(data), '', options.availableWidth ?? 8192)
+}
+
+function layerHeight(layer: TemplateLayer): number {
+  if (typeof layer.height === 'number') return layer.height
+  if (layer.type === 'text') {
+    const size = layer.fontSize ?? 32
+    const chars = typeof layer.width === 'number' ? Math.max(1, Math.floor(layer.width / (size * 0.6))) : Infinity
+    const lines = (layer.text ?? '').split('\n').reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / chars)), 0)
+    return lines * size * (layer.lineHeight ?? 1.2)
+  }
+  if (layer.children) return contentHeight(layer.children)
+  return layer.type === 'line' ? Math.max(1, layer.strokeWidth ?? 1) : 42
+}
+
+function hasAdaptiveText(layers: TemplateLayer[]): boolean {
+  return layers.some((layer) => isAdaptiveTextGroup(layer) || Boolean(layer.children && hasAdaptiveText(layer.children)))
+}
+
+function contentHeight(layers: TemplateLayer[]): number {
+  return layers.reduce((max, layer) => Math.max(max, layer.y + layerHeight(layer) * (layer.scaleY ?? 1)), 0)
+}
+
+function layoutFlow(layers: TemplateLayer[], direction: string, gap: number): void {
+  let offset = 0
+  for (const layer of layers) {
+    if (direction === 'horizontal') {
+      layer.x = offset
+      offset += (typeof layer.width === 'number' ? layer.width : 0) * (layer.scaleX ?? 1) + gap
+    } else {
+      layer.y = offset
+      offset += layerHeight(layer) * (layer.scaleY ?? 1) + gap
+    }
+  }
+}
+
+export function collectTemplateTags(document: TemplateDocument): string[] {
+  const tags = new Set<string>()
+  JSON.stringify(document).replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_, key: string) => {
+    tags.add(key.trim())
+    return ''
+  })
+  return [...tags].sort()
+}
+
+export function mapTemplateLayer(layers: TemplateLayer[], id: string, patch: Partial<TemplateLayer>): TemplateLayer[] {
+  return layers.map((layer) => layer.id === id
+    ? { ...layer, ...patch }
+    : layer.children ? { ...layer, children: mapTemplateLayer(layer.children, id, patch) } : layer)
+}
+
+/** Move only among siblings; reparenting would require coordinate conversion. */
+export function moveTemplateLayer(layers: TemplateLayer[], id: string, targetId: string, placement: 'above' | 'below', root = true): TemplateLayer[] {
+  if (id === targetId) return layers
+  const index = layers.findIndex((layer) => layer.id === id)
+  if (index >= 0) {
+    const targetIndex = layers.findIndex((layer) => layer.id === targetId)
+    if (targetIndex < 0 || layers[index].locked || (root && (id === 'background' || (targetId === 'background' && placement === 'below')))) return layers
+    const next = layers.filter((_, position) => position !== index)
+    const destination = next.findIndex((layer) => layer.id === targetId) + (placement === 'above' ? 1 : 0)
+    next.splice(destination, 0, layers[index])
+    return next.every((layer, position) => layer === layers[position]) ? layers : next
+  }
+  let changed = false
+  const next = layers.map((layer) => {
+    if (!layer.children || layer.locked) return layer
+    const children = moveTemplateLayer(layer.children, id, targetId, placement, false)
+    if (children === layer.children) return layer
+    changed = true
+    return { ...layer, children }
+  })
+  return changed ? next : layers
+}
+
+export function reorderTemplateLayer(layers: TemplateLayer[], id: string, delta: 1 | -1, root = true): TemplateLayer[] {
+  const index = layers.findIndex((layer) => layer.id === id)
+  if (index >= 0) {
+    const target = layers[index + delta]
+    return target ? moveTemplateLayer(layers, id, target.id, delta === 1 ? 'above' : 'below', root) : layers
+  }
+  let changed = false
+  const next = layers.map((layer) => {
+    if (!layer.children || layer.locked) return layer
+    const children = reorderTemplateLayer(layer.children, id, delta, false)
+    if (children === layer.children) return layer
+    changed = true
+    return { ...layer, children }
+  })
+  return changed ? next : layers
+}
+
+export function safeImageSource(source: string): string | undefined {
+  // Relative URLs, frozen image data, and http(s). No javascript/file/blob URLs.
+  if (/^data:image\/(png|jpe?g|webp|gif|svg\+xml)[;,]/i.test(source)) return source
+  if (/^https?:\/\//i.test(source) || /^\/(?!\/)/.test(source) || /^\.\.?\//.test(source)) return source
+  return undefined
+}

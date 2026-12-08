@@ -1,0 +1,169 @@
+import type { TemplateData, TemplateDocument, TemplateLayer } from '../data/entities/DesignTemplate.ts'
+import { expandTemplateLayers, parseTemplateDocument, resolveTemplateString, safeImageSource } from './templateDocument.ts'
+import { estimateTemplateText, templateTextContent } from './templateText.ts'
+
+export function escapeMarkup(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ?? character)
+}
+
+function number(value: unknown, fallback = 0): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
+
+// No CSS declarations, paint-server URLs, or unresolved bindings from JSON.
+function paint(value: unknown, fallback = 'none'): string {
+  return typeof value === 'string' && /^(#[\da-f]{3,8}|[a-z]+|(?:rgb|hsl)a?\([\d.,%\s/-]+\))$/i.test(value)
+    ? escapeMarkup(value) : fallback
+}
+
+function textLines(layer: TemplateLayer, parentWidth: number): string[] {
+  const text = templateTextContent(layer)
+  if (String(layer.whiteSpace) === 'nowrap') return text.split('\n')
+  const width = number(layer.width, parentWidth)
+  const size = number(layer.fontSize, 32)
+  const limit = Math.max(1, Math.floor(width / (size * 0.6 + number(layer.letterSpacing))))
+  return text.split('\n').flatMap((paragraph) => {
+    if (!paragraph) return ['']
+    const lines: string[] = []
+    let line = ''
+    for (const word of paragraph.split(/\s+/)) {
+      if (line && line.length + word.length + 1 > limit) { lines.push(line); line = '' }
+      let remaining = word
+      while (remaining.length > limit) {
+        if (line) { lines.push(line); line = '' }
+        lines.push(remaining.slice(0, limit))
+        remaining = remaining.slice(limit)
+      }
+      line += (line ? ' ' : '') + remaining
+    }
+    if (line) lines.push(line)
+    return lines
+  })
+}
+
+function height(layer: TemplateLayer, parentWidth: number): number {
+  if (typeof layer.height === 'number') return layer.height
+  if (layer.type === 'text') return textLines(layer, parentWidth).length * number(layer.fontSize, 32) * number(layer.lineHeight, 1.2)
+  if (layer.children) return bottom(layer.children, number(layer.width, parentWidth))
+  return layer.type === 'circle' ? number(layer.radius, 100) * 2 : 0
+}
+
+function bottom(layers: TemplateLayer[], width: number): number {
+  return layers.reduce((max, layer) => {
+    if (layer.visible === false) return max
+    const nested = layer.children && layer.overflow !== 'clip'
+      ? bottom(layer.children, number(layer.width, width)) : 0
+    return Math.max(max, layer.y + Math.max(height(layer, width), nested) * number(layer.scaleY, 1))
+  }, 0)
+}
+
+/** Safe, script-free SVG. Shared by device, thumbnails, inline and print previews. */
+export function renderTemplateDocument(input: TemplateDocument, data: TemplateData, { fontScale = 1, logoScale = 1, idPrefix = 'design' }: { fontScale?: number; logoScale?: number; idPrefix?: string } = {}): string {
+  const document = parseTemplateDocument(input)
+  const prefix = `clip-${idPrefix.replace(/[^a-zA-Z0-9_-]/g, '-')}`
+  // Work only on the parsed copy, before expansion, so auto-height lists and
+  // flow groups reserve space for the larger text instead of merely zooming it.
+  const scale = Number.isFinite(fontScale) ? Math.min(1.5, Math.max(1, fontScale)) : 1
+  const mediaScale = Number.isFinite(logoScale) ? Math.min(1.2, Math.max(1, logoScale)) : 1
+  const enlarge = (layers: TemplateLayer[]): void => {
+    for (const layer of layers) {
+      if (layer.type === 'text' && scale !== 1) {
+        layer.fontSize = Number((number(layer.fontSize, 32) * scale).toFixed(2))
+        if (typeof layer.letterSpacing === 'number') layer.letterSpacing *= scale
+      }
+      const isLogo = layer.isLogo === true || /\{\{\s*brand\.(logo|logoUrl)\s*\}\}/.test(layer.src ?? '')
+      if (layer.type === 'image' && isLogo && layer.id !== 'background' && mediaScale !== 1) {
+        // Enlarge only logos around their center, retaining crop, aspect ratio
+        // and rotation. Flow layouts then reserve the scaled dimensions.
+        const scaleX = number(layer.scaleX, 1)
+        const scaleY = number(layer.scaleY, 1)
+        const dx = number(layer.width, 300) * scaleX * (mediaScale - 1) / 2
+        const dy = number(layer.height, 300) * scaleY * (mediaScale - 1) / 2
+        const angle = number(layer.rotation) * Math.PI / 180
+        layer.x = Number((layer.x - dx * Math.cos(angle) + dy * Math.sin(angle)).toFixed(4))
+        layer.y = Number((layer.y - dx * Math.sin(angle) - dy * Math.cos(angle)).toFixed(4))
+        layer.scaleX = Number((scaleX * mediaScale).toFixed(6))
+        layer.scaleY = Number((scaleY * mediaScale).toFixed(6))
+      }
+      if (layer.children) enlarge(layer.children)
+    }
+  }
+  if (scale !== 1 || mediaScale !== 1) enlarge(document.layers)
+  const layers = expandTemplateLayers(document.layers, data, {
+    preserveLogoBindings: false,
+    availableWidth: document.width,
+    measureTextSize: (layer) => ({
+      width: estimateTemplateText(layer).width,
+      height: textLines(layer, document.width).length * number(layer.fontSize, 32) * number(layer.lineHeight, 1.2),
+    }),
+    ...(scale !== 1 ? {
+      measureTextHeight: (layer: TemplateLayer) => textLines(layer, document.width).length
+        * number(layer.fontSize, 32) * number(layer.lineHeight, 1.2),
+    } : {}),
+  })
+  const contentHeight = Math.max(document.height, bottom(layers, document.width))
+  let serial = 0
+  const render = (layer: TemplateLayer, parentWidth: number): string => {
+    if (layer.visible === false) return ''
+    const width = number(layer.width, parentWidth)
+    const h = height(layer, parentWidth)
+    const fill = paint(layer.fill, layer.type === 'text' ? '#111111' : 'none')
+    const stroke = `stroke="${paint(layer.stroke)}" stroke-width="${number(layer.strokeWidth)}"`
+    const transform = `translate(${number(layer.x)} ${number(layer.y)}) rotate(${number(layer.rotation)}) scale(${number(layer.scaleX, 1)} ${number(layer.scaleY, 1)})`
+    let content = ''
+    switch (layer.type) {
+      case 'rect':
+        content = `<rect width="${width}" height="${h}" rx="${number(layer.cornerRadius)}" fill="${fill}" ${stroke}/>`
+        break
+      case 'circle':
+        content = `<circle r="${number(layer.radius, 100)}" fill="${fill}" ${stroke}/>`
+        break
+      case 'polygon':
+      case 'line': {
+        const points = (layer.points ?? []).flat().filter((point) => typeof point === 'number' && Number.isFinite(point)).join(' ')
+        const tag = layer.type === 'polygon' ? 'polygon' : 'polyline'
+        content = `<${tag} points="${points}" fill="${layer.type === 'polygon' ? fill : 'none'}" ${stroke}/>`
+        break
+      }
+      case 'text': {
+        const size = number(layer.fontSize, 32)
+        const lineHeight = size * number(layer.lineHeight, 1.2)
+        const lines = textLines(layer, parentWidth)
+        const offset = layer.verticalAlign === 'middle' ? Math.max(0, (h - lines.length * lineHeight) / 2)
+          : layer.verticalAlign === 'bottom' ? Math.max(0, h - lines.length * lineHeight) : 0
+        const align = layer.align === 'center' ? 'middle' : layer.align === 'right' ? 'end' : 'start'
+        const x = align === 'middle' ? width / 2 : align === 'end' ? width : 0
+        const style = layer.fontStyle ?? 'normal'
+        const weight = style.match(/\b[1-9]00\b/)?.[0] ?? (style.includes('bold') ? '700' : '400')
+        const family = layer.fontFamily?.includes('{{') ? 'Inter' : layer.fontFamily || 'Inter'
+        content = `<text fill="${fill}" ${stroke} font-family="${escapeMarkup(family)}" font-size="${size}" font-weight="${weight}" font-style="${style.includes('italic') ? 'italic' : 'normal'}" letter-spacing="${number(layer.letterSpacing)}" text-anchor="${align}" xml:space="preserve">${lines.map((line, index) => `<tspan x="${x}" y="${offset + index * lineHeight + (lineHeight - size) / 2 + size * 0.8}">${escapeMarkup(line)}</tspan>`).join('')}</text>`
+        break
+      }
+      case 'image': {
+        const source = safeImageSource(layer.src ?? '')
+        if (!source) break
+        const clipId = `${prefix}-image-${serial++}`
+        const clip = layer.clipPath
+        const shape = clip?.type === 'ellipse'
+          ? `<ellipse cx="${number(clip.cx, width / 2)}" cy="${number(clip.cy, h / 2)}" rx="${number(clip.rx, width / 2)}" ry="${number(clip.ry, h / 2)}"/>`
+          : `<rect width="${width}" height="${h}" rx="${number(layer.cornerRadius)}"/>`
+        const fit = layer.fit ?? layer.objectFit
+        const aspect = fit === 'cover' ? 'xMidYMid slice' : fit === 'stretch' || fit === 'fill' ? 'none' : 'xMidYMid meet'
+        content = `<defs><clipPath id="${clipId}">${shape}</clipPath></defs><image href="${escapeMarkup(source)}" width="${width}" height="${h}" preserveAspectRatio="${aspect}" clip-path="url(#${clipId})"/>`
+        break
+      }
+      case 'group': {
+        content = (layer.children ?? []).map((child) => render(child, width)).join('')
+        if (layer.overflow === 'clip') {
+          const clipId = `${prefix}-group-${serial++}`
+          content = `<defs><clipPath id="${clipId}"><rect width="${width}" height="${h}"/></clipPath></defs><g clip-path="url(#${clipId})">${content}</g>`
+        }
+        break
+      }
+    }
+    // A background follows the content when a device view extends beyond a sheet.
+    if (layer.id === 'background' && layer.type === 'rect') content = `<rect width="${document.width}" height="${contentHeight}" fill="${fill}"/>`
+    return `<g transform="${transform}" opacity="${number(layer.opacity, 1)}">${content}</g>`
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${document.width} ${contentHeight}" width="${document.width}" height="${contentHeight}" role="img" aria-label="Diseño" style="display:block;width:100%;height:auto"><rect width="${document.width}" height="${contentHeight}" fill="${paint(resolveTemplateString(document.background, data), '#FFFFFF')}"/>${layers.map((layer) => render(layer, document.width)).join('')}</svg>`
+}

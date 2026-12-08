@@ -1,0 +1,412 @@
+# AdminEditor (MVP interno)
+
+Ruta: `/admin/editor`, **sin autenticación**. La carga de React Konva es diferida
+para no añadir su peso a las pantallas habituales. El módulo de UI está empaquetado
+en `src/ui/pages/AdminEditor/`; documentos y resolución de variables son contratos
+independientes de ese editor para poder reutilizarlos en futuros editores.
+
+## Activación
+
+Aplicar las migraciones del editor hasta
+`supabase/migrations/20261208180000_shared_category_template_inventory.sql` siguiendo
+`SUPABASE_MIGRATIONS.md`. El frontend no ejecuta SQL ni usa claves administrativas.
+Mientras falta la migración se puede editar, importar/exportar JSON y descargar PNG.
+
+**Decisión temporal del MVP:** `DisenosPlantillas` no tiene RLS y permite a `anon`
+y `authenticated` SELECT, INSERT y UPDATE. No se ofrece borrado anónimo. La
+interfaz advierte que el entorno no debe exponerse a Internet. Cualquiera con
+acceso a la API puede leer o modificar las plantillas; una ruta poco conocida no
+las protege. No guardar datos reales sensibles de prospectos en `datosPrueba`.
+`CategoriasDisenos` conserva sus políticas, añadiendo únicamente lectura anónima
+de categorías activas.
+
+## Flujo
+
+1. Pegar el JSON inicial, abrir un archivo `.json`, usar el ejemplo o recuperar el
+   último borrador local. También se puede abrir una plantilla remota.
+2. Seleccionar categoría y formato (Física, Digital o ambas). Si usa inventario,
+   elegir Productos, Servicios o ambos y listado, Producto único o Servicio único.
+3. Editar capas y propiedades, mover/redimensionar/rotar en el lienzo, duplicar,
+   ordenar, bloquear, ocultar y alinear al lienzo.
+4. El inventario dummy se carga desde la categoría de diseño seleccionada.
+   Completar datos de prueba en **Variables** y comprobar **Vista previa**.
+5. El borrador se autoguarda en Supabase después de 900 ms sin cambios,
+   incluso si es nuevo, cuando tiene nombre y categoría. JSON/PNG siguen
+   disponibles para descarga; JSON conserva las expresiones sin resolver.
+6. **Publicar plantilla** congela la vista previa configurada para los usuarios.
+
+Al activar **Vista previa**, el panel derecho cambia a **Datos de prueba**. Desde
+allí se pueden modificar nombre/contacto de marca, los tres colores, logo y
+assets, tipografías de Títulos/Subtítulos/Textos y cargar/restablecer una copia
+del inventario dummy compartido por categoría. Las imágenes subidas se guardan como
+data URLs dentro de `sampleData`; no se suben al storage ni cambian el inventario
+del negocio. El catálogo de fuentes se carga de `FuentesTipograficas`; si todavía
+no se aplicó la migración de acceso del editor, se muestran familias de respaldo.
+
+Los campos tipográficos de vista previa son autocompletados. Al abrirlos,
+consultan las primeras 20 filas activas de `FuentesTipograficas`, ordenadas
+por nombre. La búsqueda usa `ilike('nombre', '%texto%')` con debounce de
+300 ms; las respuestas obsoletas se ignoran. No se descarga el catálogo
+completo ni se cargan las fuentes de los resultados: solo las elegidas.
+Permiten usar flechas, Enter y Escape y muestran errores de consulta.
+
+En **edición**, «Subir imagen fija a Storage» carga el archivo al bucket público
+`design-template-assets` y guarda su URL en `src`. Requiere la migración
+`20261208150000_design_template_assets_storage.sql`. El bucket acepta PNG,
+JPEG, WebP y SVG hasta 5 MB; por tratarse de un editor sin autenticación,
+permite inserciones anónimas únicamente en ese bucket. No concede borrado ni
+sobrescritura. En **vista previa** las imágenes siguen siendo data URLs locales
+en `sampleData`, sin subir archivos a Storage.
+
+## Configuración y publicación
+
+Aplicar `20261208170000_template_configuration_and_publication.sql` y
+`20261208180000_shared_category_template_inventory.sql` además de
+las migraciones previas del editor y su bucket de imágenes.
+
+- `DisenosPlantillas.modalidad` y `Disenos.modalidad`: `PHYSICAL`, `DIGITAL`, `BOTH`.
+  `Disenos` ya tenía esta columna; se reutiliza.
+- En ambas tablas, `tipoInventario`: `PRODUCTS`, `SERVICES`, `BOTH` o `null`
+  si no usa inventario.
+- En ambas, `tipoElementoUnico`: `PRODUCT`, `SERVICE` o `null` para listado.
+  Se mantiene el booleano existente `unicoProductoServicio` por compatibilidad.
+- Un trigger normaliza clientes antiguos y rechaza combinaciones incompatibles.
+  El dummy y la previsualización respetan estas opciones.
+- Los borradores se guardan mediante `guardarBorradorPlantillaDiseno`, que
+  guarda documento, configuración y copia de datos de prueba, pero nunca
+  modifica el catálogo compartido. La firma anterior de tres argumentos se
+  mantiene por compatibilidad y ya no utiliza `p_inventario`.
+
+`DisenosPlantillas.publicada` inicia en `false`. Publicar primero sube a
+`design-template-assets` las imágenes data URL (sin volver a subir URLs remotas),
+guarda el borrador y finalmente actualiza `publicada = true` junto con
+`documentoVistaPrevia`. Si falla una subida no se reemplaza la publicación anterior.
+La publicación queda separada del borrador: el autoguardado no modifica el
+snapshot ni despublica la versión anterior.
+
+`documentoVistaPrevia` contiene:
+
+- `version: 1`.
+- `templateDocument`: copia editable con metatags, congelada al publicar.
+- `document`: composición expandida con fuentes, colores, textos e imágenes
+  resueltos para mostrar la vista previa.
+- `sampleData`: datos de prueba con URLs públicas de Storage en vez de data URLs.
+- `configuration`: nombre, descripción, categoría, modalidad y opciones de inventario.
+
+Los datos locales del editor no se sustituyen al publicar. `getPublished()`
+consulta solo plantillas `ACTIVE`, publicadas y con snapshot; devuelve la
+configuración y la plantilla congeladas, no los cambios posteriores del borrador.
+El consumidor de la vista previa puede utilizar `previewDocument.document`;
+para crear un diseño del cliente utiliza `document`, que conserva los metatags.
+El selector de plantillas para clientes sigue pendiente. Los diseños de negocio
+ya copian `documento` y
+`documentoVistaPrevia` mediante `crearDisenoDesdePlantilla`, conservando la FK
+`disenoPlantillaId`; véase `ARCHITECTURE.md`. El botón «Editar diseño» mantiene
+la ruta de lienzo de la cuenta; no abre el AdminEditor ni modifica la plantilla
+global. Las herramientas de edición de capas de cuenta quedan fuera de este cambio.
+
+El historial (hasta 60 pasos) cubre el documento, no los metadatos ni los datos de
+prueba. El borrador local es solo recuperación, no la fuente de verdad. No se
+descarta silenciosamente al importar/abrir otro documento. El guardado remoto usa
+sobrescritura por ID: el último guardado prevalece, incluso si otra ventana
+modificó la plantilla. Las plantillas eliminadas no se pueden sobrescribir.
+
+Eliminar una plantilla es un borrado lógico: la acción actualiza
+`DisenosPlantillas.estado` a `DELETED`, no borra la fila. El catálogo consulta
+solo `ACTIVE`, por lo que una plantilla eliminada deja de mostrarse y no puede
+abrirse desde el editor.
+
+## Inventario dummy compartido por categoría
+
+`DisenosPlantillasInventario.disenoCategoriaId` referencia `CategoriasDisenos.id`.
+Ya no existe `plantillaId`. La columna `categoria` sigue siendo la agrupación
+comercial del producto/servicio (por ejemplo, Hamburguesas o Perros calientes),
+no la categoría de diseño.
+
+La migración `20261208180000_shared_category_template_inventory.sql`:
+
+- Migra filas existentes a la categoría de su antigua plantilla.
+- Conserva las filas históricas; si varias plantillas tenían el mismo artículo,
+  deja activo el más reciente y archiva los duplicados.
+- Elimina la relación con plantillas y crea índices por categoría.
+- Crea productos y servicios con precios y características para todas las
+  categorías activas, incluso si aún no tienen plantillas. Usa ejemplos de
+  comida para menús/listas/habladores, de catálogo para catálogos/etiquetas,
+  corporativos para presentaciones/tarjetas/folletos, promociones para
+  flyers/banners/redes y ejemplos generales para otras categorías.
+- No duplica ni sobrescribe artículos existentes al volver a ejecutarse.
+- Deja acceso de lectura al editor, sin permitir que los cambios de preview
+  alteren el catálogo compartido.
+
+El editor consulta automáticamente al abrir una plantilla, cambiar categoría o
+modificar el tipo de inventario/elemento único. Filtra productos, servicios o
+ambos en Supabase, con un solo registro si es un diseño de elemento único.
+Las respuestas antiguas se ignoran. Cambiar colores, texto o tipografías no
+repite la consulta del catálogo. Un error bloquea publicar/guardar datos de
+otra categoría y ofrece reintentar.
+
+**Restablecer desde categoría** vuelve a copiar los registros compartidos a
+`sampleData`. **Limpiar vista previa** y editar los nombres/precios solo afectan
+la copia de prueba, nunca `DisenosPlantillasInventario` ni `ProductosServicios`.
+Guardar, publicar, copiar o eliminar una plantilla no crea/elimina artículos
+del catálogo. Las publicaciones anteriores conservan su snapshot.
+
+## Documento portable
+
+### Banners adaptables al texto
+
+Un grupo con un texto y un fondo `rect`/`polygon` admite `fitText: true`.
+El fondo mantiene como mínimo su tamaño original, crece horizontalmente hasta
+el ancho disponible del grupo y, si el título debe envolver, crece en alto.
+Se redimensionan también los puntos del polígono; no basta con cambiar `width`
+o `height`. El texto permanece centrado en el banner y los grupos/listados
+`flow` reservan el nuevo alto antes de colocar los productos siguientes.
+En estos casos un `rowHeight` explícito se considera un mínimo.
+
+Los grupos heredados `category-header` y los que contienen un único texto de
+categoría (`{{category.title}}`/`{{category.name}}`) y su fondo activan esta
+protección automáticamente, incluso en diseños de clientes generados antes
+del cambio. `fitText: false` la desactiva de forma explícita.
+
+En el inspector del grupo, **Fondo adaptable al texto** permite activar el
+ajuste y configurar `contentPaddingX` y `contentPaddingY`. El margen vertical
+es un mínimo que también contempla el tamaño de la fuente, incluidas fuentes
+display y la ampliación móvil. El editor mide con Konva y vuelve a calcular
+tras cargar fuentes; el render SVG sin scripts usa su cálculo de líneas para
+reservar el fondo. El documento original no se modifica con cada dato del cliente.
+
+En **Capas** se puede arrastrar una fila encima/debajo de otra del mismo padre,
+o usar **↑ / ↓**, incluso en grupos y listados anidados. En composición
+absoluta el panel muestra frente → fondo; los hijos de contenedores `flow`
+se muestran en su orden de contenido, y reordenarlos cambia su distribución.
+No se permite reparentar mediante arrastre, mover capas bloqueadas ni colocar
+capas detrás del fondo automático. Estos cambios usan historial y autoguardado.
+
+Compatible con los objetos de plantilla de `home.html`:
+
+```json
+{
+  "version": 1,
+  "width": 1080,
+  "height": 1350,
+  "background": "{{brand.color0}}",
+  "layers": [
+    {
+      "id": "price",
+      "type": "text",
+      "x": 80,
+      "y": 120,
+      "width": 600,
+      "text": "Desde {{product.price}}",
+      "fontSize": 72,
+      "fontRole": "title",
+      "fontFamily": "Inter",
+      "fill": "{{brand.color1}}"
+    }
+  ]
+}
+```
+
+- `version` es opcional al importar el formato anterior; se normaliza a `1`.
+- Tipos: `text`, `rect`, `circle`, `image`, `group`, `repeat`, `list`, `polygon`,
+  `line`. `repeat` y `list` se normalizan a grupos renderizables sin modificar
+  el JSON original.
+- IDs únicos en todo el documento, incluyendo hijos.
+- Coordenadas/píxeles independientes del zoom. Los círculos usan centro y radio.
+- Transformación: `rotation`, `scaleX`, `scaleY`, `opacity`.
+- `locked` bloquea manipulación; `visible: false` excluye la capa de la salida.
+- `image`: `src`, `fit` (`contain`, `cover`, `stretch`), `cornerRadius`.
+  También acepta el alias `objectFit` (`contain`, `cover`, `fill`, `stretch`) y
+  `clipPath.type = "ellipse"` con `cx`, `cy`, `rx`, `ry`. Si falta la imagen o
+  el metatag no resuelve, se muestra un placeholder en vez de romper el editor.
+  Una imagen con `isLogo: true` conserva `src` como metatag en el lienzo del
+  editor (por ejemplo `{{brand.logoUrl}}`); no muestra un logo demo implícito.
+  Las imágenes deben usar HTTPS/HTTP, rutas relativas o data URLs de imagen.
+  URLs remotas requieren CORS; subir un archivo local lo incrusta como data URL
+  (máximo 5 MB). No se crea un bucket público de cargas.
+- `fontRole`: `title`, `subtitle`, `body` o `custom`. Los tres primeros reciben
+  `brand.titleFont`, `brand.subtitleFont`, `brand.bodyFont`; `fontFamily` sirve
+  de respaldo. El editor carga Inter y Space Grotesk de la aplicación. Otras
+  familias deben estar disponibles/cargadas; no basta con escribir su nombre.
+- Campos antiguos adicionales se conservan, pero no se ejecutan callbacks ni JS.
+  `productSlot`, `isLogo`, `listening` y los sliders de escala del prototipo no
+  activan lógica especial: en el editor todas las capas se manipulan con las
+  mismas herramientas.
+- Límites: 8192 px por eje, 500 capas declaradas, 8 niveles y 2000 nodos expandidos.
+
+El importador acepta el formato extendido del catálogo actual: `layers` como
+alias de `children` para grupos, `itemTemplate.layers` para listas,
+`height: "auto"`, `layout`, `direction`, `gap`, `overflow`, `textTransform`,
+`whiteSpace`, `points` para polígonos/líneas y propiedades antiguas como
+`isLogo`/`productSlot`. Los campos visuales que faltan usan defaults seguros:
+posición `(0,0)`, fondo transparente, texto Inter de 32 px, opacidad 1 y
+geometría según el tipo. Una lista sin `source`, un tipo desconocido, ids
+repetidos o un número inválido sí se rechazan con un mensaje explícito. En este
+MVP `overflow: "paginate"` limita la expansión al `limit` indicado; todavía no
+hay controles de página ni ajuste automático de texto.
+
+La exportación JSON incluye un sobre con `schema`, `name`, `description`,
+`categoryId`, `hasInventory`, `uniqueProductService`, `document` y `sampleData`.
+Importarlo crea una **nueva** plantilla; no reutiliza el id remoto del origen.
+
+## Metatags y contexto
+
+Se admiten claves planas (`"brand.color0": "#FFFFFF"`) o contexto anidado. No se
+evalúan expresiones: solo acceso a propiedades y sustitución de escalares. Los
+valores desconocidos permanecen como `{{tag}}`; objetos/listas nunca se convierten
+en `[object Object]`. `0`, `false` y cadenas vacías son valores válidos.
+Un JSON importado sin `sampleData` usa un contexto vacío: por eso
+`{{brand.logoUrl}}` y cualquier otra variable sin datos aparecen literalmente
+en la previsualización. El botón **Usar JSON de ejemplo** sí agrega datos de
+prueba para mostrar imágenes y textos de demostración.
+
+Contrato previsto para el adaptador de cuenta (todavía no conectado):
+
+```json
+{
+  "brand": {
+    "name": "Mi negocio",
+    "color0": "#FFFFFF",
+    "color1": "#A3F52B",
+    "color2": "#111111",
+    "logo": "https://example.com/logo.png",
+    "contactInfo": "+58 412-0000000",
+    "titleFont": "Space Grotesk",
+    "subtitleFont": "Inter",
+    "bodyFont": "Inter"
+  },
+  "product": {
+    "name": "Producto seleccionado",
+    "price": "$8.50",
+    "image": "https://example.com/producto.png",
+    "productLists": [
+      { "name": "Clásica", "price": "$8.50", "description": "Descripción" }
+    ],
+    "productWithCategories": [
+      {
+        "name": "Burgers",
+        "products": [
+          { "name": "Clásica", "price": "$8.50", "description": "Descripción" }
+        ]
+      }
+    ]
+  },
+  "service": {
+    "name": "Servicio seleccionado",
+    "price": "$25.00",
+    "serviceLists": [
+      { "name": "Asesoría", "price": "$25.00", "type": "SERVICIO" }
+    ]
+  },
+  "inventory": {
+    "inventoryLists": [
+      { "name": "Clásica", "price": "$8.50", "type": "PRODUCTO" },
+      { "name": "Asesoría", "price": "$25.00", "type": "SERVICIO" }
+    ]
+  }
+}
+```
+
+`color0`, `color1`, etc. representan el orden de la paleta, no un color calculado.
+Los precios llegan formateados por el adaptador según moneda e idioma. Los aliases
+`primaryColor`, `secondaryColor`, `textColor`, `logoUrl`, `product.imageUrl` del
+prototipo también funcionan cuando están presentes en el contexto.
+
+## Listados y categorías
+
+Los listados se asignan a `source` de una capa `repeat`, no a un texto. Cada
+fila puede usar `{{item.name}}`, `{{item.price}}`, `{{item.image}}`,
+`{{item.description}}` y `{{index}}` (base cero). También están disponibles
+`product` y `service` como alias del elemento actual.
+
+Ejemplo agrupado (editable desde **JSON avanzado de la capa**):
+
+```json
+{
+  "id": "categories",
+  "type": "repeat",
+  "x": 70,
+  "y": 200,
+  "width": 940,
+  "height": 1050,
+  "source": "{{product.productWithCategories}}",
+  "rowHeight": 440,
+  "gap": 30,
+  "limit": 2,
+  "children": [
+    {
+      "id": "category-title",
+      "type": "text",
+      "x": 0,
+      "y": 0,
+      "width": 940,
+      "text": "{{category.name}}",
+      "fontSize": 48
+    },
+    {
+      "id": "category-products",
+      "type": "repeat",
+      "x": 0,
+      "y": 80,
+      "width": 940,
+      "height": 340,
+      "source": "{{item.products}}",
+      "rowHeight": 70,
+      "gap": 10,
+      "limit": 4,
+      "children": [
+        {
+          "id": "category-product-text",
+          "type": "text",
+          "x": 0,
+          "y": 0,
+          "width": 940,
+          "text": "{{item.name}} — {{item.price}}",
+          "fontSize": 30
+        }
+      ]
+    }
+  ]
+}
+```
+
+`columns`, `rowHeight`, `gap`, `limit` configuran la grilla. Ancho/alto del grupo
+recortan los resultados. **No hay paginación ni autoajuste a contenido en este
+MVP**; seleccionar límite y alto de fila según la composición. Grupos y listados
+se seleccionan como una unidad; sus hijos se editan mediante JSON avanzado.
+
+## Siguiente etapa (no incluida)
+
+- Autorización administrativa antes de producción.
+- Adaptador de cuenta/negocio/inventario y creación de un `Diseno` a partir de una
+  plantilla, sin confundir el catálogo maestro con los diseños de clientes.
+- Carga y licencias de fuentes adicionales, miniaturas y versionado histórico
+  inmutable (la publicación actual sustituye el snapshot anterior).
+- Paginación y validación de desbordamiento; renderizador de impresión.
+
+## Comprobación
+
+```bash
+npm run test:editor
+npm run build
+npm run lint
+```
+
+Con Vite activo, abrir `/tests/fontAlignment.browser.html` ejecuta una prueba
+de navegador con Poppins cargada después del primer render. Comprueba el
+centrado de Hamburguesas, Perros calientes y Pollo asado dentro de grupos,
+sin modificar datos del negocio. Requiere acceso a Google Fonts.
+El lienzo invalida las métricas de texto de Konva al terminar de cargar
+las fuentes; conserva posición y ancho y vuelve a conectar la selección.
+
+`/tests/categoryInventory.browser.html` comprueba con un repositorio en memoria
+que cambiar categoría ignora respuestas obsoletas, mantiene imágenes locales y
+no consulta de nuevo al cambiar colores. No escribe en Supabase ni en el
+borrador real del navegador.
+
+`tests/categoryTemplateInventory.integration.sql` verifica la migración,
+deduplicación, semillas de categorías sin plantillas, permisos de lectura y
+que el autoguardado/borrado de plantillas no modifica el catálogo. Ejecutar
+únicamente en PostgreSQL desechable con `psql -v ON_ERROR_STOP=1 -f ...`.
+
+Las pruebas unitarias de documentos requieren Node con type stripping (22.6+).

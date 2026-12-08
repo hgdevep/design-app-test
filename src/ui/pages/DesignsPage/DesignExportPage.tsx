@@ -5,7 +5,7 @@ import type { Design } from '@/data/entities/Design'
 import type { DesignExportConfiguration, DesignExportOption, ImageExportFormat, LabelExportConfiguration, LabelSheetTemplateId, MenuExportConfiguration, MenuOrientation, SocialExportConfiguration, SocialProfileId } from '@/data/entities/DesignExport'
 import type { Item } from '@/data/entities/Item'
 import type { BusinessFont, BusinessTypography } from '@/data/entities/BusinessFont'
-import { buildDesignDocument } from '@/helpers/designDocument'
+import { buildDesignArtwork, buildDesignDocument } from '@/helpers/designDocument'
 import { formatMillimeters, formatPixels, getDesignExportOptions, getLabelGrid, getLabelSheetTemplate, getMenuPaperFormat, LABEL_SHEET_TEMPLATES, loadDesignExportConfiguration, MENU_PAPER_FORMATS, saveDesignExportConfiguration, SOCIAL_PROFILES } from '@/helpers/designExport'
 import { LoadingBackdrop } from '@/ui/components/LoadingBackdrop'
 import whatsappLogo from '@/assets/social/whatsapp.svg'
@@ -415,13 +415,12 @@ async function downloadImage(design: Design, products: Item[], configuration: De
     ? configuration.labelWidthMm / configuration.labelHeightMm
     : getConfiguredMenuFormat(configuration as MenuExportConfiguration).widthMm / getConfiguredMenuFormat(configuration as MenuExportConfiguration).heightMm
   const heightPx = Math.max(1, Math.round(widthPx / aspectRatio))
-  const html = scopeInlineHtml((design.htmlContent ?? '').replaceAll('{{products}}', renderInlineProducts(products)))
-  const css = scopeInlineCss(design.cssContent ?? '')
+  const html = buildDesignArtwork(design, { products })
   const renderWidth = 360
   const renderHeight = Math.max(1, Math.round(renderWidth / aspectRatio))
   const root = document.createElement('div')
   root.style.cssText = `position:fixed;left:-100000px;top:0;width:${renderWidth}px;height:${renderHeight}px;overflow:hidden;background:#fff;`
-  root.innerHTML = `<style>${css}</style><div class="design-inline-content">${html}</div>`
+  root.innerHTML = html
   document.body.appendChild(root)
 
   try {
@@ -548,8 +547,8 @@ function buildPdfDocument(design: Design, products: Item[], fonts: BusinessFont[
   const template = isSingle
     ? { marginXmm: configuration.bleedMm, marginYmm: configuration.bleedMm, gapXmm: 0, gapYmm: 0 }
     : getLabelSheetTemplate(configuration.templateId)
-  const designHtml = scopeInlineHtml((design.htmlContent ?? '').replaceAll('{{products}}', renderInlineProducts(products)))
-  const designCss = scopeInlineCss(design.cssContent ?? '')
+  const designHtml = buildDesignArtwork(design, { products, fonts, typography })
+  const designCss = '.design-inline-content{position:relative;width:100%;height:100%;overflow:hidden;box-sizing:border-box}'
   const stickersPerPage = grid.labelsPerPage
   const pages = Array.from({ length: grid.pages }, (_, pageIndex) => {
     const firstSticker = pageIndex * stickersPerPage
@@ -625,29 +624,6 @@ function buildPdfDocument(design: Design, products: Item[], fonts: BusinessFont[
       window.print()
     })()
   </script></body></html>`
-}
-
-function renderInlineProducts(products: Item[]): string {
-  if (products.length === 0) return '<div class="product"><div class="product-info"><h3>Sin productos publicados</h3><p>Los productos del negocio aparecerán aquí.</p></div></div>'
-  return products.map((product) => `<article class="product"><div class="product-info"><h3>${escapeInlineHtml(product.name)}</h3><p>${escapeInlineHtml(product.characteristics.map((characteristic) => characteristic.text).join(', ') || product.categoria)}</p></div><strong>${escapeInlineHtml(String(product.price))}</strong></article>`).join('')
-}
-
-function escapeInlineHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ?? character)
-}
-
-function scopeInlineHtml(html: string): string {
-  return html.replace(/<style([^>]*)>([\s\S]*?)<\/style>/gi, (_match, attributes: string, styles: string) => `<style${attributes}>${scopeInlineCss(styles)}</style>`)
-}
-
-function scopeInlineCss(css: string): string {
-  const scoped = css
-    .replace(/\b(html|body)\b/g, '.design-inline-content')
-    .replace(/:root/g, '.design-inline-content')
-    .replace(/\bposition\s*:\s*fixed\b/g, 'position:absolute')
-    .replace(/(-?(?:\d+\.?\d*|\.\d+))(?:vw|vh|vmin|vmax)\b/gi, (_match, value: string) => `${Number(value) * 3.6}px`)
-
-  return `.design-inline-content{position:relative;display:block;width:100%;height:100%;min-width:0;min-height:0;overflow:visible;box-sizing:border-box}${scoped}`
 }
 
 function getShapeRadius(shape: LabelExportConfiguration['shape']): string {

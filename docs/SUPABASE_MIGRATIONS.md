@@ -75,6 +75,15 @@ La UI actual se refleja así:
 | Identidad visual | `IdentidadesVisualesNegocios`, `RecursosVisualesNegocios` |
 | Productos y servicios | `CategoriasProductosServicios`, `ProductosServicios`, `CaracteristicasProductosServicios`, `ImagenesProductosServicios` |
 | Diseños | `CategoriasDisenos`, `Disenos`, `EstadisticasDisenos`, `EventosDisenos` |
+| Documentos JSON de negocio | `Disenos.documento`, `documentoVistaPrevia`, `disenoPlantillaId`, RPC `crearDisenoDesdePlantilla` |
+| Logo de diseños públicos | Política SELECT anónima de logos activos en `RecursosVisualesNegocios` |
+| Editor interno de plantillas | `DisenosPlantillas`, `CategoriasDisenos` |
+| Preview tipográfico del editor interno | `FuentesTipograficas`, `VariantesFuentes` |
+| Borrado lógico del editor interno | `DisenosPlantillas.estado` |
+| Inventario dummy de plantillas | `DisenosPlantillasInventario` |
+| Configuración y publicación de plantillas | `DisenosPlantillas`, `Disenos`, RPC `guardarBorradorPlantillaDiseno` |
+| Inventario dummy compartido por categoría de diseño | `DisenosPlantillasInventario.disenoCategoriaId`, RPC de borradores sin escrituras de inventario |
+| Datos dummy iniciales de plantillas existentes | `DisenosPlantillasInventario` |
 | Tipografías de marca | `FuentesTipograficas`, `VariantesFuentes`, `IdentidadesVisualesNegocios` |
 | Kits de diseños | `KitsDisenos`, `ElementosKitsDisenos` |
 | Exportaciones | `VersionesDisenos`, `PerfilesExportacion`, `FormatosPapel`, `PlantillasHojasEtiquetas`, `CapacidadesExportacionDisenos`, `ConfiguracionesExportacionDisenos`, `SolicitudesExportacionDisenos`, `ArchivosExportacionDisenos` |
@@ -111,6 +120,25 @@ reproducibles de diseños, configuraciones guardadas, solicitudes de generación
 archivos resultantes. La aplicación puede configurar una exportación desde el
 frontend, pero la generación de PDF/X, conversión de color, preflight y entrega
 del archivo deben ejecutarse en un renderer/worker controlado.
+
+`20261208190000_design_json_documents.sql` respalda el HTML/CSS existente en
+`VersionesDisenos`, retira esas columnas de `Disenos` e incorpora documentos
+JSON y la FK de origen. Actualiza el trigger de versión inicial para guardar el
+manifiesto JSON y añade creación atómica desde una plantilla publicada con las
+RLS de negocio existentes. Se prueba con
+`psql -v ON_ERROR_STOP=1 -f tests/designDocuments.integration.sql` **solo en una
+base descartable** (crea fixtures y revierte la transacción).
+
+`20261208191000_create_requested_business_design.sql` crea el diseño solicitado
+para el negocio `01a25373-db04-7b61-b053-e778a2823020` desde la plantilla
+`01a25699-75a0-7592-b78e-970f28857b7f`. No duplica un diseño vigente de esa pareja
+ni genera negocios/plantillas ficticios si no existen en otro entorno.
+
+`20261208200000_public_design_brand_logos.sql` permite resolver los metatags de
+logo de los enlaces públicos. Su política permite exclusivamente logos `ACTIVE`
+de negocios con un diseño digital publicado (`ACTIVE`, `DIGITAL`/`BOTH`).
+No permite fotos, recursos eliminados ni escrituras anónimas. La prueba aislada
+está en `tests/publicDesignLogos.integration.sql`.
 
 Fuentes:
 

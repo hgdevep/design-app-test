@@ -1,0 +1,118 @@
+import type { DesignModality, DesignInventoryType, DesignUniqueItemType } from './Design.ts'
+
+export type TemplateValue = string | number | boolean | null | TemplateValue[] | { [key: string]: TemplateValue }
+export type TemplateData = { [key: string]: TemplateValue }
+export type TemplateLayerType = 'text' | 'rect' | 'circle' | 'image' | 'repeat' | 'list' | 'group' | 'polygon' | 'line'
+
+/** Portable, declarative document. Never store Konva's serialized scene graph. */
+export interface TemplateLayer {
+  [key: string]: unknown
+  id: string
+  type: TemplateLayerType
+  name?: string
+  x: number
+  y: number
+  width?: number | 'auto'
+  height?: number | 'auto'
+  radius?: number
+  text?: string
+  src?: string
+  fill?: string
+  stroke?: string
+  strokeWidth?: number
+  cornerRadius?: number
+  rotation?: number
+  scaleX?: number
+  scaleY?: number
+  opacity?: number
+  visible?: boolean
+  locked?: boolean
+  fontSize?: number
+  fontFamily?: string
+  fontStyle?: string
+  fontRole?: 'title' | 'subtitle' | 'body' | 'custom'
+  align?: string
+  lineHeight?: number
+  letterSpacing?: number
+  fit?: 'contain' | 'cover' | 'stretch'
+  hasShadow?: boolean
+  source?: string
+  columns?: number
+  gap?: number
+  rowHeight?: number
+  limit?: number
+  children?: TemplateLayer[]
+  layers?: TemplateLayer[]
+  itemTemplate?: TemplateLayer | { width?: number | 'auto'; height?: number | 'auto'; layout?: string; direction?: string; gap?: number; layers: TemplateLayer[] }
+  itemTemplateGap?: number
+  points?: number[][] | number[]
+  clipPath?: { type?: string; cx?: number; cy?: number; rx?: number; ry?: number; [key: string]: TemplateValue | undefined }
+  objectFit?: 'contain' | 'cover' | 'fill' | 'stretch'
+  direction?: 'vertical' | 'horizontal'
+  overflow?: 'paginate' | 'clip' | 'visible'
+  layout?: 'flow' | 'absolute'
+  fitText?: boolean
+  contentPaddingX?: number
+  contentPaddingY?: number
+  textTransform?: 'uppercase' | 'lowercase' | 'capitalize'
+  whiteSpace?: 'normal' | 'pre-wrap'
+  productSlot?: number
+}
+
+export interface TemplateDocument {
+  version: 1
+  width: number
+  height: number
+  background: string
+  layers: TemplateLayer[]
+}
+
+export interface TemplateCategory {
+  id: string
+  name: string
+  slug: string
+}
+
+export interface DesignTemplateInput {
+  name: string
+  description: string
+  categoryId: string
+  hasInventory: boolean
+  uniqueProductService: boolean
+  modality: DesignModality
+  inventoryType: DesignInventoryType | null
+  uniqueItemType: DesignUniqueItemType | null
+  document: TemplateDocument
+  sampleData: TemplateData
+}
+
+export interface TemplateInventoryItem {
+  id?: string
+  designCategoryId: string
+  type: 'PRODUCTO' | 'SERVICIO'
+  category: string
+  name: string
+  price: number
+  currency: string
+  characteristics: string[]
+  images: string[]
+  order: number
+}
+
+export interface DesignTemplate extends DesignTemplateInput {
+  id: string
+  revision: number
+  createdAt: string
+  updatedAt: string
+  published: boolean
+  previewDocument: PublishedTemplatePreview | null
+}
+
+/** Frozen public preview. Draft document and local sampleData remain separate. */
+export interface PublishedTemplatePreview {
+  version: 1
+  templateDocument: TemplateDocument
+  document: TemplateDocument
+  sampleData: TemplateData
+  configuration: Pick<DesignTemplateInput, 'name' | 'description' | 'categoryId' | 'modality' | 'hasInventory' | 'inventoryType' | 'uniqueProductService' | 'uniqueItemType'>
+}

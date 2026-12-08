@@ -171,7 +171,7 @@ export function DesignDetailPage({ design, fonts, typography, colors, singleItem
           <div className="mx-auto flex max-w-5xl items-stretch">
            <button type="button" onClick={onView} className="flex h-14 min-w-0 flex-1 items-center justify-center gap-2 bg-ink px-3 text-sm font-bold text-paper transition hover:bg-ink/85 focus:outline-none focus:ring-2 focus:ring-creative-purple focus:ring-offset-2 sm:px-5">
              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-acid-green text-ink"><Eye size={16} weight="Outline" aria-hidden /></span>
-             Ver diseño
+              Editar diseño
            </button>
            <button type="button" onClick={onExport} className="no-focus-ring flex h-14 w-28 shrink-0 items-center justify-center gap-1.5 bg-paper px-2 text-sm font-medium text-ink underline underline-offset-4 transition hover:bg-neutral focus:outline-none focus:ring-2 focus:ring-creative-purple focus:ring-offset-2 sm:w-32">
              Exportar <ArrowRight size={17} weight="Outline" aria-hidden />
@@ -315,16 +315,16 @@ function NetworkShare({ label, children }: { label: string; children: React.Reac
   )
 }
 
-export function DesignViewPage({ design, products, paymentMethods, businessName, primaryColor, secondaryColor, fonts, typography, colors, onBack }: { design: Design; products: Item[]; paymentMethods: PaymentMethod[]; businessName: string; primaryColor: string; secondaryColor: string; fonts: BusinessFont[]; typography: BusinessTypography; colors: string[]; onBack: () => void }) {
-  return <CategoryDesignViewPage design={design} products={products} paymentMethods={paymentMethods} businessName={businessName} primaryColor={primaryColor} secondaryColor={secondaryColor} fonts={fonts} typography={typography} colors={colors} onBack={onBack} />
+export function DesignViewPage({ design, products, paymentMethods, businessName, logoUrl, primaryColor, secondaryColor, fonts, typography, colors, onBack }: { design: Design; products: Item[]; paymentMethods: PaymentMethod[]; businessName: string; logoUrl?: string | null; primaryColor: string; secondaryColor: string; fonts: BusinessFont[]; typography: BusinessTypography; colors: string[]; onBack: () => void }) {
+  return <CategoryDesignViewPage design={design} products={products} paymentMethods={paymentMethods} businessName={businessName} logoUrl={logoUrl} primaryColor={primaryColor} secondaryColor={secondaryColor} fonts={fonts} typography={typography} colors={colors} onBack={onBack} />
 }
 
 function DesignPreview({ design, fonts, typography, colors, large = false }: { design: Design; fonts: BusinessFont[]; typography: BusinessTypography; colors: string[]; large?: boolean }) {
   const frameClass = large ? 'aspect-[16/10] sm:aspect-[16/8]' : 'aspect-[4/3]'
-  if (design.thumbnailUrl) return <img src={design.thumbnailUrl} alt="" className={`w-full object-cover ${frameClass}`} />
-  if (design.htmlContent) {
-      return <iframe title={`Vista previa de ${design.name}`} srcDoc={buildDesignDocument(design, { fonts, typography, colors, hideScroll: true })} sandbox="" scrolling="no" className={`pointer-events-none w-full border-0 bg-paper ${frameClass}`} />
-  }
+   if (design.document || design.previewDocument) {
+       return <iframe title={`Vista previa de ${design.name}`} srcDoc={buildDesignDocument(design, { fonts, typography, colors, hideScroll: true, preview: true })} sandbox="" scrolling="no" className={`pointer-events-none w-full border-0 bg-paper ${frameClass}`} />
+   }
+   if (design.thumbnailUrl) return <img src={design.thumbnailUrl} alt="" className={`w-full object-cover ${frameClass}`} />
   return (
     <div className={`flex w-full flex-col items-center justify-center bg-ink text-paper ${frameClass}`}>
       <FileText size={large ? 38 : 30} weight="Outline" aria-hidden />

@@ -8,6 +8,7 @@ import type { BusinessFont } from '@/data/entities/BusinessFont'
 import type { FontPage } from '@/data/repositories/FontRepository'
 import type { BusinessType } from '@/data/entities/BusinessType'
 import { contrastTextColor } from '@/helpers/imageTone'
+import { extractLogoColors } from '@/helpers/logoColors'
 import { buildGoogleFontStylesheetUrl } from '@/helpers/designDocument'
 import { Button } from '@/ui/components/Button'
 import { FullSheetMenu } from '@/ui/components/FullSheetMenu'
@@ -379,6 +380,9 @@ function VisualIdentity({ draft, fonts, loadFonts, onFontsChange, onChange, onDe
   const [showDeleteConfirmation, setShowDeleteConfirmation] = useState(false)
   const [isDeletingLogo, setIsDeletingLogo] = useState(false)
   const [logoDeleteError, setLogoDeleteError] = useState<string | null>(null)
+  const [isDetectingColors, setIsDetectingColors] = useState(false)
+  const [colorDetectionError, setColorDetectionError] = useState<string | null>(null)
+  const colorDetectionRequest = useRef(0)
   useEffect(() => {
     if (draft.visualIdentity.logoFiles.length === 0) {
       setFilePreviews([])
@@ -389,9 +393,11 @@ function VisualIdentity({ draft, fonts, loadFonts, onFontsChange, onChange, onDe
     return () => objectUrls.forEach((objectUrl) => URL.revokeObjectURL(objectUrl))
   }, [draft.visualIdentity.logoFiles])
 
+  const hasStoredPrimaryLogo = draft.visualIdentity.logoResources.some((resource) => resource.isPrimary) || Boolean(draft.visualIdentity.logoUrl)
+  const hasPrimaryLogo = hasStoredPrimaryLogo || draft.visualIdentity.logoFiles.length > 0
   const logos = [
     ...draft.visualIdentity.logoResources.map((resource) => ({ key: resource.id, url: resource.url, label: resource.isPrimary ? 'Principal' : 'Alternativo' })),
-    ...filePreviews.map((url, index) => ({ key: `new-logo-${index}`, url, label: draft.visualIdentity.logoResources.length === 0 && index === 0 ? 'Principal' : 'Alternativo' })),
+    ...filePreviews.map((url, index) => ({ key: `new-logo-${index}`, url, label: !hasStoredPrimaryLogo && index === 0 ? 'Principal' : 'Alternativo' })),
   ]
   const primaryColor = draft.visualIdentity.colors.find((color) => color.isPrimary) ?? draft.visualIdentity.colors[0]
   const previewPrimaryColor = primaryColor?.value || '#A3F52B'
@@ -409,8 +415,35 @@ function VisualIdentity({ draft, fonts, loadFonts, onFontsChange, onChange, onDe
     onChange({ colors: remaining.map((color, index) => ({ ...color, order: index })) })
     setActiveColor(null)
   }
+  const detectPrimaryLogoColors = async (file: File) => {
+    const requestId = colorDetectionRequest.current + 1
+    colorDetectionRequest.current = requestId
+    setIsDetectingColors(true)
+    setColorDetectionError(null)
+    try {
+      const detectedColors = await extractLogoColors(file)
+      if (requestId !== colorDetectionRequest.current || detectedColors.length === 0) return
+
+      const currentColors = draft.visualIdentity.colors
+      onChange({
+        colors: currentColors.map((color, index) => detectedColors[index]
+          ? { ...color, value: detectedColors[index], isPrimary: index === 0 }
+          : { ...color, isPrimary: index === 0 }),
+      })
+    } catch {
+      if (requestId === colorDetectionRequest.current) setColorDetectionError('No pudimos detectar los colores de este logotipo. Puedes agregarlos manualmente.')
+    } finally {
+      if (requestId === colorDetectionRequest.current) setIsDetectingColors(false)
+    }
+  }
+  const handleLogoUpload = (files: File[]) => {
+    if (files.length === 0) return
+    onChange({ logoFiles: [...draft.visualIdentity.logoFiles, ...files] })
+    if (!hasPrimaryLogo) void detectPrimaryLogoColors(files[0])
+  }
   return (
     <>
+      {isDeletingLogo && <LoadingBackdrop label="Eliminando logotipo" />}
       <section className="mt-8">
       <h1 className="text-3xl font-bold tracking-[-0.04em] sm:text-4xl">Dale personalidad a tu negocio.</h1>
       <p className="mt-2 text-sm text-muted">Utilizaremos tu identidad visual para personalizar tus creaciones.</p>
@@ -421,11 +454,13 @@ function VisualIdentity({ draft, fonts, loadFonts, onFontsChange, onChange, onDe
           <ImagePlus size={29} weight="Outline" aria-hidden />
           <strong className="mt-2 text-sm">Subir logotipo</strong>
           <span className="mt-1 text-xs text-muted">PNG, JPG o SVG</span>
-          <input type="file" multiple accept="image/png,image/jpeg,image/svg+xml" className="sr-only" onChange={(event) => { const files = Array.from(event.target.files ?? []); if (files.length > 0) onChange({ logoFiles: [...draft.visualIdentity.logoFiles, ...files] }); event.currentTarget.value = '' }} />
-        </label>
-      </div>
+           <input type="file" multiple accept="image/png,image/jpeg,image/svg+xml" className="sr-only" onChange={(event) => { handleLogoUpload(Array.from(event.target.files ?? [])); event.currentTarget.value = '' }} />
+         </label>
+       </div>
        <h2 className="mt-6 font-display text-lg font-bold">Colores</h2>
-       <div className="mt-3 space-y-3">
+       {isDetectingColors && <p className="mt-2 text-sm text-muted" role="status">Detectando los 3 colores del logotipo principal…</p>}
+       {colorDetectionError && <p className="mt-2 text-sm text-red-700" role="alert">{colorDetectionError}</p>}
+        <div className="mt-3 space-y-3">
            {draft.visualIdentity.colors.map((color, index) => <ColorField key={color.id} label={index === 0 ? 'Color principal' : `Color alternativo ${index}`} value={color.value} onClick={() => setActiveColor(color.id)} />)}
            <button type="button" onClick={addColor} className="flex h-14 w-full items-center justify-center gap-2 rounded-xl border border-ink text-sm font-semibold transition hover:bg-neutral"><span className="text-lg leading-none">+</span>Agregar color</button>
        </div>
@@ -748,7 +783,7 @@ function DeleteLogoConfirmationSheet({ logoName, isDeleting, onClose, onConfirm 
     <FullSheetMenu title="¿Eliminar logotipo?" onClose={onClose}>
       <p className="mt-5 text-sm leading-6 text-muted">Esta acción eliminará {logoName} de los recursos visuales de tu negocio.</p>
       <button type="button" onClick={onConfirm} disabled={isDeleting} className="mt-auto h-14 w-full rounded-xl bg-red-600 text-sm font-bold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60">
-        {isDeleting ? 'Eliminando...' : 'Eliminar logotipo'}
+        Eliminar logotipo
       </button>
     </FullSheetMenu>
   )

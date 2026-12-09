@@ -415,9 +415,26 @@ atómicos. Un bloque que no cabe se rechaza, no se corta ni se encoge.
 silenciosamente al límite visual histórico. Se aplican límites de complejidad y
 100 páginas. `buildExportPages` es la fuente compartida para miniaturas,
 vista previa, PDF y raster; `selectExportPages` preserva orden y numeración.
-PDF incluye las páginas seleccionadas en un único documento; varias imágenes generan un ZIP
-con `fflate`, secuencialmente y con límites de memoria. No hay reglas por categoría
+PDF incluye las páginas seleccionadas en un único documento; imagen/redes preparan
+archivos individuales (nunca ZIP), secuencialmente y con límites de memoria. No hay reglas por categoría
 ni activación automática por proporciones; pieza única solo muestra advertencia.
+
+Para imagen/redes, `exportDesignInBrowser` devuelve `IMAGES_READY` con `File[]`,
+sin iniciar descargas ni compartir después del render asíncrono. Un segundo toque
+en **Guardar o compartir** llama directamente a Web Share con esos archivos,
+conservando la activación transitoria del usuario. `imageExportDelivery.ts`
+comprueba contexto seguro y `navigator.canShare({files})` (sin detectar plataforma).
+Si no hay soporte para el conjunto/formato, la UI ofrece una descarga individual
+por toque y acciones por archivo; nunca dispara varias descargas automáticas.
+Cancelar el menú nativo conserva los archivos, no descarga ni navega a éxito.
+Un error de permisos ofrece descarga individual, sin fallback automático.
+La web/PWA no tiene acceso directo a Fotos/Galería: el destino de guardado y las
+acciones disponibles dependen del sistema/aplicaciones; una descarga puede ir a
+Descargas. No se debe confirmar guardado en galería. Web Share requiere HTTPS
+o localhost (incluido USB con `adb reverse`).
+Los archivos se conservan solo en la pantalla, se invalidan al cambiar la
+configuración/selección y se liberan al salir. Se mantienen tamaños, formatos,
+orden y números originales de página, con límites de 128 MP y 64 MB acumulados.
 
 `printImposition.ts` acomoda páginas lógicas seleccionadas en hojas físicas,
 sin remaquetar sus productos. La elección efímera `pagesPerSheet` acepta 1/2/4
@@ -430,11 +447,47 @@ La selección trabaja con páginas lógicas; preview muestra las hojas físicas 
 el resumen informa reducción/tamaño final. No requiere migraciones ni cambia
 el documento o los snapshots persistidos.
 
+`browserDesignExport.ts` descarga el PDF directamente, sin `window.print` ni
+popups. Carga `directPdfExport.ts`/jsPDF de forma diferida; cada `ExportPage`
+física se convierte en SVG autocontenido reutilizando arte y geometría del
+preview, incluidas máscaras, formas, marcas y distribución 1/2/4. El viewport
+de preparación es fijo (96 px por pulgada CSS), independiente de pantalla/DPR.
+`PdfFontResources.prepare` examina inertemente todas las hojas elegidas antes de
+crear iframes. Resuelve únicamente familias/pesos usados, con `text=` limitado
+a sus glifos; congela y reutiliza esos archivos para todo el PDF. Nunca descarga
+los catálogos CSS completos ni todos sus subconjuntos Unicode. Los iframes PDF
+eliminan enlaces de fuentes, `@import` y `@font-face` antes de montarse: no deben
+volver a precargar el catálogo por hoja.
+Hay límites de 12 familias/24 variantes/1024 glifos por familia, 48 solicitudes,
+64 KB por CSS, 2 MB por archivo y 4 MB acumulados de fuentes. Las respuestas se
+leen por streaming y se abortan al exceder el límite, antes de decodificarlas.
+`PdfFontResources` congela los archivos de fuentes utilizados dentro del SVG;
+las imágenes también se resuelven con CORS antes de dibujarlo. Si un recurso
+no está disponible se rechaza, sin fallback silencioso ni PDF parcial.
+Cada hoja se rasteriza a `rasterDpi` y se incluye en una página PDF cuyo MediaBox
+se define explícitamente en mm. No se impone A4 ni orientación desde el dispositivo.
+El PDF es RGB y de imágenes: no conserva texto seleccionable ni vectores.
+Se procesan hojas secuencialmente y se liberan iframe/canvas/URLs. Se incrusta JPEG
+a calidad 0,98 para evitar la decodificación PNG/RGBA y sus copias dentro de jsPDF;
+se mantienen los ppp y las dimensiones físicas. Hay límites de
+20 MP y 8192 px por lado/hoja, 128 MP acumulados, 100 hojas y 64 MB de imágenes/archivo.
+El presupuesto por hoja admite Tabloide/A3 a 300 ppp, incluidas marcas exteriores,
+sin reducir resolución; no hay excepciones por nombre de formato. Los errores
+identifican el límite de la app y las dimensiones calculadas, no atribuyen una
+capacidad de memoria al dispositivo. Un exceso
+se rechaza sin bajar los ppp silenciosamente. Recursos y tiempos de espera viven
+en `browserExportResources.ts`, compartido con la exportación de imágenes.
+La UI confirma que se inició la descarga, no que el sistema haya guardado el archivo.
+Solo puede haber un PDF en preparación por contexto. La UI bloquea dobles clics,
+muestra progreso por etapa/hoja y permite cancelar mediante `AbortController`;
+desmontar la pantalla también aborta. El límite global es de 2 minutos. Cancelar,
+un error o el timeout detienen peticiones, liberan recursos y no descargan ni
+notifican éxito con un archivo parcial.
+
 La UI actual no implementa colecciones, imposición industrial, plantillas de
-fabricante, troquel vectorial ni un worker de producción. La impresión abre el
-diálogo del navegador; la pantalla de éxito no prueba si se guardó o se canceló.
-No certifica PDF/X, CMYK, cajas PDF, incrustación tipográfica ni resolución
-efectiva. Una plantilla con sangrado > 0 permite configurar/previsualizar,
+fabricante, troquel vectorial ni un worker de producción.
+No certifica PDF/X, CMYK, cajas técnicas PDF, incrustación tipográfica ni resolución
+efectiva de las imágenes fuente. Una plantilla con sangrado > 0 permite configurar/previsualizar,
 pero bloquea la descarga de impresión: añadir un margen sin arte no genera
 sangrado válido. Las imágenes no usan miniaturas como fallback silencioso.
 La marca real del negocio y los overrides se aplican también a exportaciones.

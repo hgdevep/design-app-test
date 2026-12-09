@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { ArrowLeft2, ArrowRight, CheckCircle, Download, Image as ImageIcon, Printer } from 'reicon-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft2, ArrowRight, CheckCircle, Download, Image as ImageIcon, Printer, Share } from 'reicon-react'
 import { FacebookIcon, WhatsappIcon } from 'react-share'
 import instagramLogo from '@/assets/social/instagram.svg'
 import type { Design } from '@/data/entities/Design'
@@ -15,6 +15,7 @@ import { useExportPages } from '@/ui/hooks/useExportPages'
 import { ExportPagePreview } from './ExportPagePreview'
 import { selectExportPages, getExportFitWarning } from '@/helpers/designExportDocument'
 import { getPrintSheetLayout } from '@/helpers/printImposition'
+import { canShareExportImages, downloadExportFile, shareExportImages } from '@/helpers/imageExportDelivery'
 
 type Props = {
   design: Design
@@ -41,12 +42,23 @@ function DesignExportContent({ design, products, branding, onBack, onViewPreview
   const capabilities = getExportCapabilities(design)
   const options = getDesignExportOptions(design)
   const [step, setStep] = useState(() => new URLSearchParams(window.location.search).get('step') === '2' ? 2 : 1)
-  const [configuration, setConfiguration] = useState<DesignExportConfiguration | null>(() => {
+  const [configuration, setStoredConfiguration] = useState<DesignExportConfiguration | null>(() => {
     if (!capabilities || !options[0]) return null
     const stored = loadDesignExportConfiguration(design.id)
     return stored && validateExportConfiguration(stored, capabilities) ? stored : createExportConfiguration(capabilities, options[0].target)
   })
   const [busy, setBusy] = useState(false)
+  const [preparedImages, setPreparedImages] = useState<File[] | null>(null)
+  const [downloadedImages, setDownloadedImages] = useState<number[]>([])
+  const [sharing, setSharing] = useState(false)
+  const setConfiguration = (value: DesignExportConfiguration) => {
+    setStoredConfiguration(value)
+    setPreparedImages(null)
+    setDownloadedImages([])
+  }
+  const [progress, setProgress] = useState('Preparando exportación')
+  const activeExport = useRef<AbortController | null>(null)
+  useEffect(() => () => { activeExport.current?.abort() }, [])
   const [error, setError] = useState('')
   const transitionToStep = (nextStep: number) => {
     const viewTransitionDocument = document as Document & {
@@ -65,16 +77,55 @@ function DesignExportContent({ design, products, branding, onBack, onViewPreview
   const blocker = composition.error ?? selectionError ?? (configuration && valid ? getExportRenderBlocker(design, configuration) : null)
   const fitWarning = configuration ? getExportFitWarning(composition.pages, configuration) : null
   const selectedOption = options.find((option) => option.target === configuration?.target)
+  const canShareImages = Boolean(preparedImages && canShareExportImages(preparedImages))
+  const nextImage = preparedImages?.findIndex((_, index) => !downloadedImages.includes(index)) ?? -1
+
+  const complete = () => {
+    if (!configuration) return
+    saveDesignExportConfiguration(design.id, configuration)
+    onExportComplete(configuration)
+  }
+  const downloadImage = (index: number) => {
+    if (!preparedImages || busy) return
+    downloadExportFile(preparedImages[index])
+    const downloaded = [...new Set([...downloadedImages, index])]
+    setDownloadedImages(downloaded)
+    if (downloaded.length === preparedImages.length) complete()
+  }
+  const shareImages = async () => {
+    if (!preparedImages || busy || activeExport.current) return
+    const controller = new AbortController()
+    activeExport.current = controller
+    setBusy(true); setSharing(true); setError('')
+    setProgress('Abriendo opciones del dispositivo')
+    try {
+      const result = await shareExportImages(preparedImages)
+      controller.signal.throwIfAborted()
+      if (result === 'SHARED') complete()
+      else if (result === 'UNSUPPORTED') setError('Este navegador no permite compartir estas imágenes juntas. Descárgalas individualmente.')
+      // Cancelling the native sheet keeps prepared files for retry, without downloading or success.
+    } catch (cause) { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'No se pudo compartir.') }
+    finally { activeExport.current = null; setBusy(false); setSharing(false) }
+  }
 
   const download = async () => {
-    if (!configuration || !valid || blocker || busy) return
+    if (!configuration || !valid || blocker || busy || activeExport.current) return
+    if (preparedImages) {
+      if (canShareImages) await shareImages()
+      else if (nextImage >= 0) downloadImage(nextImage)
+      return
+    }
+    const controller = new AbortController()
+    activeExport.current = controller
+    setProgress('Preparando exportación')
     setBusy(true); setError('')
     try {
-      const result = await exportDesignInBrowser(design, products, configuration, branding)
-      saveDesignExportConfiguration(design.id, configuration)
-      if (result === 'DOWNLOADED' || result === 'PRINT_DIALOG') onExportComplete(configuration)
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'No se pudo preparar el archivo.') }
-    finally { setBusy(false) }
+      const result = await exportDesignInBrowser(design, products, configuration, branding, { signal: controller.signal, onProgress: setProgress })
+      controller.signal.throwIfAborted()
+      if (result === 'DOWNLOADED') complete()
+      else { setPreparedImages(result.files); setDownloadedImages([]) }
+    } catch (cause) { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'No se pudo preparar el archivo.') }
+    finally { activeExport.current = null; setBusy(false) }
   }
 
   return <main className="min-h-screen bg-paper px-4 pb-32 pt-5 text-ink sm:px-8 sm:pt-8">
@@ -101,9 +152,17 @@ function DesignExportContent({ design, products, branding, onBack, onViewPreview
       </button>)}</div> : configuration && capabilities && <>
         {step === 2 && <ConfigurationFields configuration={configuration} capabilities={capabilities} onChange={setConfiguration} />}
          {step === 3 && <ExportSummary configuration={configuration} capabilities={capabilities} pageCount={configuration.pages?.length ?? composition.pages.length} />}
+         {step === 3 && preparedImages && <section className="mt-6 rounded-2xl border border-border p-5" aria-labelledby="prepared-images-title">
+           <h3 id="prepared-images-title" className="font-semibold">{preparedImages.length === 1 ? 'Imagen lista' : `${preparedImages.length} imágenes listas`}</h3>
+             {canShareImages && <p className="mt-2 text-sm leading-6 text-muted">Pulsa «Guardar o compartir» y elige la opción de guardar disponible en tu teléfono.</p>}
+           <ul className="mt-4 divide-y divide-border">{preparedImages.map((file, index) => <li key={file.name} className="flex items-center justify-between gap-3 py-3 text-sm">
+             <span className="min-w-0 break-words">{file.name}{downloadedImages.includes(index) && <span className="block text-xs text-muted">Descarga iniciada</span>}</span>
+             <button type="button" disabled={busy} onClick={() => downloadImage(index)} aria-label={`Descargar ${file.name}`} className="shrink-0 rounded-xl border border-border p-3 hover:bg-neutral disabled:opacity-40"><Download size={18} aria-hidden /></button>
+           </li>)}</ul>
+         </section>}
           {configuration.composition === 'PAGINATED' && composition.pages.length > 0 && <section className="mt-6">
             <h3 className="text-sm font-semibold">{composition.pages.length} {composition.pages.length === 1 ? 'página' : 'páginas'}</h3>
-            <p className="mt-2 text-sm text-muted">{configuration.target === 'PRINT_PDF' ? 'Selecciona las páginas que quieres incluir en el PDF.' : 'Selecciona las páginas. Una se descarga como imagen; varias, en un ZIP numerado.'}</p>
+            <p className="mt-2 text-sm text-muted">{configuration.target === 'PRINT_PDF' ? 'Selecciona las páginas que quieres incluir en el PDF.' : 'Selecciona las imágenes que quieres guardar o compartir.'}</p>
             <div className="mt-3 text-sm">
               <span aria-live="polite">{configuration.pages?.length ?? composition.pages.length} de {composition.pages.length} seleccionadas</span>
             </div>
@@ -131,13 +190,13 @@ function DesignExportContent({ design, products, branding, onBack, onViewPreview
       </div>
       {!isLoadingConfiguration && !configurationError && step > 1 && configuration && <div className="fixed inset-x-0 bottom-0 z-20 bg-paper p-0 shadow-[0_-4px_16px_rgba(17,17,17,0.08)]" style={{ bottom: 'calc(var(--keyboard-offset, 0px) + env(safe-area-inset-bottom, 0px))' }}>
         <div className="mx-auto flex max-w-5xl overflow-hidden">
-          <button type="button" disabled={!valid || busy || (step === 3 && Boolean(blocker))} onClick={() => step === 2 ? transitionToStep(3) : void download()} className="flex h-14 min-w-0 flex-1 items-center justify-center gap-2 bg-ink px-3 text-sm font-bold text-paper transition hover:bg-ink/85 disabled:opacity-40 sm:px-5">
-            {step === 2 ? 'Continuar' : <><span className="flex h-6 w-6 items-center justify-center rounded-full bg-acid-green text-ink"><Download size={16} aria-hidden /></span>Descargar</>}
+          <button type="button" disabled={!valid || busy || (step === 3 && (Boolean(blocker) || Boolean(preparedImages && !canShareImages && nextImage < 0)))} onClick={() => step === 2 ? transitionToStep(3) : void download()} className="flex h-14 min-w-0 flex-1 items-center justify-center gap-2 bg-ink px-3 text-sm font-bold text-paper transition hover:bg-ink/85 disabled:opacity-40 sm:px-5">
+             {step === 2 ? 'Continuar' : <><span className="flex h-6 w-6 items-center justify-center rounded-full bg-acid-green text-ink">{canShareImages ? <Share size={16} aria-hidden /> : <Download size={16} aria-hidden />}</span>{configuration.target === 'PRINT_PDF' ? 'Descargar' : !preparedImages ? 'Descargar' : canShareImages ? 'Guardar o compartir' : nextImage < 0 ? 'Descargas iniciadas' : preparedImages.length === 1 ? 'Descargar imagen' : `Descargar ${nextImage + 1} de ${preparedImages.length}`}</>}
           </button>
           <button type="button" disabled={!valid || busy || Boolean(composition.error || selectionError)} onClick={() => onViewPreview(configuration)} className="flex h-14 w-28 shrink-0 items-center justify-center gap-1.5 border-0 bg-paper px-2 text-sm font-medium text-ink underline underline-offset-4 transition hover:bg-neutral disabled:opacity-40 sm:w-32"><span>Ver</span><ArrowRight size={17} aria-hidden /></button>
         </div>
       </div>}
-      {busy && <LoadingBackdrop label="Preparando exportación" />}
+       {busy && <LoadingBackdrop label={progress} onCancel={sharing ? undefined : () => activeExport.current?.abort()} />}
     </div>
   </main>
 }
@@ -242,12 +301,12 @@ export function ExportSummary({ configuration: config, capabilities, pageCount }
   const sheet = count > 1 ? getPrintSheetLayout(size.width + 2 * padding, size.height + 2 * padding, count) : null
   return <section className="mt-8 rounded-2xl border border-border p-5">
     <h3 className="font-semibold">Resumen de salida</h3>
-    <p className="mt-3 text-sm">{sheet ? `${sheet.width} × ${sheet.height} mm por hoja` : `${size.width} × ${size.height} ${config.target === 'PRINT_PDF' ? 'mm terminados' : 'px'}`} · {config.target === 'PRINT_PDF' ? 'PDF mediante impresión del navegador' : config.imageFormat}</p>
+    <p className="mt-3 text-sm">{sheet ? `${sheet.width} × ${sheet.height} mm por hoja` : `${size.width} × ${size.height} ${config.target === 'PRINT_PDF' ? 'mm terminados' : 'px'}`} · {config.target === 'PRINT_PDF' ? 'Descarga directa de PDF' : config.imageFormat}</p>
     {config.target === 'PRINT_PDF' && <p className="mt-2 text-sm text-muted">{config.composition === 'REPEATED_GRID' ? `${getExportGrid(config, capabilities).count} piezas en una hoja` : config.composition === 'PAGINATED' ? 'Documento multipágina' : 'Una pieza en una página'} · {config.cropMarks ? 'Con marcas de corte' : 'Sin marcas de corte'}</p>}
+    {config.target === 'PRINT_PDF' && <p className="mt-2 text-sm text-muted">Hojas fijadas dentro del archivo, sin diálogo de impresión. PDF de imágenes a {capabilities.print!.rasterDpi} ppp en RGB; el texto no es seleccionable.</p>}
     {sheet && <>
       <p className="mt-2 text-sm">{pageCount !== undefined ? `${pageCount} ${pageCount === 1 ? 'página seleccionada' : 'páginas seleccionadas'} · ${Math.ceil(pageCount / count)} ${Math.ceil(pageCount / count) === 1 ? 'hoja' : 'hojas'} · ` : ''}{count} páginas por hoja</p>
       <p className="mt-2 text-sm text-muted">Cada página se reduce al {Number((sheet.scale * 100).toFixed(1))} % de su tamaño de referencia, sin deformarse.</p>
-      <p className="mt-2 text-sm text-muted">La app ya organiza las hojas. En la impresión del navegador deja 1 página por hoja y escala 100 %.</p>
     </>}
   </section>
 }

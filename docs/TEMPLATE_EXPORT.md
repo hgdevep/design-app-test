@@ -9,7 +9,7 @@ una imagen para compartir sin cambiar su modalidad.
 
 | Concepto | Configuración |
 |---|---|
-| Imprimible | Habilitado o no; PDF mediante impresión del navegador actualmente |
+| Imprimible | Habilitado o no; descarga directa de PDF con hojas de tamaño fijo |
 | Composición | Pieza única, Documento paginado y/o Hoja repetible |
 | Tamaño terminado | Presets arbitrarios con nombre, ancho y alto en **mm** |
 | Personalizado | Permiso explícito y límites mínimo/máximo por dimensión |
@@ -105,7 +105,7 @@ reservada para el renderer profesional.
 
 ## Alcance del motor actual
 
-- Preview e impresión comparten geometría y SVG seguro del JSON. El diseño se
+- Preview y PDF comparten geometría y SVG seguro del JSON. El diseño se
   ajusta completo en pieza única o se compone por filas semánticas en modo
   paginado. No se cortan capturas verticales ni se estira el arte.
 - Usa identidad real del negocio y overrides del diseño, no marca dummy.
@@ -113,13 +113,27 @@ reservada para el renderer profesional.
   miniatura antigua ni marca éxito sin archivo. Los recursos raster deben ser
   accesibles con CORS. Las fuentes siguen dependiendo del navegador/proveedor:
   no se garantiza paridad tipográfica exacta con Konva.
-- PDF abre el diálogo de impresión con todas las páginas. Elegir tamaño
-  correspondiente y escala 100 %, sin encabezados/pies. La pantalla de éxito
-  solicitada por producto no constituye confirmación de guardado: el navegador
-  no permite distinguir entre guardar y cancelar.
+- PDF se genera con jsPDF y se descarga directamente, sin impresión del navegador.
+  La selección, distribución, tamaño físico y orientación están fijados en el
+  archivo: Android no puede sustituir A4 horizontal por Carta vertical al generarlo.
+  Cada hoja se rasteriza a los `rasterDpi` configurados (normalmente 300), desde
+  SVG con imágenes y fuentes resueltas. No depende del viewport ni del DPR.
+  Es un PDF RGB de imágenes: no conserva vectores ni texto seleccionable.
+  Usa JPEG a calidad 0,98 sin reducir los ppp, evitando copias PNG/RGBA en jsPDF.
+  Un fallo de fuentes/imágenes bloquea la descarga completa. La pantalla de éxito
+  indica que se inició una descarga, no confirma que el sistema la haya guardado.
+- Las fuentes se preparan una vez para todas las hojas, solo con los pesos y
+  caracteres usados (`text=`), nunca descargando el catálogo completo y sus
+  subconjuntos Unicode. Los iframes PDF no cargan hojas CSS remotas.
+  Se limita a 48 solicitudes y 4 MB acumulados de fuentes (2 MB por archivo,
+  64 KB por CSS); se corta el streaming cuando se excede el presupuesto.
+  El progreso indica la etapa/hoja. **Cancelar exportación** aborta las peticiones
+  y no descarga archivos parciales. No se permiten PDF simultáneos y el tiempo
+  total máximo es de 2 minutos.
 - **Sangrado > 0 bloquea la descarga de impresión** hasta implementar arte de
   sangrado y un renderer adecuado. Se permite configurar y previsualizar.
-  No se certifica CMYK, PDF/X, cajas PDF, fuentes incrustadas o resolución real.
+  No se certifica CMYK, PDF/X, cajas técnicas PDF, fuentes PDF incrustadas o
+  resolución efectiva de los recursos originales.
 - Las formas recortan visualmente el arte; no generan una capa técnica de troquel.
 - Colecciones, hojas de fabricante (pitch exacto), impresión dúplex, cantidades,
   imposición industrial, preflight y worker de PDF profesional quedan pendientes.
@@ -170,12 +184,34 @@ En exportación se conservan cards, pasos y barra inferior. Se agregan miniatura
 - PDF incluye solo las páginas seleccionadas, en un único documento.
 - Cada miniatura completa es seleccionable, con borde negro y check para indicar
   selección y contador. Debe quedar al menos una.
-- Una seleccionada → PNG/JPG/WebP directo; varias → ZIP con nombres
+- Una o varias seleccionadas → archivos PNG/JPG/WebP individuales, nunca ZIP, con nombres
   `nombre-01.png`, `nombre-02.png`, etc. Se conservan número y orden originales,
   aunque se seleccione solo un subconjunto.
 - Cambiar tamaño/formato/composición limpia la selección; una selección
   almacenada que ya no existe se rechaza. La vista previa usa exactamente
   `buildExportPages`, igual que la descarga.
+
+### Imágenes, historias y publicaciones en móvil
+
+**Preparar imágenes** genera los archivos una sola vez. Después, **Guardar o
+compartir** abre el menú nativo con todos los archivos si `navigator.canShare`
+lo permite. Es un segundo toque intencional: Web Share exige un gesto directo y
+no puede depender de que se conserve durante la rasterización asíncrona.
+El usuario elige el destino/acción de guardado que ofrezca su teléfono.
+
+No hay una API web/PWA para escribir directamente en Fotos/Galería. El menú
+nativo puede ofrecer guardar en Fotos, aplicaciones de archivos u otros destinos,
+según el sistema; no se promete una opción Galería en todos los teléfonos.
+Si no se pueden compartir todos los archivos o el formato, se ofrecen botones
+por archivo y **Descargar 1 de N**, una imagen por toque. No se dispara una ráfaga
+de descargas automáticas ni se genera ZIP. Las descargas pueden ir a Descargas.
+Web Share necesita HTTPS o localhost; funciona con localhost por USB/ADB.
+
+Cancelar el menú conserva los archivos listos para reintentar, sin descargar
+ni mostrar éxito. Los errores también mantienen la descarga individual como
+alternativa explícita. Cambiar configuración/selección descarta los archivos
+preparados; salir libera esa memoria. La pantalla final no afirma que estén
+guardados en la galería ni publica automáticamente en redes.
 
 ### Páginas por hoja en la app
 
@@ -195,19 +231,25 @@ utilizados de la última hoja quedan vacíos, sin copias ficticias.
 Las miniaturas de selección siguen representando páginas lógicas. La vista
 previa muestra **hojas** con las páginas originales que contienen. El resumen
 indica dimensiones finales, cantidad de hojas y porcentaje de reducción.
-Las fuentes, SVG, máscaras y marcas permanecen en el contenido original;
-no se rasteriza el PDF para realizar la imposición.
+La distribución se compone primero conservando SVG, fuentes, máscaras y marcas;
+la hoja completa se rasteriza una única vez a los ppp configurados al generar
+el PDF final, no se amplían miniaturas para imprimir.
 
 Ejemplo: seis páginas seleccionadas generan seis, tres o dos hojas con 1/2/4.
-En el diálogo del navegador dejar **1 página por hoja** y escala 100 %, ya que
-la app realiza la distribución. No es imposición industrial, folleto ni dúplex;
+No se abre el diálogo del navegador para descargar. Al imprimir el PDF ya
+descargado, usar el papel/orientación del archivo y **1 página por hoja**:
+la app ya realiza la distribución. No es imposición industrial, folleto ni dúplex;
 el texto y las marcas también se reducen, por lo que debe revisarse la legibilidad.
 
 Límites: 100 páginas, 1.000 filas por lista y 20.000 instancias expandidas (se
 rechaza el exceso; no se aplica el límite visual histórico de 20 filas).
-Raster: 128 millones de píxeles por selección y 256 MB de archivos acumulados.
-Se rasteriza secuencialmente y se elimina cada iframe al terminar. ZIP utiliza
-`fflate`; ninguna descarga comienza hasta completar todos los archivos.
+Imágenes digitales: 128 millones de píxeles por selección y 64 MB acumulados.
+PDF: 20 MP por hoja (admite Tabloide/A3 a 300 ppp con marcas exteriores),
+8192 px por lado, 128 MP acumulados y 64 MB de imágenes/archivo; si no cabe
+se rechaza sin reducir la resolución silenciosamente.
+Se rasteriza secuencialmente y se elimina cada iframe al terminar. No se archivan
+las imágenes ni se copian a buffers ZIP; se preparan todos los archivos antes
+de ofrecer compartir o descargar.
 Las imágenes digitales siguen en RGB; este cambio no implementa CMYK/PDF-X.
 
 En pieza única se advierte si el ajuste de proporciones reduce demasiado el
@@ -228,13 +270,28 @@ npm run lint
 publicación independiente, copia de documentos publicados, actualización explícita
 y RLS en una base descartable, con rollback.
 
-Con Vite activo, abrir `/tests/browser/designExport.html` ejecuta dieciséis regresiones
+Con Vite activo, abrir `/tests/browser/designExport.html` ejecuta veintisiete regresiones
 de UI con React y el hook real de carga. Usa una respuesta local con la estructura
 de Supabase y no inicia sesión ni toca registros remotos. Verifica que una
 respuesta asíncrona válida muestre las tres tarjetas aun cuando el snapshot del
 diseño esté vacío; comprueba Carta/Tabloide, imagen, redes, preview directo,
 retorno al formulario, errores/reintentos y respuestas tardías de otro diseño.
-También comprueba paginación/selección y ejecuta rasterización real: abre el ZIP,
-verifica nombres de archivo y dimensiones de las imágenes resultantes.
+También comprueba paginación/selección y ejecuta rasterización real: verifica
+archivos de imagen independientes, sus nombres, tipos MIME y dimensiones.
+Con Web Share simulado verifica preparación sin entrega automática, segundo
+toque para compartir archivos, cancelación/reintento sin regenerar, permisos
+denegados y descarga individual por toque sin soporte nativo; no abre menús
+reales ni comparte/publica contenido durante las pruebas.
+Comprueba PDFs reales 1/2/4 por hoja, MediaBox A4/orientación y ausencia de
+impresión/popups. Compara las imágenes incrustadas en A4 horizontal a 300 ppp
+entre viewports 1280/DPR 1 y 390/DPR 3; deben coincidir. También comprueba
+errores de recursos y límites de memoria, sin dejar iframes ni archivos parciales.
+Estas pruebas resuelven fuentes desde Google Fonts y requieren conexión/CORS.
+Tabloide con 1 página por hoja exporta cinco hojas reales de 279,4 × 431,8 mm;
+se verifica MediaBox 792 × 1224 pt e imágenes de 3300 × 5100 px (300 ppp).
+Incluyen un catálogo con muchos pesos y una fuente CJK no usada: seis hojas
+deben generar una única solicitud CSS y como máximo dos archivos de fuente, sin
+cargar el catálogo en iframes. Comprueban corte de streaming, cancelación real
+de peticiones, exclusión de exportaciones simultáneas, reintento y botón Cancelar.
 `tests/paginatedExport.test.mjs` cubre integridad de inventario, títulos,
 descripciones largas, formatos independientes, selección y errores de composición.

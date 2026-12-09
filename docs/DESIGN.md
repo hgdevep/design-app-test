@@ -88,3 +88,17 @@ The sheet scrolls independently and contains active business logo thumbnails,
 palette swatches and the existing `react-colorful` picker. These colors are
 artwork data, not additions to application tokens. The panel explicitly explains
 that changes affect only this design. Más uses a smaller non-modal sheet.
+
+## Export progress
+
+Long exports reuse `LoadingBackdrop` with a readable stage/page label and an
+optional **Cancelar exportación** button in the existing paper/ink tokens.
+Cancellation stops the operation without success navigation or a partial download;
+do not start a second export while cancellation is finishing.
+
+Images/social exports retain the existing steps, cards and bottom action bar.
+After **Preparar imágenes**, show a bordered paper section with file names,
+individual download controls, and the primary **Guardar o compartir** action
+when file sharing is supported. Otherwise offer one download per tap with a
+counter. Keep prepared files after native cancellation. Explain that the web
+cannot guarantee saving to Photos/Gallery; never label a share as gallery save.

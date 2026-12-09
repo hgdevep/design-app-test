@@ -514,8 +514,9 @@ function App() {
                : design))
            }} />}
             {isBasicEditorPath && currentDesign?.document && businessProfile && <BasicEditor key={currentDesign.id} design={{ ...currentDesign, document: currentDesign.document }} business={businessProfile} products={currentDesignItems} inventoryItems={itemsFetch.data ?? []}
-             onBack={() => navigate(`/designs/${currentDesign.id}` as RoutePath)}
-             onPreview={() => navigate(`/v/${currentDesign.publicCode}` as RoutePath)}
+              onBack={() => navigate(`/designs/${currentDesign.id}` as RoutePath)}
+              onExport={() => navigate(`/designs/${currentDesign.id}/export` as RoutePath)}
+              onPreview={() => navigate(`/v/${currentDesign.publicCode}` as RoutePath)}
              onSaveInventory={async (items) => {
                await designRepository.saveInventory(currentDesign.id, businessProfile.id, items)
                viewedDesignFetch.setData({ ...currentDesign, document: currentDesign.document, inventoryProductIds: items.map((item) => item.id), hasInventory: items.length > 0 })

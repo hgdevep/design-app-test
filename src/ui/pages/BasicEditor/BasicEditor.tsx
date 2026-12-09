@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { ArrowLeft2, Eye, Image, Maximize7, MoreH, Package, Palette, Qr, Settings2, Share, Text, X } from 'reicon-react'
+import { ArrowLeft2, Export, Eye, Image, Maximize7, MoreH, Package, Palette, Qr, Settings2, Share, Text, X } from 'reicon-react'
 import type { BusinessProfile } from '@/data/entities/BusinessProfile'
 import type { Design } from '@/data/entities/Design'
 import type { Item } from '@/data/entities/Item'
@@ -31,9 +31,10 @@ type Props = {
   onSavePaymentMethodsVisibility: (visible: boolean) => Promise<void>
   onBack: () => void
   onPreview: () => void
+  onExport: () => void
 }
 
-export function BasicEditor({ design, business, products, inventoryItems, onSave, onSaveInventory, onSavePaymentMethodsVisibility, onBack, onPreview }: Props) {
+export function BasicEditor({ design, business, products, inventoryItems, onSave, onSaveInventory, onSavePaymentMethodsVisibility, onBack, onPreview, onExport }: Props) {
   const editor = useBasicEditorDocument(design.document, onSave)
   const [panel, setPanel] = useState<'brand' | 'text' | 'images' | 'position' | 'inventory' | 'more' | 'share' | 'settings' | 'qr' | null>(null)
   const [leaving, setLeaving] = useState(false)
@@ -177,8 +178,9 @@ export function BasicEditor({ design, business, products, inventoryItems, onSave
         <section role="dialog" aria-modal="false" aria-labelledby="basic-more-title" className="be-sheet be-more-sheet">
            <header className="flex items-center justify-between px-5 py-3"><h2 id="basic-more-title" className="font-display text-lg font-semibold">Más opciones</h2><button type="button" onClick={() => setPanel(null)} aria-label="Cerrar Más opciones" className="rounded-full border border-ink/30 p-2 transition hover:bg-neutral"><X size={21} weight="Outline" aria-hidden /></button></header>
            <div className="divide-y divide-border px-5">
-             {showInventory && <button type="button" onClick={() => setPanel('inventory')} className="be-more-option">Inventario <Package size={18} weight="Outline" /></button>}
-             <button type="button" disabled={leaving || !design.publicCode} onClick={() => void leave(onPreview)} className="be-more-option">Vista previa <Eye size={18} weight="Outline" /></button>
+              {showInventory && <button type="button" onClick={() => setPanel('inventory')} className="be-more-option">Inventario <Package size={18} weight="Outline" /></button>}
+              <button type="button" disabled={leaving} onClick={() => void leave(onExport)} className="be-more-option">Exportar <Export size={18} weight="Outline" /></button>
+              <button type="button" disabled={leaving || !design.publicCode} onClick={() => void leave(onPreview)} className="be-more-option">Vista previa <Eye size={18} weight="Outline" /></button>
              {isDigital && <button type="button" disabled={leaving || !design.publicCode} onClick={() => setPanel('share')} className="be-more-option">Compartir <Share size={18} weight="Outline" /></button>}
              {isDigital && <button type="button" disabled={leaving || !design.publicCode} onClick={() => setPanel('qr')} className="be-more-option">QR <Qr size={18} weight="Outline" /></button>}
              <button type="button" onClick={() => setPanel('settings')} className="be-more-option">Configuración <Settings2 size={18} weight="Outline" /></button>

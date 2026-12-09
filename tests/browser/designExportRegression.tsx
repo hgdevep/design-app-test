@@ -61,6 +61,29 @@ async function click(label: string) {
     await act(async () => { await new Promise(requestAnimationFrame) })
   } finally { if (native) document.startViewTransition = native }
 }
+async function withShareApi(canShare: (data?: ShareData) => boolean, share: (data: ShareData) => Promise<void>, task: () => Promise<void>) {
+  const descriptors = [Object.getOwnPropertyDescriptor(navigator, 'canShare'), Object.getOwnPropertyDescriptor(navigator, 'share')]
+  Object.defineProperty(navigator, 'canShare', { configurable: true, value: canShare })
+  Object.defineProperty(navigator, 'share', { configurable: true, value: share })
+  try { await task() }
+  finally {
+    for (const [index, key] of (['canShare', 'share'] as const).entries()) {
+      if (descriptors[index]) Object.defineProperty(navigator, key, descriptors[index]!)
+      else Reflect.deleteProperty(navigator, key)
+    }
+  }
+}
+async function imagesReady() {
+  if (host.querySelector('#prepared-images-title')) return
+  await new Promise<void>((resolve, reject) => {
+    const observer = new MutationObserver(() => {
+      if (host.querySelector('#prepared-images-title')) { clearTimeout(timer); observer.disconnect(); resolve() }
+      else if (host.querySelector('[role="alert"]')) { clearTimeout(timer); observer.disconnect(); reject(new Error(host.querySelector('[role="alert"]')!.textContent!)) }
+    })
+    const timer = setTimeout(() => { observer.disconnect(); reject(new Error('Las imágenes no terminaron de prepararse')) }, 30000)
+    observer.observe(host, { childList: true, subtree: true })
+  })
+}
 function withSnapshot(configuration: TemplateExportConfiguration | null): Design {
   return { ...design, previewDocument: {
     version: 1, templateDocument: canvas, document: canvas, sampleData: {},
@@ -68,8 +91,8 @@ function withSnapshot(configuration: TemplateExportConfiguration | null): Design
   } }
 }
 
-export function Harness({ source = design, load, startInPreview = false, products = [] }: {
-  source?: Design; load: (templateId: string) => Promise<TemplateExportConfiguration | null>; startInPreview?: boolean; products?: Item[]
+export function Harness({ source = design, load, startInPreview = false, products = [], onComplete = () => {} }: {
+  source?: Design; load: (templateId: string) => Promise<TemplateExportConfiguration | null>; startInPreview?: boolean; products?: Item[]; onComplete?: () => void
 }) {
   const [preview, setPreview] = useState(startInPreview)
   const result = useFetch(() => load(source.templateId ?? ''), { enabled: true, cacheKey: `${source.id}:${source.templateId}` })
@@ -78,7 +101,7 @@ export function Harness({ source = design, load, startInPreview = false, product
   return preview ? <DesignExportPreviewPage {...common} configuration={loadDesignExportConfiguration(source.id)} onBack={() => {
     history.replaceState(null, '', `${location.pathname}?step=2`)
     setPreview(false)
-  }} /> : <DesignExportPage {...common} onBack={() => {}} onExportComplete={() => {}} onViewPreview={(selection: DesignExportConfiguration) => {
+  }} /> : <DesignExportPage {...common} onBack={() => {}} onExportComplete={onComplete} onViewPreview={(selection: DesignExportConfiguration) => {
     saveDesignExportConfiguration(source.id, selection)
     setPreview(true)
   }} />
@@ -274,10 +297,10 @@ async function run() {
     await click('Historia o publicación')
     assert(!text().includes('Páginas por hoja'), 'Se ofreció imposición de impresión para redes')
   })
-  await test('descarga real de varias imágenes crea ZIP numerado con imágenes exactas y una sola crea PNG', async () => {
+  await test('prepara imágenes individuales sin ZIP ni descargas automáticas, con dimensiones y numeración originales', async () => {
     const { exportDesignInBrowser } = await import('../../src/helpers/browserDesignExport')
     const { createExportConfiguration } = await import('../../src/helpers/designExport')
-    const { unzipSync } = await import('fflate')
+    const { downloadExportFile } = await import('../../src/helpers/imageExportDelivery')
     const source = withTemplateExportConfiguration(pagedDesign, pagedConfig)
     const choice = { ...createExportConfiguration(pagedConfig, 'SOCIAL'), socialProfileId: 'INSTAGRAM_POST' as const, pages: [0, 2] }
     const saved: { name: string; blob: Blob }[] = []
@@ -285,20 +308,287 @@ async function run() {
     const original = HTMLAnchorElement.prototype.click
     HTMLAnchorElement.prototype.click = function () { downloads.push(fetch(this.href).then((r) => r.blob()).then((blob) => { saved.push({ name: this.download, blob }) })) }
     try {
-      await exportDesignInBrowser(source, paginatedProducts, choice, branding)
-      await Promise.all(downloads)
-      assert(saved.length === 1 && saved[0].name.endsWith('.zip'), 'No produjo un ZIP único')
-      const files = unzipSync(new Uint8Array(await saved[0].blob.arrayBuffer()))
-      assert(Object.keys(files).join(',') === 'Menú de prueba-01.png,Menú de prueba-03.png', 'Perdió la numeración original')
-      for (const bytes of Object.values(files)) {
-        const image = await createImageBitmap(new Blob([new Uint8Array(bytes).buffer], { type: 'image/png' }))
+      const result = await exportDesignInBrowser(source, paginatedProducts, choice, branding)
+      assert(typeof result !== 'string' && result.type === 'IMAGES_READY', 'No preparó los archivos')
+      assert(saved.length === 0, 'Descargó archivos sin una nueva acción del usuario')
+      assert(result.files.map((file) => file.name).join(',') === 'Menú de prueba-01.png,Menú de prueba-03.png', 'Perdió la numeración original')
+      for (const file of result.files) {
+        assert(file.type === 'image/png', 'Produjo ZIP u otro formato')
+        const image = await createImageBitmap(file)
         assert(image.width === 1080 && image.height === 1350, 'Dimensiones de imagen incorrectas')
         image.close()
       }
-      await exportDesignInBrowser(source, paginatedProducts, { ...choice, pages: [1] }, branding)
+      downloadExportFile(result.files[0])
       await Promise.all(downloads)
-      assert(saved[1]?.name.endsWith('-02.png'), 'Una página debe descargar PNG y no ZIP')
+      assert(saved[0]?.name.endsWith('-01.png') && saved[0].blob.type === 'image/png', 'No descargó la imagen individual')
+      const single = await exportDesignInBrowser(source, paginatedProducts, { ...choice, pages: [1] }, branding)
+      assert(typeof single !== 'string' && single.files.length === 1 && single.files[0].name.endsWith('-02.png'), 'Una página debe preparar PNG y no ZIP')
     } finally { HTMLAnchorElement.prototype.click = original }
+  })
+  await test('Web Share usa archivos y gesto directo; cancelar, permisos denegados o falta de soporte no descargan automáticamente', async () => {
+    const { shareExportImages } = await import('../../src/helpers/imageExportDelivery')
+    const files = [new File(['png'], '01.png', { type: 'image/png' }), new File(['jpg'], '02.jpg', { type: 'image/jpeg' })]
+    let called = false
+    await withShareApi((data) => data?.files === files, async (data) => { called = true; assert(data.files === files, 'Cambió los archivos') }, async () => {
+      const pending = shareExportImages(files)
+      assert(called, 'Perdió el gesto del usuario esperando antes de navigator.share')
+      assert(await pending === 'SHARED', 'No detectó entrega al sistema')
+    })
+    await withShareApi(() => true, async () => { throw new DOMException('Cancelado', 'AbortError') }, async () => {
+      assert(await shareExportImages(files) === 'CANCELLED', 'Cancelar fue tratado como éxito o error')
+    })
+    await withShareApi(() => false, async () => { throw new Error('No debe invocarse') }, async () => {
+      assert(await shareExportImages(files) === 'UNSUPPORTED', 'No respetó canShare')
+    })
+    await withShareApi(() => true, async () => { throw new DOMException('Denegado', 'NotAllowedError') }, async () => {
+      let message = ''
+      try { await shareExportImages(files) } catch (error) { message = String(error) }
+      assert(message.includes('individualmente'), 'No informó la alternativa sin confirmar guardado')
+    })
+  })
+  await test('imágenes mobile-first: preparación sin compartir; segundo toque comparte y cancelar permite reintentar sin regenerar', async () => {
+    const { createExportConfiguration } = await import('../../src/helpers/designExport')
+    let completions = 0
+    const shares: File[][] = []
+    await withShareApi((data) => Boolean(data?.files?.length), async (data) => {
+      shares.push(data.files!)
+      if (shares.length === 1) throw new DOMException('Cancelado', 'AbortError')
+    }, async () => {
+      history.replaceState(null, '', `${location.pathname}?step=2`)
+      saveDesignExportConfiguration(design.id, { ...createExportConfiguration(pagedConfig, 'SOCIAL'), pages: [0, 2] })
+      await mount({ source: pagedDesign, products: paginatedProducts, load: async () => pagedConfig, onComplete: () => { completions++ } })
+      await click('Continuar')
+      await click('Descargar')
+      await imagesReady()
+      assert(shares.length === 0 && completions === 0, 'Compartió o marcó éxito sin un nuevo toque')
+      await click('Guardar o compartir')
+      assert(completions === 0 && host.querySelector('#prepared-images-title'), 'Cancelar cerró las imágenes preparadas')
+      assert(!host.querySelector('[role="alert"]'), 'Cancelar abrió un error')
+      await click('Guardar o compartir')
+      assert(completions === 1 && shares.length === 2, 'No completó el reintento')
+      assert(shares[0] === shares[1] && shares[0].length === 2 && shares[0].every((file) => file.type === 'image/png'), 'Regeneró, archivó o perdió las imágenes')
+    })
+  })
+  await test('sin compartir archivos: descarga una imagen por toque, nunca ZIP ni varias automáticas', async () => {
+    const { createExportConfiguration } = await import('../../src/helpers/designExport')
+    const original = HTMLAnchorElement.prototype.click
+    const saved: string[] = []
+    let completions = 0
+    HTMLAnchorElement.prototype.click = function () { saved.push(this.download) }
+    try {
+      await withShareApi(() => false, async () => { throw new Error('No debe compartir') }, async () => {
+        history.replaceState(null, '', `${location.pathname}?step=2`)
+        saveDesignExportConfiguration(design.id, { ...createExportConfiguration(pagedConfig, 'SOCIAL'), pages: [0, 2] })
+        await mount({ source: pagedDesign, products: paginatedProducts, load: async () => pagedConfig, onComplete: () => { completions++ } })
+        await click('Continuar')
+        await click('Descargar')
+        await imagesReady()
+        assert(saved.length === 0 && completions === 0, 'Preparar inició descargas o navegó a éxito')
+        await click('Descargar 1 de 2')
+        assert(saved.length === 1 && saved[0].endsWith('-01.png') && completions === 0, 'No descargó únicamente la primera imagen')
+        await click('Descargar 2 de 2')
+        assert(saved.length === 2 && saved[1].endsWith('-03.png') && completions === 1, 'No conservó orden o confirmó éxito antes de completar')
+      })
+    } finally { HTMLAnchorElement.prototype.click = original }
+  })
+  await test('PDF directo descarga 1/2/4 por hoja con MediaBox fijo, selección previa y sin imprimir', async () => {
+    const { exportDesignInBrowser } = await import('../../src/helpers/browserDesignExport')
+    const { createExportConfiguration } = await import('../../src/helpers/designExport')
+    const settings = { ...pagedConfig, print: { ...pagedConfig.print!, rasterDpi: 72 } }
+    const source = withTemplateExportConfiguration(pagedDesign, settings)
+    const saved: { name: string; blob: Blob }[] = []
+    const downloads: Promise<void>[] = []
+    const originalClick = HTMLAnchorElement.prototype.click
+    const originalOpen = window.open
+    const originalPrint = window.print
+    window.open = () => { throw new Error('El PDF no debe abrir popups') }
+    window.print = () => { throw new Error('El PDF no debe abrir impresión') }
+    HTMLAnchorElement.prototype.click = function () { downloads.push(fetch(this.href).then((r) => r.blob()).then((blob) => { saved.push({ name: this.download, blob }) })) }
+    const framesBefore = document.querySelectorAll('iframe').length
+    try {
+      for (const count of [1, 2, 4] as const) {
+        const choice = { ...createExportConfiguration(settings, 'PRINT_PDF'), pages: [0, 1, 2, 3, 4, 5], pagesPerSheet: count }
+        assert(await exportDesignInBrowser(source, paginatedProducts, choice, branding) === 'DOWNLOADED', 'No terminó la descarga')
+        await Promise.all(downloads)
+        const file = saved.at(-1)!
+        assert(file.name === 'Menú de prueba.pdf' && file.blob.type === 'application/pdf', 'No produjo un PDF real con nombre correcto')
+        const pdf = await file.blob.text()
+        assert(pdf.startsWith('%PDF-'), 'Archivo PDF inválido')
+        const boxes = [...pdf.matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)]
+        assert(boxes.length === Math.ceil(6 / count), 'Cantidad de hojas físicas incorrecta')
+        for (const box of boxes) {
+          const expected = count === 2 ? [297, 210] : [210, 297]
+          assert(Math.abs(Number(box[1]) * 25.4 / 72 - expected[0]) < 0.01 && Math.abs(Number(box[2]) * 25.4 / 72 - expected[1]) < 0.01, 'El PDF cambió el papel o su orientación')
+        }
+      }
+      assert(document.querySelectorAll('iframe').length === framesBefore, 'La descarga dejó iframes de exportación')
+    } finally {
+      HTMLAnchorElement.prototype.click = originalClick
+      window.open = originalOpen
+      window.print = originalPrint
+    }
+  })
+  await test('Tabloide a 300 ppp y 1 por hoja descarga cinco hojas sin reducir resolución ni cambiar el papel', async () => {
+    const { exportDesignInBrowser } = await import('../../src/helpers/browserDesignExport')
+    const { createExportConfiguration } = await import('../../src/helpers/designExport')
+    const source = withTemplateExportConfiguration(pagedDesign, pagedConfig)
+    const choice = { ...createExportConfiguration(pagedConfig, 'PRINT_PDF'), sizeId: 'TABLOID', width: 279.4, height: 431.8, pagesPerSheet: 1 as const, pages: [0, 1, 2, 3, 4] }
+    const saved: Blob[] = []
+    const downloads: Promise<void>[] = []
+    const original = HTMLAnchorElement.prototype.click
+    const framesBefore = document.querySelectorAll('iframe').length
+    HTMLAnchorElement.prototype.click = function () { downloads.push(fetch(this.href).then((response) => response.blob()).then((blob) => { saved.push(blob) })) }
+    try {
+      await exportDesignInBrowser(source, paginatedProducts, choice, branding)
+      await Promise.all(downloads)
+      assert(saved.length === 1 && saved[0].type === 'application/pdf', 'No descargó un único PDF Tabloide')
+      const pdf = new TextDecoder('latin1').decode(await saved[0].arrayBuffer())
+      const boxes = [...pdf.matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)]
+      assert(boxes.length === 5, 'No generó cinco hojas físicas')
+      for (const box of boxes) assert(Math.abs(Number(box[1]) - 792) < 0.01 && Math.abs(Number(box[2]) - 1224) < 0.01, 'Cambió el tamaño Tabloide o la orientación')
+      const images = [...pdf.matchAll(/\/Subtype \/Image[\s\S]*?endobj/g)]
+      assert(images.length === 5 && images.every(([image]) => image.includes('/Width 3300') && image.includes('/Height 5100')), 'Redujo los 300 ppp o volvió a juntar las páginas')
+      assert(document.querySelectorAll('iframe').length === framesBefore, 'Quedaron iframes de exportación sin liberar')
+    } finally { HTMLAnchorElement.prototype.click = original }
+  })
+  await test('PDF A4 horizontal a 300 ppp: imagen idéntica en viewport PC y móvil con DPR distinto', async () => {
+    const { buildExportPages, getExportOutputPages } = await import('../../src/helpers/designExportDocument')
+    const { createExportConfiguration } = await import('../../src/helpers/designExport')
+    const source = withTemplateExportConfiguration(pagedDesign, pagedConfig)
+    const choice = { ...createExportConfiguration(pagedConfig, 'PRINT_PDF'), pages: [0, 2], pagesPerSheet: 2 as const }
+    const pages = getExportOutputPages(buildExportPages(source, paginatedProducts, choice), choice)
+    const images: string[][] = []
+    for (const [width, dpr] of [[1280, 1], [390, 3]]) {
+      const frame = document.createElement('iframe')
+      frame.style.cssText = `width:${width}px;height:800px;border:0`
+      frame.srcdoc = '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><script type="module">import {buildDirectPdf} from "/src/helpers/directPdfExport.ts"; window.buildPdf=buildDirectPdf;</script></body></html>'
+      const loaded = new Promise<void>((resolve) => { frame.onload = () => resolve() })
+      host.append(frame)
+      try {
+        await loaded
+        const win = frame.contentWindow! as Window & { buildPdf: typeof import('../../src/helpers/directPdfExport')['buildDirectPdf'] }
+        Object.defineProperty(win, 'devicePixelRatio', { value: dpr, configurable: true })
+        assert(frame.contentDocument!.documentElement.clientWidth === width, 'Viewport de prueba incorrecto')
+        const pdf = new TextDecoder('latin1').decode(await (await win.buildPdf(pages, 300, 'Prueba común')).arrayBuffer())
+        const embedded = [...pdf.matchAll(/\/Subtype \/Image[\s\S]*?endobj/g)].map((match) => match[0])
+        assert(embedded.length >= 1 && embedded.length <= 2, 'Debe haber una imagen por hoja, con máscara alpha opcional')
+        assert(embedded[0].includes('/Width 3508') && embedded[0].includes('/Height 2481'), 'No respetó 300 ppp en A4 horizontal')
+        images.push(embedded)
+      } finally { frame.remove() }
+    }
+    assert(JSON.stringify(images[0]) === JSON.stringify(images[1]), 'Los píxeles del PDF varían según el viewport o DPR')
+  })
+  await test('PDF rechaza fuentes inaccesibles y hojas demasiado grandes sin descargar archivos incompletos', async () => {
+    const { buildDirectPdf } = await import('../../src/helpers/directPdfExport')
+    const originalFetch = window.fetch
+    const html = '<html><body><main class="export-page"><div class="export-piece" style="width:210mm;height:297mm"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300"><text font-family="FuenteNoDisponible" x="10" y="20">Texto</text></svg></div></main></body></html>'
+    const page = { index: 0, width: 210, height: 297, html }
+    const framesBefore = document.querySelectorAll('iframe').length
+    window.fetch = async () => new Response('', { status: 404 })
+    try {
+      let failed = false
+      try { await buildDirectPdf([page], 72, 'Error') } catch (error) { failed = String(error).includes('fuente') }
+      assert(failed, 'Se exportó silenciosamente con una fuente sustituta')
+      failed = false
+      try { await buildDirectPdf([{ ...page, width: 1000, height: 1000 }], 1200, 'Error') } catch (error) { failed = String(error).includes('resolución') }
+      assert(failed, 'No se aplicó el límite de memoria por hoja')
+      assert(document.querySelectorAll('iframe').length === framesBefore, 'Un error dejó iframes de exportación')
+    } finally { window.fetch = originalFetch }
+  })
+  await test('PDF con catálogo multivariante: solicita solo glifos usados una vez para seis hojas, nunca el catálogo', async () => {
+    const { buildDirectPdf } = await import('../../src/helpers/directPdfExport')
+    const { withExportDocument } = await import('../../src/helpers/browserExportResources')
+    const variants = '100;200;300;400;500;600;700;800;900'
+    const catalogue = `https://fonts.googleapis.com/css2?${new URLSearchParams({ family: `Inter:wght@${variants}` })}&${new URLSearchParams({ family: `Noto Sans SC:wght@${variants}` })}`
+    const pages = Array.from({ length: 6 }, (_, index) => ({ index, width: 50, height: 50,
+      html: `<html><head><link rel="stylesheet" href="${catalogue.replaceAll('&', '&amp;')}"></head><body><main class="export-page"><div class="export-piece" style="width:50mm;height:50mm"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><text font-family="Inter" font-weight="${index === 5 ? 700 : 400}" x="10" y="30">¡Menú café ñ €! ${index}</text></svg></div></main></body></html>` }))
+    const originalFetch = window.fetch
+    const requests: string[] = []
+    window.fetch = (input, init) => { requests.push(String(input)); return originalFetch(input, init) }
+    try {
+      const pdf = await buildDirectPdf(pages, 72, 'Catálogo grande')
+      assert((await pdf.text()).match(/\/MediaBox/g)?.length === 6, 'No generó las seis hojas')
+      const cssRequests = requests.filter((url) => url.startsWith('https://fonts.googleapis.com/'))
+      assert(cssRequests.length === 1, `Descargó CSS por hoja o variante: ${cssRequests.length}`)
+      const query = new URL(cssRequests[0]).searchParams
+      assert(query.getAll('family').length === 1 && !cssRequests[0].includes('Noto'), 'Descargó fuentes no usadas')
+      assert(query.get('text')?.includes('ñ') && query.get('text')?.includes('5') && query.get('text')!.length < 40, 'No congeló los glifos de todas las hojas')
+      assert(requests.length <= 3, `Descargó subconjuntos o variantes innecesarios: ${requests.length} solicitudes`)
+      await withExportDocument(pages[0].html, { width: 200, height: 200 }, async (doc) => {
+        assert(doc.querySelectorAll('link[rel="stylesheet"]').length === 0, 'El iframe vuelve a cargar el catálogo de fuentes')
+      }, { skipFontLoading: true })
+    } finally { window.fetch = originalFetch }
+  })
+  await test('PDF corta una fuente sobredimensionada durante el streaming y cancela el cuerpo', async () => {
+    const { buildDirectPdf } = await import('../../src/helpers/directPdfExport')
+    const originalFetch = window.fetch
+    let requests = 0, cancelled = false, emitted = 0
+    window.fetch = async () => {
+      requests++
+      if (requests === 1) return new Response('@font-face{font-family:Inter;src:url(https://fixture.test/font.woff2)}')
+      return new Response(new ReadableStream<Uint8Array>({
+        pull(controller) { emitted++; controller.enqueue(new Uint8Array(1_000_000)) },
+        cancel() { cancelled = true },
+      }))
+    }
+    const page = { index: 0, width: 50, height: 50, html: '<svg><text font-family="Inter">Menú</text></svg>' }
+    try {
+      let message = ''
+      try { await buildDirectPdf([page], 72, 'Error') } catch (error) { message = String(error) }
+      assert(message.includes('memoria'), 'No detectó el exceso antes de decodificar la fuente')
+      assert(cancelled && requests === 2 && emitted <= 4, 'Continuó descargando después de alcanzar el límite')
+    } finally { window.fetch = originalFetch }
+  })
+  await test('PDF cancelable: aborta la petición pendiente, bloquea exportaciones simultáneas y permite reintentar', async () => {
+    const { buildDirectPdf } = await import('../../src/helpers/directPdfExport')
+    const originalFetch = window.fetch
+    const controller = new AbortController()
+    const page = { index: 0, width: 50, height: 50, html: '<svg><text font-family="Inter">Menú</text></svg>' }
+    let started!: () => void
+    const pending = new Promise<void>((resolve) => { started = resolve })
+    let aborted = false
+    window.fetch = (_input, init) => new Promise((_resolve, reject) => {
+      const signal = init!.signal!
+      signal.addEventListener('abort', () => { aborted = true; reject(signal.reason) }, { once: true })
+      started()
+    })
+    const first = buildDirectPdf([page], 72, 'Cancelado', { signal: controller.signal }).catch((error: Error) => error)
+    try {
+      await pending
+      let message = ''
+      try { await buildDirectPdf([page], 72, 'Duplicado') } catch (error) { message = String(error) }
+      assert(message.includes('Ya hay un PDF'), 'Permitió dos PDF simultáneos')
+      controller.abort()
+      const error = await first
+      assert(aborted && error instanceof Error && error.name === 'AbortError', 'Cancelar no detuvo la petición pendiente')
+      window.fetch = async () => new Response('', { status: 404 })
+      try { await buildDirectPdf([page], 72, 'Reintento') } catch (error) { message = String(error) }
+      assert(message.includes('fuente') && !message.includes('Ya hay'), 'La cancelación dejó bloqueada una exportación nueva')
+    } finally { controller.abort(); await first; window.fetch = originalFetch }
+  })
+  await test('Cancelar exportación desde la pantalla termina la carga sin descargar ni mostrar éxito', async () => {
+    const originalFetch = window.fetch
+    const originalClick = HTMLAnchorElement.prototype.click
+    let downloads = 0
+    HTMLAnchorElement.prototype.click = () => { downloads++ }
+    let started!: () => void
+    const pending = new Promise<void>((resolve) => { started = resolve })
+    window.fetch = (_input, init) => new Promise((_resolve, reject) => {
+      init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason), { once: true })
+      started()
+    })
+    try {
+      await mount({ source: pagedDesign, products: paginatedProducts, load: async () => pagedConfig })
+      await click('Imprimible')
+      await click('Continuar')
+      await click('Descargar')
+      await pending
+      assert(text().includes('Preparando fuentes del PDF'), 'No mostró progreso de fuentes')
+      await click('Cancelar exportación')
+      assert(!Array.from(host.querySelectorAll('button')).some((node) => node.textContent?.includes('Cancelar exportación')) && !button('Descargar').disabled, 'Cancelar dejó la UI bloqueada')
+      assert(!host.querySelector('[role="alert"]'), 'Cancelar se mostró como un fallo')
+      assert(downloads === 0, 'Cancelar inició una descarga')
+    } finally { window.fetch = originalFetch; HTMLAnchorElement.prototype.click = originalClick }
   })
   await test('el editor habilita paginación con asignaciones explícitas sin modificar el documento', async () => {
     const original = JSON.stringify(paginatedDocument)

@@ -86,6 +86,10 @@ image/social exports reuse the mobile artwork, independent of raster resolution.
 After mobile scaling, inventory starts below the visible header artwork with a
 24-reference-pixel gap; it must not overlap decorative images or the enlarged
 logo. This is computed on a copy and does not move the stored layers.
+Mobile inventory widths account for saved horizontal scales before expansion;
+resize horizontal geometry and row gaps together, not the font height. Long
+nowrap prices fit their text box horizontally with every digit preserved,
+instead of clipping content or adding horizontal scrolling.
 Paginated decorative headers stay anchored to the page's top edge; body margins
 do not inset them unless `headerInset` is explicitly enabled.
 

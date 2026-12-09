@@ -161,6 +161,60 @@ test('mobile typography grows nested text and recalculates list rows without mod
   assert.deepEqual(source, original)
 })
 
+test('mobile menu width accounts for saved list scales, including horizontal row gaps', () => {
+  for (const scaleX of [0.75, 1, 1.1516, 1.5]) {
+    const source = document([{
+      id: 'product-categories', type: 'list', source: '{{groups}}',
+      x: 54, y: 266, width: 840, height: 'auto', scaleX, scaleY: 1.1516,
+      children: [{
+        id: 'products', type: 'list', source: '{{category.products}}', width: 840, height: 'auto',
+        children: [{
+          id: 'row', type: 'group', x: 0, y: 0, width: 840, height: 'auto',
+          layout: 'flow', direction: 'horizontal', gap: 30,
+          children: [
+            text('name', '{{product.title}}', { width: 620, fontSize: 31 }),
+            text('price', '{{product.price}}', { width: 190, fontSize: 42, whiteSpace: 'nowrap' }),
+          ],
+        }],
+      }],
+    }])
+    const original = structuredClone(source)
+    let expanded
+    const svg = renderTemplateDocument(source, { groups: [{ products: [{ title: 'Clase 1', price: '$0.00' }] }] }, {
+      mobileResponsive: true, fontScale: 1.5,
+      pageLayout: (page) => { expanded = page; return [page] },
+    })
+    const categories = expanded.layers[0]
+    const margin = Math.max(24, source.width * 0.045)
+    assert.ok(Math.abs(categories.x - margin) < 0.001)
+    assert.ok(Math.abs(categories.x + categories.width * scaleX - (source.width - margin)) < 0.001,
+      'The saved list scale must not push its right edge beyond the mobile margin')
+    const row = categories.children[0].children[0].children[0].children[0]
+    const price = row.children[1]
+    assert.ok(price.x + price.width <= row.width + 0.001, 'The price stays inside its row after resizing')
+    assert.equal(price.text, '$0.00')
+    assert.match(svg, /font-size="63"/, 'Mobile typography stays enlarged')
+    assert.equal(categories.scaleX, scaleX)
+    assert.equal(categories.scaleY, 1.1516)
+    assert.deepEqual(source, original)
+  }
+})
+
+test('mobile nowrap prices keep every digit inside their box without shrinking font height', () => {
+  const source = document([text('price', '$123456.78', {
+    width: 190, fontSize: 42, whiteSpace: 'nowrap', align: 'center',
+  })])
+  const original = structuredClone(source)
+  const mobile = renderTemplateDocument(source, {}, { mobileResponsive: true, fontScale: 1.5 })
+  assert.match(mobile, /font-size="63"/)
+  assert.match(mobile, /<tspan[^>]*textLength="190" lengthAdjust="spacingAndGlyphs"[^>]*>\$123456\.78<\/tspan>/)
+  assert.doesNotMatch(mobile, /clip-path=/, 'Fit the full price rather than hiding overflow')
+  assert.doesNotMatch(renderTemplateDocument(source, {}), /textLength=/, 'Reference output stays unchanged')
+  const short = document([text('price', '$1', { width: 190, fontSize: 42, whiteSpace: 'nowrap' })])
+  assert.doesNotMatch(renderTemplateDocument(short, {}, { mobileResponsive: true, fontScale: 1.5 }), /textLength=/)
+  assert.deepEqual(source, original)
+})
+
 test('SVG wrapping expands fixed text boxes and list rows at reference and mobile sizes', () => {
   for (const inheritedWidth of [false, true]) {
     const source = document([{

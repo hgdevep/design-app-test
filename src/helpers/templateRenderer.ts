@@ -129,7 +129,7 @@ export function renderTemplateDocument(input: TemplateDocument, data: TemplateDa
     }
   }
   if (scale !== 1 || mediaScale !== 1 || hasTextScale) enlarge(document.layers)
-  if (mobileResponsive) expandMobileProductLayout(document.layers, document.width)
+  if (mobileResponsive) fitMobileInventoryWidth(document.layers, document.width)
   const renderData = configureTemplateInventory(data, { hasInventory: true, inventoryType: 'BOTH', uniqueItemType: null }, document.inventoryLimits)
   const layers = expandTemplateLayers(document.layers, renderData, {
     preserveLogoBindings: false,
@@ -151,10 +151,10 @@ export function renderTemplateDocument(input: TemplateDocument, data: TemplateDa
   if (fitInventoryToContainer && !pageLayout) fitInventoryListsToContainers(layers, document.width, document.height)
   const expanded = { ...document, background: resolveTemplateString(document.background, data), layers }
   const pages = pageLayout ? pageLayout(expanded) : [expanded]
-  return pages.map((page, index) => renderExpandedTemplate(page, `${idPrefix}${pageLayout ? `-page-${index}` : ''}`, textColors, Boolean(pageLayout), pageLayout ? undefined : canvasSize)).join('')
+  return pages.map((page, index) => renderExpandedTemplate(page, `${idPrefix}${pageLayout ? `-page-${index}` : ''}`, textColors, Boolean(pageLayout), pageLayout ? undefined : canvasSize, mobileResponsive)).join('')
 }
 
-function renderExpandedTemplate(document: TemplateDocument, idPrefix: string, textColors: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>, fixedHeight: boolean, canvasSize?: { width: number; height: number }): string {
+function renderExpandedTemplate(document: TemplateDocument, idPrefix: string, textColors: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>, fixedHeight: boolean, canvasSize?: { width: number; height: number }, fitTextWidth = false): string {
   const layers = document.layers
   const prefix = `clip-${idPrefix.replace(/[^a-zA-Z0-9_-]/g, '-')}`
   const contentHeight = fixedHeight ? document.height : Math.max(document.height, bottom(layers, document.width))
@@ -205,7 +205,15 @@ function renderExpandedTemplate(document: TemplateDocument, idPrefix: string, te
         const style = layer.fontStyle ?? 'normal'
         const weight = style.match(/\b[1-9]00\b/)?.[0] ?? (style.includes('bold') ? '700' : '400')
         const family = layer.fontFamily?.includes('{{') ? 'Inter' : layer.fontFamily || 'Inter'
-        content = `<text fill="${fill}" ${stroke} font-family="${escapeMarkup(family)}" font-size="${size}" font-weight="${weight}" font-style="${style.includes('italic') ? 'italic' : 'normal'}" letter-spacing="${number(layer.letterSpacing)}" text-anchor="${align}" xml:space="preserve">${lines.map((line, index) => `<tspan x="${x}" y="${offset + index * lineHeight + (lineHeight - size) / 2 + size * 0.8}">${escapeMarkup(line)}</tspan>`).join('')}</text>`
+        const spans = lines.map((line, index) => {
+          // Keep every digit of nowrap prices visible at mobile font sizes.
+          // Compress only an overlong line's width, never its height or content.
+          const lineWidth = Array.from(line).length * Math.max(1, size * 0.6 + number(layer.letterSpacing))
+          const fit = fitTextWidth && width > 0 && lineWidth > width
+            ? ` textLength="${width}" lengthAdjust="spacingAndGlyphs"` : ''
+          return `<tspan x="${x}" y="${offset + index * lineHeight + (lineHeight - size) / 2 + size * 0.8}"${fit}>${escapeMarkup(line)}</tspan>`
+        }).join('')
+        content = `<text fill="${fill}" ${stroke} font-family="${escapeMarkup(family)}" font-size="${size}" font-weight="${weight}" font-style="${style.includes('italic') ? 'italic' : 'normal'}" letter-spacing="${number(layer.letterSpacing)}" text-anchor="${align}" xml:space="preserve">${spans}</text>`
         break
       }
       case 'image': {
@@ -242,15 +250,21 @@ function renderExpandedTemplate(document: TemplateDocument, idPrefix: string, te
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="${viewportX} ${viewportY} ${viewportWidth} ${viewportHeight}" width="${canvasSize?.width ?? document.width}" height="${canvasSize?.height ?? contentHeight}"${sourceSize} role="img" aria-label="Diseño" style="display:block;width:100%;height:auto"><rect x="${viewportX}" y="${viewportY}" width="${viewportWidth}" height="${viewportHeight}" fill="${paint(document.background, '#FFFFFF')}"/>${layers.map((layer) => render(layer, document.width)).join('')}</svg>`
 }
 
-function expandMobileProductLayout(layers: TemplateLayer[], documentWidth: number): void {
-  const categories = layers.find((layer) => layer.id === 'product-categories' && typeof layer.width === 'number')
-  if (!categories || typeof categories.width !== 'number' || categories.width >= documentWidth) return
-  const targetMargin = Math.max(24, documentWidth * 0.045)
-  const ratio = (documentWidth - targetMargin * 2) / categories.width
-  if (ratio <= 1) return
-  categories.x = targetMargin
-  categories.width = documentWidth - targetMargin * 2
-  scaleHorizontalGeometry(categories.children ?? [], ratio)
+function fitMobileInventoryWidth(layers: TemplateLayer[], documentWidth: number): void {
+  for (const layer of layers) {
+    if (typeof layer.width !== 'number' || layer.width <= 0 || (!layer.source && layer.id !== 'product-categories')) continue
+    const scaleX = number(layer.scaleX, 1)
+    if (scaleX <= 0) continue
+    const isMenu = layer.id === 'product-categories'
+    const margin = isMenu ? Math.max(24, documentWidth * 0.045) : Math.max(0, layer.x)
+    // Width is local geometry. Its rendered extent also includes the saved scale.
+    const availableWidth = (documentWidth - margin - (isMenu ? margin : 0)) / scaleX
+    const targetWidth = isMenu ? availableWidth : Math.min(layer.width, availableWidth)
+    if (targetWidth <= 0) continue
+    const ratio = targetWidth / layer.width
+    scaleHorizontalGeometry([layer], ratio)
+    layer.x = margin
+  }
 }
 
 /** Mobile typography changes cannot make the inventory overlap preceding header artwork. */
@@ -274,8 +288,13 @@ function scaleHorizontalGeometry(layers: TemplateLayer[], ratio: number): void {
   for (const layer of layers) {
     layer.x *= ratio
     if (typeof layer.width === 'number') layer.width *= ratio
+    if (layer.layout === 'flow' && layer.direction === 'horizontal') {
+      if (typeof layer.gap === 'number') layer.gap *= ratio
+      if (typeof layer.itemTemplateGap === 'number') layer.itemTemplateGap *= ratio
+    }
     if (Array.isArray(layer.points)) {
-      layer.points = layer.points.map((point) => Array.isArray(point) ? [point[0] * ratio, ...point.slice(1)] : point * ratio) as number[][] | number[]
+      layer.points = layer.points.map((point, index) => Array.isArray(point)
+        ? [point[0] * ratio, ...point.slice(1)] : index % 2 === 0 ? point * ratio : point) as number[][] | number[]
     }
     if (layer.children) scaleHorizontalGeometry(layer.children, ratio)
   }

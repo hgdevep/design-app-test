@@ -220,6 +220,12 @@ a una copia parseada antes de expandir las capas, recalculando el flujo y las
 alturas automáticas sin mutar el JSON. El BasicEditor y la exportación digital
 de pieza única comparten esa variante móvil; las miniaturas, la impresión y la
 composición paginada conservan la variante de referencia.
+Antes de expandir inventario móvil, el renderer calcula el ancho local disponible
+dividiendo por `scaleX`; redimensiona coordenadas, anchos y gaps horizontales
+juntos, sin ampliar dos veces el listado ni cambiar la altura tipográfica.
+Las líneas que exceden el ancho estimado de su caja usan `textLength` /
+`lengthAdjust="spacingAndGlyphs"` solo en la variante móvil, conservando todos
+los dígitos de precios `nowrap` sin recorte. No se altera el JSON persistido.
 Cada variante utiliza un prefijo SVG distinto para sus máscaras `clipPath`.
 Los IDs de SVG comparten el documento HTML: nunca deben repetirse entre las
 variantes visible y oculta, o el recorte puede apuntar a una máscara oculta.

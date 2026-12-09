@@ -1,5 +1,5 @@
 import type { TemplateData, TemplateDocument, TemplateLayer } from '../data/entities/DesignTemplate.ts'
-import { expandTemplateLayers, parseTemplateDocument, resolveTemplateString, safeImageSource } from './templateDocument.ts'
+import { expandTemplateLayers, parseTemplateDocument, resolveTemplateString, safeImageSource, type RenderTemplateLayer } from './templateDocument.ts'
 import { estimateTemplateText, templateTextContent } from './templateText.ts'
 import { configureTemplateInventory } from './templatePublication.ts'
 
@@ -90,7 +90,7 @@ function bottom(layers: TemplateLayer[], width: number): number {
 }
 
 /** Safe, script-free SVG. Shared by device, thumbnails, inline and print previews. */
-export function renderTemplateDocument(input: TemplateDocument, data: TemplateData, { fontScale = 1, logoScale = 1, textScales = {}, textColors = {}, idPrefix = 'design', mobileResponsive = false, pageLayout }: { fontScale?: number; logoScale?: number; textScales?: Partial<Record<'title' | 'subtitle' | 'body', number>>; textColors?: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>; idPrefix?: string; mobileResponsive?: boolean; pageLayout?: (document: TemplateDocument) => TemplateDocument[] } = {}): string {
+export function renderTemplateDocument(input: TemplateDocument, data: TemplateData, { fontScale = 1, logoScale = 1, textScales = {}, textColors = {}, idPrefix = 'design', mobileResponsive = false, fitInventoryToContainer = false, canvasSize, pageLayout }: { fontScale?: number; logoScale?: number; textScales?: Partial<Record<'title' | 'subtitle' | 'body', number>>; textColors?: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>; idPrefix?: string; mobileResponsive?: boolean; fitInventoryToContainer?: boolean; canvasSize?: { width: number; height: number }; pageLayout?: (document: TemplateDocument) => TemplateDocument[] } = {}): string {
   const document = parseTemplateDocument(input)
   // Work only on the parsed copy, before expansion, so auto-height lists and
   // flow groups reserve space for the larger text instead of merely zooming it.
@@ -135,35 +135,50 @@ export function renderTemplateDocument(input: TemplateDocument, data: TemplateDa
     preserveLogoBindings: false,
     availableWidth: document.width,
     strictInventory: Boolean(pageLayout),
+    fitInventoryToContainer: fitInventoryToContainer && !pageLayout,
     measureTextSize: (layer) => ({
       width: estimateTemplateText(layer).width,
       height: textLines(layer, document.width).length * number(layer.fontSize, 32) * number(layer.lineHeight, 1.2),
     }),
-    ...(scale !== 1 || hasTextScale || pageLayout ? {
-      measureTextHeight: (layer: TemplateLayer) => textLines(layer, document.width).length
-        * number(layer.fontSize, 32) * number(layer.lineHeight, 1.2),
-    } : {}),
+    // Use the same wrapping as the SVG even at reference size. Fixed text boxes
+    // and item rows must reserve all visible lines, including inherited widths.
+    // Leave room for font ink outside its nominal line box (display fonts can
+    // have tall ascenders/descenders), even when a template requests gap: 0.
+    measureTextHeight: (layer, parentWidth) => textLines(layer, parentWidth).length
+      * number(layer.fontSize, 32) * number(layer.lineHeight, 1.2) + number(layer.fontSize, 32) * 0.35,
   })
   if (mobileResponsive) reserveMobileHeaderSpace(layers, document.width, document.height)
+  if (fitInventoryToContainer && !pageLayout) fitInventoryListsToContainers(layers, document.width, document.height)
   const expanded = { ...document, background: resolveTemplateString(document.background, data), layers }
   const pages = pageLayout ? pageLayout(expanded) : [expanded]
-  return pages.map((page, index) => renderExpandedTemplate(page, `${idPrefix}${pageLayout ? `-page-${index}` : ''}`, textColors, Boolean(pageLayout))).join('')
+  return pages.map((page, index) => renderExpandedTemplate(page, `${idPrefix}${pageLayout ? `-page-${index}` : ''}`, textColors, Boolean(pageLayout), pageLayout ? undefined : canvasSize)).join('')
 }
 
-function renderExpandedTemplate(document: TemplateDocument, idPrefix: string, textColors: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>, fixedHeight: boolean): string {
+function renderExpandedTemplate(document: TemplateDocument, idPrefix: string, textColors: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>, fixedHeight: boolean, canvasSize?: { width: number; height: number }): string {
   const layers = document.layers
   const prefix = `clip-${idPrefix.replace(/[^a-zA-Z0-9_-]/g, '-')}`
   const contentHeight = fixedHeight ? document.height : Math.max(document.height, bottom(layers, document.width))
+  if (canvasSize && (![canvasSize.width, canvasSize.height].every((value) => Number.isFinite(value) && value > 0))) {
+    throw new Error('El lienzo de exportación debe tener dimensiones positivas.')
+  }
+  // Expand only the backdrop/viewport to the destination aspect ratio. Artwork
+  // stays centered at a uniform scale; no crop, stretch or transparent gutters.
+  const aspect = canvasSize ? canvasSize.width / canvasSize.height : document.width / contentHeight
+  const viewportWidth = canvasSize ? Math.max(document.width, contentHeight * aspect) : document.width
+  const viewportHeight = canvasSize ? Math.max(contentHeight, document.width / aspect) : contentHeight
+  const viewportX = (document.width - viewportWidth) / 2
+  const viewportY = (contentHeight - viewportHeight) / 2
   let serial = 0
   const render = (layer: TemplateLayer, parentWidth: number): string => {
     if (layer.visible === false) return ''
-    const width = number(layer.width, parentWidth)
-    const h = height(layer, parentWidth)
+    const fullBleed = Boolean(canvasSize && layer.id === 'background' && ['rect', 'image'].includes(layer.type))
+    const width = fullBleed ? viewportWidth : number(layer.width, parentWidth)
+    const h = fullBleed ? viewportHeight : height(layer, parentWidth)
     const role = layer.type === 'text' ? textColorRole(layer) : null
     const textColor = role ? textColors[role] : undefined
     const fill = textColor ?? paint(layer.fill, layer.type === 'text' ? '#111111' : 'none')
     const stroke = `stroke="${paint(layer.stroke)}" stroke-width="${number(layer.strokeWidth)}"`
-    const transform = `translate(${number(layer.x)} ${number(layer.y)}) rotate(${number(layer.rotation)}) scale(${number(layer.scaleX, 1)} ${number(layer.scaleY, 1)})`
+    const transform = `translate(${fullBleed ? viewportX : number(layer.x)} ${fullBleed ? viewportY : number(layer.y)}) rotate(${number(layer.rotation)}) scale(${number(layer.scaleX, 1)} ${number(layer.scaleY, 1)})`
     let content = ''
     switch (layer.type) {
       case 'rect':
@@ -201,7 +216,7 @@ function renderExpandedTemplate(document: TemplateDocument, idPrefix: string, te
         const shape = clip?.type === 'ellipse'
           ? `<ellipse cx="${number(clip.cx, width / 2)}" cy="${number(clip.cy, h / 2)}" rx="${number(clip.rx, width / 2)}" ry="${number(clip.ry, h / 2)}"/>`
           : `<rect width="${width}" height="${h}" rx="${number(layer.cornerRadius)}"/>`
-        const fit = layer.fit ?? layer.objectFit
+        const fit = fullBleed ? 'cover' : layer.fit ?? layer.objectFit
         const aspect = fit === 'cover' ? 'xMidYMid slice' : fit === 'stretch' || fit === 'fill' ? 'none' : 'xMidYMid meet'
         const tint = paint(layer.tint)
         const filterId = `${clipId}-tint`
@@ -220,10 +235,11 @@ function renderExpandedTemplate(document: TemplateDocument, idPrefix: string, te
       }
     }
     // A background follows the content when a device view extends beyond a sheet.
-    if (layer.id === 'background' && layer.type === 'rect') content = `<rect width="${document.width}" height="${contentHeight}" fill="${fill}"/>`
+    if (layer.id === 'background' && layer.type === 'rect') content = `<rect width="${fullBleed ? viewportWidth : document.width}" height="${fullBleed ? viewportHeight : contentHeight}" fill="${fill}"/>`
     return `<g transform="${transform}" opacity="${number(layer.opacity, 1)}">${content}</g>`
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${document.width} ${contentHeight}" width="${document.width}" height="${contentHeight}" role="img" aria-label="Diseño" style="display:block;width:100%;height:auto"><rect width="${document.width}" height="${contentHeight}" fill="${paint(document.background, '#FFFFFF')}"/>${layers.map((layer) => render(layer, document.width)).join('')}</svg>`
+  const sourceSize = canvasSize ? ` data-artwork-width="${document.width}" data-artwork-height="${contentHeight}"` : ''
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="${viewportX} ${viewportY} ${viewportWidth} ${viewportHeight}" width="${canvasSize?.width ?? document.width}" height="${canvasSize?.height ?? contentHeight}"${sourceSize} role="img" aria-label="Diseño" style="display:block;width:100%;height:auto"><rect x="${viewportX}" y="${viewportY}" width="${viewportWidth}" height="${viewportHeight}" fill="${paint(document.background, '#FFFFFF')}"/>${layers.map((layer) => render(layer, document.width)).join('')}</svg>`
 }
 
 function expandMobileProductLayout(layers: TemplateLayer[], documentWidth: number): void {
@@ -262,5 +278,30 @@ function scaleHorizontalGeometry(layers: TemplateLayer[], ratio: number): void {
       layer.points = layer.points.map((point) => Array.isArray(point) ? [point[0] * ratio, ...point.slice(1)] : point * ratio) as number[][] | number[]
     }
     if (layer.children) scaleHorizontalGeometry(layer.children, ratio)
+  }
+}
+
+/** Device/editor policy: keep an ordered prefix of whole inventory rows. Exports paginate instead. */
+function fitInventoryListsToContainers(layers: RenderTemplateLayer[], parentWidth: number, parentHeight: number): void {
+  for (const layer of layers) {
+    if (!layer.children || layer.visible === false) continue
+    const width = number(layer.width, parentWidth)
+    const availableHeight = Math.max(0, (parentHeight - layer.y) / number(layer.scaleY, 1))
+    const containerHeight = Math.min(layer.containerHeight ?? Infinity, availableHeight)
+    fitInventoryListsToContainers(layer.children, width, containerHeight)
+    const source = (layer.source ?? '').replace(/[{}\s]/g, '')
+    if (!/^(?:(?:product\.product|service\.service|inventory\.inventory)Lists?|item\.products)$/i.test(source)) continue
+    const end = Math.max(0, containerHeight - number(layer.contentPaddingY))
+    let count = 0
+    while (count < layer.children.length) {
+      // Repeaters may have several columns: retain or omit a complete grid row.
+      let next = count + 1
+      while (next < layer.children.length && layer.children[next].y === layer.children[count].y) next++
+      if (bottom(layer.children.slice(count, next), width) > end + 0.001) break
+      count = next
+    }
+    layer.children = layer.children.slice(0, count)
+    layer.height = layer.containerHeight !== undefined
+      ? containerHeight : Math.min(containerHeight, bottom(layer.children, width))
   }
 }

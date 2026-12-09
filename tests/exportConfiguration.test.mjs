@@ -2,9 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { createImageConfiguration, createPrintConfiguration, createTemplateExportConfiguration, parseTemplateExportConfiguration, PAPER_SIZES } from '../src/helpers/templateExportConfiguration.ts'
-import { createExportConfiguration, getDesignExportOptions, getExportCapabilities, getExportDimensions, getExportGrid, validateExportConfiguration, withTemplateExportConfiguration } from '../src/helpers/designExport.ts'
-import { buildExportDocument, getExportRenderBlocker } from '../src/helpers/designExportDocument.ts'
+import { createExportConfiguration, getDesignExportOptions, getExportCapabilities, getExportDimensions, getExportGrid, SOCIAL_PROFILES, validateExportConfiguration, withTemplateExportConfiguration } from '../src/helpers/designExport.ts'
+import { buildExportDocument, buildExportPages, getExportFitWarning, getExportRenderBlocker } from '../src/helpers/designExportDocument.ts'
 import { createPublishedTemplatePreview } from '../src/helpers/templatePublication.ts'
+import { buildDesignArtwork, mobileDesignArtworkOptions } from '../src/helpers/designDocument.ts'
 
 const capabilities = () => ({ ...createTemplateExportConfiguration(), print: createPrintConfiguration(), image: createImageConfiguration(), social: { story: true, post: true } })
 const document = { version: 1, width: 300, height: 400, background: '#ffffff', layers: [{ id: 'title', type: 'text', x: 10, y: 10, text: 'Hola {{brand.name}}', fontSize: 20 }] }
@@ -200,6 +201,98 @@ test('literal dollar replacement tokens remain text, never duplicated HTML', () 
   assert.match(html, /\$&amp; \$\$ \$1/)
   assert.equal((html.match(/<body>/g) ?? []).length, 1)
   assert.equal((html.match(/class="export-page"/g) ?? []).length, 1)
+})
+
+test('digital single-page exports extend the original background to the full target aspect without cropping or stretching artwork', () => {
+  const c = capabilities()
+  const d = design(c)
+  d.document = {
+    version: 1, width: 1080, height: 1782, background: '#ffffff',
+    layers: [
+      { id: 'background', type: 'rect', x: 0, y: 0, width: 1080, height: 1782, fill: '{{brand.color1}}' },
+      { id: 'footer', type: 'rect', x: 40, y: 1950, width: 100, height: 140, fill: '#ffcc00' },
+    ],
+  }
+  const before = structuredClone(d)
+  const branding = { fonts: [], typography: {}, colors: ['#000000', '#000d28'], businessName: 'Real', logoUrl: null }
+  const choices = [
+    ...SOCIAL_PROFILES.map((profile) => ({ ...createExportConfiguration(c, 'SOCIAL'), socialProfileId: profile.id })),
+    createExportConfiguration(c, 'IMAGE'),
+  ]
+  for (const selected of choices) {
+    const [page] = buildExportPages(d, [], selected, [], undefined, branding)
+    const viewport = page.html.match(/viewBox="([^"]+)"/)[1].split(' ').map(Number)
+    const [x, y, width, height] = viewport
+    assert.ok(Math.abs(width / height - page.width / page.height) < 1e-10)
+    assert.ok(x <= 0 && y <= 0 && width >= 1080 && height >= 2090)
+    assert.match(page.html, /width="1080" height="1920"|width="1080" height="1350"|width="1200" height="630"|width="1080" height="1080"/)
+    assert.ok(page.html.includes(`translate(${x} ${y}) rotate(0) scale(1 1)`))
+    assert.ok(page.html.includes(`<rect width="${width}" height="${height}" fill="#000d28"/>`), 'Painted background, not the white document fallback, covers the gutters')
+    assert.match(page.html, /translate\(40 1950\) rotate\(0\) scale\(1 1\)/, 'Artwork positions and aspect ratios are unchanged')
+    assert.match(page.html, /data-artwork-width="1080" data-artwork-height="2090"/)
+  }
+  assert.deepEqual(d, before)
+  const print = buildExportPages(d, [], createExportConfiguration(c, 'PRINT_PDF'), [], undefined, branding)[0]
+  assert.match(print.html, /viewBox="0 0 1080 2090"/)
+  assert.doesNotMatch(print.html, /data-artwork-width/)
+})
+
+test('full-bleed digital canvas preserves image backgrounds and the warning for very tall single-page artwork', () => {
+  const c = capabilities()
+  const d = design(c)
+  d.document = {
+    version: 1, width: 1080, height: 2400, background: '#123456',
+    layers: [{ id: 'background', type: 'image', x: 0, y: 0, width: 1080, height: 2400, src: '/background.svg', fit: 'contain' }],
+  }
+  const choice = createExportConfiguration(c, 'SOCIAL')
+  const [page] = buildExportPages(d, [], choice)
+  assert.match(page.html, /preserveAspectRatio="xMidYMid slice"/, 'Only backdrop images cover; artwork is not cropped')
+  assert.match(page.html, /<rect x="-135" y="0" width="1350" height="2400" fill="#123456"/)
+  d.document.height = 8000
+  const pages = buildExportPages(d, [], choice)
+  assert.match(getExportFitWarning(pages, choice), /muy reducido/)
+})
+
+test('single-page digital output reuses mobile artwork, overrides and item order exactly; print remains reference sized', () => {
+  const c = capabilities()
+  const d = design(c)
+  d.hasInventory = true
+  d.inventoryType = 'SERVICES'
+  d.document = {
+    version: 1, width: 360, height: 640, background: '#000d28',
+    brandOverrides: { textScales: { subtitle: 0.8 }, textColors: { price: '#ff0000' } },
+    layers: [
+      { id: 'title', type: 'text', x: 20, y: 0, width: 320, text: '{{brand.name}}', fontSize: 30, fontRole: 'title' },
+      { id: 'services', type: 'list', x: 20, y: 100, width: 320, height: 500, source: '{{service.serviceList}}',
+        layout: 'flow', itemTemplateGap: 8, gap: 12, children: [
+          { id: 'subtitle', type: 'text', x: 0, y: 0, width: 320, text: '{{service.title}}', fontSize: 20, fontRole: 'subtitle' },
+          { id: 'price', type: 'text', x: 0, y: 0, width: 320, text: '{{service.price}}', fontSize: 24, fontRole: 'title' },
+        ] },
+    ],
+  }
+  const fonts = [
+    { id: 'title', cssFamily: 'Cormorant Garamond', provider: 'GOOGLE', providerKey: 'Cormorant Garamond', variants: [] },
+    { id: 'subtitle', cssFamily: 'Montserrat', provider: 'GOOGLE', providerKey: 'Montserrat', variants: [] },
+  ]
+  const typography = { titleFontId: 'title', subtitleFontId: 'subtitle', bodyFontId: null }
+  const branding = { fonts, typography, colors: [], businessName: "Jade's", logoUrl: null }
+  const products = ['Lecturas de tarot', 'Sesiones de relajación', 'Masaje Holístico'].map((name, index) => ({
+    id: String(index), name, tipo: 'SERVICE', price: index + 10, currency: 'USD', categoria: 'Servicios', characteristics: [], images: [],
+  }))
+  const before = structuredClone(d)
+  const expected = buildDesignArtwork(d, { ...branding, useBusinessBranding: true, products, ...mobileDesignArtworkOptions, svgIdPrefix: 'export-cell' })
+  const expectedBody = expected.slice(expected.indexOf('>') + 1, expected.lastIndexOf('</svg>'))
+  const page = buildExportPages(d, products, createExportConfiguration(c, 'SOCIAL'), fonts, typography, branding)[0]
+  const svg = page.html.match(/<svg\b[\s\S]*?<\/svg>/)[0]
+  assert.equal(svg.slice(svg.indexOf('>') + 1, svg.lastIndexOf('</svg>')), expectedBody)
+  assert.ok(svg.indexOf('Lecturas de tarot') < svg.indexOf('Sesiones de relajación'))
+  assert.ok(svg.indexOf('Sesiones de relajación') < svg.indexOf('Masaje Holístico'))
+  assert.match(svg, /font-family="Cormorant Garamond" font-size="45"/)
+  assert.match(svg, /font-family="Montserrat" font-size="24"/)
+  assert.match(svg, /fill="#ff0000"/)
+  const print = buildExportPages(d, products, createExportConfiguration(c, 'PRINT_PDF'), fonts, typography, branding)[0]
+  assert.match(print.html, /font-family="Cormorant Garamond" font-size="30"/)
+  assert.deepEqual(d, before)
 })
 
 test('export implementation has no category-specific rendering branches', () => {

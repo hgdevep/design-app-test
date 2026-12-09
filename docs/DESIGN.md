@@ -80,13 +80,25 @@ Ordinary images and backgrounds keep their original size.
 Apply the enlargement
 before expanding lists so flow and automatic heights are recalculated. Preserve
 the original canvas width, image crops, palette and document data; do not zoom
-the whole sheet or introduce horizontal scrolling. Desktop, thumbnails, AdminEditor
-and exports retain reference sizes. Print media uses the reference artwork.
+the whole sheet or introduce horizontal scrolling. Desktop, thumbnails, AdminEditor,
+print and explicitly paginated exports retain reference sizes. Single-page
+image/social exports reuse the mobile artwork, independent of raster resolution.
 After mobile scaling, inventory starts below the visible header artwork with a
 24-reference-pixel gap; it must not overlap decorative images or the enlarged
 logo. This is computed on a copy and does not move the stored layers.
 Paginated decorative headers stay anchored to the page's top edge; body margins
 do not inset them unless `headerInset` is explicitly enabled.
+
+Inventory items stay vertically separated even when names wrap, font sizes
+change or nested content grows. A configured row height is a minimum, not a
+fixed step: place each following item below the full previous item and its gap.
+Keep the template's internal horizontal layout (for example, a star beside
+the name/price) and any intentionally configured repeater columns.
+In BasicEditor and the public device view, respect the configured maximum and
+show only complete inventory items that fit the original list/container bounds.
+If unlimited, show all that fit; never crop the last item or remove records from
+the inventory selection. Recalculate after mobile typography/header placement.
+Paginated exports continue distributing all eligible items across pages.
 
 ## BasicEditor mobile workspace
 
@@ -103,6 +115,16 @@ palette swatches and the existing `react-colorful` picker. These colors are
 artwork data, not additions to application tokens. The panel explicitly explains
 that changes affect only this design. Más uses a smaller non-modal sheet.
 
+### Image assets in BasicEditor
+
+Imágenes lists every image layer recursively, including fixed decorations and
+image backgrounds. Logos remain in Marca y color. Show “Imagen estática” or
+“Reemplazable”; only bound sources show Cambiar imagen. Both fixed and bound SVGs
+offer a uniform-color picker using the existing HexColorPicker/HEX controls.
+Preview the chosen color while preserving transparency. Raster images do not
+show the SVG color control. Keep size and per-image Reestablecer actions.
+The list and detail scroll independently below the persistent sheet header.
+
 ## Export progress
 
 Long exports reuse `LoadingBackdrop` with a readable stage/page label and an
@@ -111,6 +133,14 @@ Cancellation stops the operation without success navigation or a partial downloa
 do not start a second export while cancellation is finishing.
 
 Images/social exports retain the existing steps, cards and bottom action bar.
+For single-page digital output, extend the design's background to every edge
+of the destination canvas. Preserve the full artwork's proportions and center
+it without cropping or stretching; never introduce white letterboxing when
+the template and social profile have different aspect ratios. Only background
+images may use cover to fill the added space. Print margins are unchanged.
+The digital file must retain the editor's font families, weights, mobile sizes,
+per-design color/image choices and selected inventory order. Embed actual font
+files in the exported SVG; do not silently rasterize with a fallback family.
 After **Preparar imágenes**, show a bordered paper section with file names,
 individual download controls, and the primary **Guardar o compartir** action
 when file sharing is supported. Otherwise offer one download per tap with a

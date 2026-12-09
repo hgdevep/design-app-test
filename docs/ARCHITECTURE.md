@@ -190,18 +190,41 @@ La paginación se aplica después de resolver marca, overrides y listas, sin
 modificar el documento web. El ajuste de líneas sigue la estimación del
 contrato de plantillas; no garantiza paridad tipográfica exacta con Konva.
 
+En listas/repetidores, `rowHeight` es una altura mínima: cada fila reserva al
+menos la altura de su contenido expandido, y la siguiente comienza después
+de esa altura más un `gap` no negativo. El SVG mide las líneas con su mismo
+algoritmo de ajuste y el ancho del contenedor, también a tamaño de referencia,
+para que los textos y grupos sin recorte crezcan antes de distribuir las filas.
+Reserva además `0.35em` tras las líneas de texto para el desborde óptico de
+ascendentes/descendentes de fuentes display, incluso con separación cero.
+La regla es común a listas de productos, servicios e inventario, sin modificar
+el JSON almacenado.
+
+El BasicEditor y las vistas pública/dispositivo activan explícitamente
+`fitInventoryToContainer` en el builder compartido. Después de escalar textos,
+expandir listas y reservar el encabezado móvil, el renderer conserva solo el
+prefijo de filas completas que cabe en la altura original del listado y en el
+espacio restante de sus ancestros/lienzo. `containerHeight` es metadato efímero
+del árbol expandido, no del documento guardado. Respeta escalas, filas de grilla,
+`contentPaddingY` inferior, `limit` y máximos por tipo. `height: auto` usa el
+espacio restante del contenedor. Los alias singular/plural de
+`product.productList`, `service.serviceList` e `inventory.inventoryList` comparten
+la regla. No modifica las selecciones de inventario ni aplica recorte geométrico
+a la exportación paginada: esa salida distribuye todo el contenido en páginas.
+
 Las vistas de dispositivo activan `mobileTypography`: `buildDesignDocument`
 incluye variantes de referencia y móvil sin scripts, seleccionadas con
 `@media screen and (max-width:640px)`. La variante móvil aplica `fontScale: 1.5`
 y `logoScale: 1.1` (solo logos centrados; imágenes y fondo no se amplían)
 a una copia parseada antes de expandir las capas, recalculando el flujo y las
-alturas automáticas sin mutar el JSON. No cambia el editor, las miniaturas ni
-las exportaciones; imprimir utiliza la variante de referencia.
+alturas automáticas sin mutar el JSON. El BasicEditor y la exportación digital
+de pieza única comparten esa variante móvil; las miniaturas, la impresión y la
+composición paginada conservan la variante de referencia.
 Cada variante utiliza un prefijo SVG distinto para sus máscaras `clipPath`.
 Los IDs de SVG comparten el documento HTML: nunca deben repetirse entre las
 variantes visible y oculta, o el recorte puede apuntar a una máscara oculta.
 
-Las rutas `/designs/:id/editor` y `/v/:codigo` cargan primero los metadatos del
+Las rutas `/designs/:id/editor`, `/designs/:id/export`, su preview y `/v/:codigo` cargan primero los metadatos del
 diseño **sin embeber inventario**. La vista privada consulta su diseño por ID,
 no la lista completa de diseños. `GetDesignInventory` no llama al repositorio si
 `hasInventory` es falso. Cuando es verdadero, consulta `DisenosInventario` por
@@ -230,7 +253,7 @@ separado del AdminEditor de plantillas. La ruta es `/designs/:id/editor`.
 Los enlaces antiguos `/designs/:id/view` se sustituyen en el historial por
 `/editor`, conservando query/hash. El guard de sesión no cambia.
 
-Solo «Marca y color» está implementado. El sheet ocupa 50dvh sobre la barra
+El sheet de «Marca y color» ocupa 50dvh sobre la barra
 inferior, sin backdrop, sin `aria-modal` bloqueante ni trampa de foco. El lienzo
 continúa recibiendo puntero/scroll; se amplía su espacio desplazable al abrir el
 panel. Los logos proceden exclusivamente de recursos `LOGO`/`ACTIVE` ya cargados
@@ -266,6 +289,26 @@ estable en lugar de recargar un iframe al cambiar un color, conservando su
 posición de scroll. Sus variantes usan IDs de máscara distintos y una container
 query de 640px. Mantiene texto +50% y logo +10% en móvil; las imágenes no crecen.
 Pruebas de contrato, cola y rutas: `npm run test:basic`.
+
+### Assets del BasicEditor
+
+`helpers/designImages.ts` descubre recursivamente todas las capas de imagen,
+incluidas las estáticas y fondos de imagen; los logos siguen en Marca y color.
+No depende de nombres como `headerLeft`. Solo un `src` con metatags admite
+reemplazo; el helper también ignora URLs de reemplazo para fuentes estáticas.
+Las SVG se reconocen por extensión (incluyendo query/hash) o MIME de data URI,
+y admiten tinte uniforme mediante el filtro alfa seguro del renderer, nunca
+inyectando su XML. La UI previsualiza ese tinte con una máscara de imagen.
+
+`brandOverrides.imageOverrides[layerId]` conserva `url`, `scale` y `tint`
+opcionales. Cambiar solo tamaño/color no congela la URL ni resuelve el binding
+original. `parseTemplateBrandOverrides` valida URLs, escala y HEX; los overrides
+históricos `{url, scale}` siguen siendo válidos. SVG estáticas y vinculadas
+comparten el control de color; imágenes raster no lo muestran. El helper
+`applyDesignImageOverrides` se comparte entre arte SVG y herramienta Posición.
+Restablecer elimina únicamente el override de esa capa. Tanto el listado de
+assets como el detalle de imagen tienen scroll propio. Prueba React/browser sin
+sesión ni escrituras: `tests/browser/basicImages.html`.
 
 ## Autenticación
 
@@ -416,6 +459,17 @@ el margen del contenido. En móvil, el renderer reserva la altura real de las
 capas de encabezado que preceden a una lista, después de aplicar escala y logo,
 para que el inventario no las invada. No modifica coordenadas guardadas ni la
 vista de referencia de escritorio.
+Las exportaciones digitales `SINGLE_PAGE` reutilizan
+`mobileDesignArtworkOptions`, compartido por el BasicEditor y la variante móvil
+pública: tipografía +50%, logo +10%, overrides, espacio de encabezado y ajuste
+de listas al contenedor. No se decide según el ancho de pantalla del iframe
+de exportación (que suele ser 1080 px). Impresión y composición paginada
+conservan su geometría de referencia explícita.
+Editor/exportación/preview usan la misma consulta por ID y el mismo resultado
+ordenado de `GetDesignInventory`, nunca el catálogo completo como fallback.
+`getDesignItems`, usado en vistas de listado/detalle, también respeta el orden
+de los IDs seleccionados en lugar del orden del catálogo.
+
 El resto del arte se asigna explícitamente. Las categorías mantienen su
 título con el primer producto; los productos (incluidas características) son
 atómicos. Un bloque que no cabe se rechaza, no se corta ni se encoge.
@@ -460,7 +514,7 @@ popups. Carga `directPdfExport.ts`/jsPDF de forma diferida; cada `ExportPage`
 física se convierte en SVG autocontenido reutilizando arte y geometría del
 preview, incluidas máscaras, formas, marcas y distribución 1/2/4. El viewport
 de preparación es fijo (96 px por pulgada CSS), independiente de pantalla/DPR.
-`PdfFontResources.prepare` examina inertemente todas las hojas elegidas antes de
+`ExportFontResources.prepare` examina inertemente todas las hojas elegidas antes de
 crear iframes. Resuelve únicamente familias/pesos usados, con `text=` limitado
 a sus glifos; congela y reutiliza esos archivos para todo el PDF. Nunca descarga
 los catálogos CSS completos ni todos sus subconjuntos Unicode. Los iframes PDF
@@ -469,7 +523,7 @@ volver a precargar el catálogo por hoja.
 Hay límites de 12 familias/24 variantes/1024 glifos por familia, 48 solicitudes,
 64 KB por CSS, 2 MB por archivo y 4 MB acumulados de fuentes. Las respuestas se
 leen por streaming y se abortan al exceder el límite, antes de decodificarlas.
-`PdfFontResources` congela los archivos de fuentes utilizados dentro del SVG;
+`ExportFontResources` congela los archivos de fuentes utilizados dentro del SVG;
 las imágenes también se resuelven con CORS antes de dibujarlo. Si un recurso
 no está disponible se rechaza, sin fallback silencioso ni PDF parcial.
 Cada hoja se rasteriza a `rasterDpi` y se incluye en una página PDF cuyo MediaBox
@@ -499,6 +553,29 @@ efectiva de las imágenes fuente. Una plantilla con sangrado > 0 permite configu
 pero bloquea la descarga de impresión: añadir un margen sin arte no genera
 sangrado válido. Las imágenes no usan miniaturas como fallback silencioso.
 La marca real del negocio y los overrides se aplican también a exportaciones.
+
+Las exportaciones digitales `SINGLE_PAGE` (imagen y redes) pasan `canvasSize`
+al renderer SVG con las dimensiones del destino. El renderer amplía y centra
+el viewport hasta esa proporción y extiende exclusivamente el fondo (color o
+imagen en modo cover). Todo el arte conserva coordenadas y escala uniforme,
+sin recortar textos ni deformar imágenes. Así el propio SVG cubre el lienzo
+completo: no depende de pintar el `body` ni deja franjas blancas/transparencia
+cuando la composición tiene otra proporción. `data-artwork-width/height`
+conservan la geometría original para el aviso de reducción. No se aplica al
+editor, al enlace público, a impresión ni a la composición paginada.
+`tests/browser/exportFullBleed.html` verifica los píxeles de los cuatro bordes
+de archivos PNG/JPG/WebP generados por el exportador real a 1080×1920.
+
+PNG/JPG/WebP preparan una sola instancia de `ExportFontResources` por selección,
+con los mismos límites, validación y subconjuntos de glifos que el PDF. Antes
+de rasterizar, cada SVG recibe su propio `<style>` con los `@font-face` y archivos
+en data URI: cargar fuentes en el HTML del iframe no basta, porque html2canvas
+serializa el SVG como imagen aislada. Los iframes digitales también omiten las
+hojas externas completas (`skipFontLoading`). Un fallo de fuente aborta la
+preparación sin entregar archivos con una familia sustitutiva. El antiguo
+`browserPdfFonts.ts` conserva un alias compatible al recurso compartido.
+`tests/browser/exportFidelity.html` compara los píxeles de glifos de un PNG real
+con Canvas usando la familia original y verifica el fallo explícito de carga.
 
 Las configuraciones reutilizables elegidas por un usuario siguen perteneciendo a
 `ConfiguracionesExportacionDisenos` y las generaciones futuras deberán registrar

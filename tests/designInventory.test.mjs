@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { getDesignItems } from '../src/helpers/designInventory.ts'
 import { test } from 'node:test'
 import { GetDesignInventory } from '../src/data/useCases/GetDesignInventory.ts'
 import { loadDesignInventory } from '../src/data/repositories/supabase/designInventoryQuery.ts'
@@ -94,4 +95,11 @@ test('query errors are not replaced with demo inventory', async () => {
   const error = new Error('Denied')
   const { client } = clientWithPages([{ data: null, error }])
   await assert.rejects(loadDesignInventory(client, { designId: 'design', businessId: 'business', itemType: null, limit: null }), /Denied/)
+})
+test('selected design order wins over catalogue order without changing either source', () => {
+  const items = [{ id: 'c' }, { id: 'a' }, { id: 'disabled' }, { id: 'b' }]
+  const design = { hasInventory: true, inventoryProductIds: ['a', 'b', 'missing', 'c'] }
+  const before = structuredClone({ items, design })
+  assert.deepEqual(getDesignItems(design, items).map((item) => item.id), ['a', 'b', 'c'])
+  assert.deepEqual({ items, design }, before)
 })

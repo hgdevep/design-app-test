@@ -7,6 +7,7 @@ import type { PublicDesignBranding } from '../data/repositories/DesignRepository
 import { getExportCapabilities } from './designExport.ts'
 import { withExportDocument } from './browserExportResources.ts'
 import { downloadExportBlob } from './imageExportDelivery.ts'
+import { ExportFontResources } from './browserExportFonts.ts'
 
 export type BrowserDesignExportResult = 'DOWNLOADED' | { type: 'IMAGES_READY'; files: File[] }
 
@@ -29,22 +30,35 @@ export async function exportDesignInBrowser(design: Design, products: Item[], co
   }
   const files: File[] = []
   let bytes = 0
-  for (const [position, page] of pages.entries()) {
+  const fonts = new ExportFontResources(options.signal)
+  try {
+    options.onProgress?.('Preparando fuentes de la exportación')
+    await fonts.prepare(pages)
+    for (const [position, page] of pages.entries()) {
+      options.signal?.throwIfAborted()
+      options.onProgress?.(`Preparando imagen ${position + 1} de ${pages.length}`)
+      const blob = await rasterize(page.html, page, configuration.imageFormat, fonts, options.signal)
+      options.signal?.throwIfAborted()
+      bytes += blob.size
+      if (bytes > 64_000_000) throw new Error('Las imágenes superan el límite de memoria. Selecciona menos páginas.')
+      const suffix = configuration.composition === 'PAGINATED' ? `-${String(page.index + 1).padStart(2, '0')}` : ''
+      files.push(new File([blob], `${name}${suffix}.${configuration.imageFormat.toLowerCase()}`, { type: blob.type }))
+    }
     options.signal?.throwIfAborted()
-    options.onProgress?.(`Preparando imagen ${position + 1} de ${pages.length}`)
-    const blob = await rasterize(page.html, page, configuration.imageFormat, options.signal)
-    options.signal?.throwIfAborted()
-    bytes += blob.size
-    if (bytes > 64_000_000) throw new Error('Las imágenes superan el límite de memoria. Selecciona menos páginas.')
-    const suffix = configuration.composition === 'PAGINATED' ? `-${String(page.index + 1).padStart(2, '0')}` : ''
-    files.push(new File([blob], `${name}${suffix}.${configuration.imageFormat.toLowerCase()}`, { type: blob.type }))
-  }
-  options.signal?.throwIfAborted()
-  return { type: 'IMAGES_READY', files }
+    return { type: 'IMAGES_READY', files }
+  } finally { fonts.dispose() }
 }
 
-async function rasterize(html: string, size: { width: number; height: number }, format: DesignExportConfiguration['imageFormat'], signal?: AbortSignal): Promise<Blob> {
+async function rasterize(html: string, size: { width: number; height: number }, format: DesignExportConfiguration['imageFormat'], fonts: ExportFontResources, signal?: AbortSignal): Promise<Blob> {
   return withExportDocument(html, size, async (doc) => {
+    const css = fonts.embed(doc)
+    // html2canvas serializes SVG as an image. Document-level Google CSS is not
+    // available inside that image: every SVG must carry its own frozen fonts.
+    for (const svg of doc.querySelectorAll('svg')) {
+      const style = doc.createElementNS('http://www.w3.org/2000/svg', 'style')
+      style.textContent = css
+      svg.prepend(style)
+    }
     const canvas = await html2canvas(doc.body, {
       width: size.width, height: size.height, windowWidth: size.width, windowHeight: size.height,
       scale: 1, backgroundColor: '#ffffff', useCORS: true, logging: false,
@@ -56,5 +70,5 @@ async function rasterize(html: string, size: { width: number; height: number }, 
       if (blob.type !== mime) throw new Error('Tu navegador no soporta el tipo de imagen seleccionado. Prueba PNG.')
       return blob
     } finally { canvas.width = 0; canvas.height = 0 }
-  }, { signal })
+  }, { skipFontLoading: true, signal })
 }

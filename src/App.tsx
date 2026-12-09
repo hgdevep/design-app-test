@@ -238,6 +238,7 @@ function App() {
   const isDesignExportPath = path === RoutePath.DesignExport
   const isDesignExportPreviewPath = path === RoutePath.DesignExportPreview
   const isDesignExportSuccessPath = path === RoutePath.DesignExportSuccess
+  const isDesignDocumentPath = isBasicEditorPath || isDesignExportPath || isDesignExportPreviewPath
   const isKitsPath = path === RoutePath.Kits
   const isKitDetailPath = path === RoutePath.Kit
   const currentDesignId = getDesignId()
@@ -245,7 +246,7 @@ function App() {
   const itemsFetch = useFetch(
     () => getItems.execute(businessProfile?.id ?? ''),
     {
-      enabled: Boolean(session && businessProfile && (isInventoryListPath || isDesignDetailPath || isDesignInventoryPath || isBasicEditorPath || isDesignExportPath || isDesignExportPreviewPath || isDesignExportSuccessPath)),
+      enabled: Boolean(session && businessProfile && (isInventoryListPath || isDesignDetailPath || isDesignInventoryPath || isBasicEditorPath)),
       cacheKey: `${session?.user.id ?? 'anonymous'}:${businessProfile?.id ?? 'business'}:inventory`,
     },
   )
@@ -266,14 +267,14 @@ function App() {
   const designsFetch = useFetch(
     () => getDesigns.execute(businessProfile?.id ?? ''),
     {
-      enabled: Boolean(session && businessProfile && (isIndividualDesignsPath || isDesignDetailPath || isDesignInventoryPath || isDesignExportPath || isDesignExportPreviewPath || isDesignExportSuccessPath)),
+      enabled: Boolean(session && businessProfile && (isIndividualDesignsPath || isDesignDetailPath || isDesignInventoryPath || isDesignExportSuccessPath)),
       cacheKey: `${session?.user.id ?? 'anonymous'}:${businessProfile?.id ?? 'business'}:designs`,
     },
   )
   const viewedDesignFetch = useFetch(
     () => getDesign.execute(businessProfile?.id ?? '', currentDesignId ?? ''),
     {
-      enabled: Boolean(session && businessProfile && isBasicEditorPath && currentDesignId),
+      enabled: Boolean(session && businessProfile && isDesignDocumentPath && currentDesignId),
       cacheKey: `${session?.user.id ?? 'anonymous'}:${businessProfile?.id ?? 'business'}:basic-editor:${currentDesignId ?? 'none'}`,
     },
   )
@@ -281,7 +282,7 @@ function App() {
   const viewedInventoryFetch = useFetch(
     async () => ({ designId: viewedDesign?.id, items: await getDesignInventory.execute(viewedDesign) }),
     {
-      enabled: Boolean(session && isBasicEditorPath && viewedDesign?.hasInventory),
+      enabled: Boolean(session && isDesignDocumentPath && viewedDesign?.hasInventory),
       cacheKey: `${session?.user.id ?? 'anonymous'}:design-view-inventory:${viewedDesign?.id ?? 'none'}:${viewedDesign?.uniqueProductService}:${viewedDesign?.inventoryType}:${viewedDesign?.uniqueItemType}`,
     },
   )
@@ -334,7 +335,7 @@ function App() {
       cacheKey: `${session?.user.id ?? 'anonymous'}:${businessProfile?.id ?? 'business'}:design-kits`,
     },
    )
-   const currentDesign = isBasicEditorPath ? viewedDesign : designsFetch.data?.find((design) => design.id === currentDesignId)
+    const currentDesign = isDesignDocumentPath ? viewedDesign : designsFetch.data?.find((design) => design.id === currentDesignId)
    const exportBranding = businessProfile ? {
      fonts: businessProfile.availableFonts, typography: businessProfile.visualIdentity.typography,
      colors: [...businessProfile.visualIdentity.colors].sort((a, b) => a.order - b.order).map((color) => color.value),
@@ -350,13 +351,10 @@ function App() {
    // Cards, validation, preview and download must all receive the same source.
    const exportDesign = currentDesign ? withTemplateExportConfiguration(currentDesign, exportConfigurationFetch.data) : null
    const loadedDesignInventory = viewedInventoryFetch.data
-   const currentDesignInventoryType = currentDesign?.previewDocument?.configuration.inventoryType ?? currentDesign?.inventoryType
-   const currentDesignItems = isBasicEditorPath
-      ? loadedDesignInventory && loadedDesignInventory.designId === currentDesign?.id
-        ? loadedDesignInventory.items
-        : currentDesign?.previewDocument?.configuration.hasInventory && itemsFetch.data
-          ? itemsFetch.data.filter((item) => currentDesignInventoryType === 'SERVICES' ? item.tipo === 'SERVICE' : currentDesignInventoryType === 'PRODUCTS' ? item.tipo === 'PRODUCT' : true)
-          : []
+    const currentDesignItems = isDesignDocumentPath
+       ? loadedDesignInventory && loadedDesignInventory.designId === currentDesign?.id
+         ? loadedDesignInventory.items
+         : []
      : currentDesign ? getDesignItems(currentDesign, itemsFetch.data ?? []) : []
   const currentDesignSingleItem = currentDesign?.uniqueProductService
     ? (itemsFetch.data ?? []).find((item) => item.id === currentDesign.inventoryProductIds[0]) ?? null
@@ -407,12 +405,12 @@ function App() {
   if (isPaymentPath && paymentBanksFetch.error) return <DataError title="No se pudieron cargar los bancos" message={paymentBanksFetch.error.message} />
   if (isPaymentPath && paymentMethodsFetch.error) return <DataError title="No se pudieron cargar los métodos de pago" message={paymentMethodsFetch.error.message} />
   if (isPaymentPath && (paymentBanksFetch.isLoading || paymentMethodsFetch.isLoading)) return <BusinessProfileSkeleton variant="edit" />
-  if (isBasicEditorPath && viewedDesignFetch.error) return <DataError title="No se pudo cargar el diseño" message={viewedDesignFetch.error.message} />
-  if (isBasicEditorPath && viewedDesignFetch.isLoading) return <DesignsSkeleton />
-  if (isBasicEditorPath && !viewedDesign) return <DataError title="No se encontró el diseño" message="Este diseño no está disponible para tu negocio." />
+  if (isDesignDocumentPath && viewedDesignFetch.error) return <DataError title="No se pudo cargar el diseño" message={viewedDesignFetch.error.message} />
+  if (isDesignDocumentPath && viewedDesignFetch.isLoading) return <DesignsSkeleton />
+  if (isDesignDocumentPath && !viewedDesign) return <DataError title="No se encontró el diseño" message="Este diseño no está disponible para tu negocio." />
   if (isBasicEditorPath && !viewedDesign?.document) return <DataError title="Documento no disponible" message="Este diseño no tiene un documento JSON editable." />
-  if (isBasicEditorPath && viewedDesign?.hasInventory && viewedInventoryFetch.error) return <DataError title="No se pudo cargar el inventario del diseño" message={viewedInventoryFetch.error.message} />
-  if (isBasicEditorPath && viewedDesign?.hasInventory && (viewedInventoryFetch.isLoading || viewedInventoryFetch.data?.designId !== viewedDesign.id)) return <DesignsSkeleton />
+  if (isDesignDocumentPath && viewedDesign?.hasInventory && viewedInventoryFetch.error) return <DataError title="No se pudo cargar el inventario del diseño" message={viewedInventoryFetch.error.message} />
+  if (isDesignDocumentPath && viewedDesign?.hasInventory && (viewedInventoryFetch.isLoading || viewedInventoryFetch.data?.designId !== viewedDesign.id)) return <DesignsSkeleton />
   if ((path === RoutePath.BusinessProfilePaymentMethod || path === RoutePath.BusinessProfilePaymentMethodEdit) && !currentPaymentMethod) return <DataError title="No se encontró el método de pago" message="Este método ya no está disponible." />
   if (isInventoryPath && businessError) return <DataError message={businessError} />
   if (isInventoryPath && !businessProfile) return <InventorySkeleton />
@@ -420,11 +418,11 @@ function App() {
   if (isInventoryListPath && itemsFetch.isLoading) return <InventorySkeleton />
   if (isInventoryPath && categoriesFetch.isLoading) return <InventorySkeleton />
   if (isInventoryItemPath && itemFetch.isLoading) return <InventorySkeleton />
-     if ((isIndividualDesignsPath || isDesignDetailPath || isDesignInventoryPath || isDesignExportPath || isDesignExportPreviewPath || isDesignExportSuccessPath) && designsFetch.error) return <DataError title="No se pudieron cargar los diseños" message={designsFetch.error.message} />
-     if ((isIndividualDesignsPath || isDesignDetailPath || isDesignInventoryPath || isDesignExportPath || isDesignExportPreviewPath || isDesignExportSuccessPath) && designsFetch.isLoading) return <DesignsSkeleton />
-    if ((isDesignDetailPath || isDesignExportPath || isDesignExportPreviewPath || isDesignExportSuccessPath) && designsFetch.data && !currentDesign) return <DataError title="No se encontró el diseño" message="Este diseño no está disponible para tu negocio." />
-     if ((isDesignDetailPath || isDesignInventoryPath || isDesignExportPath || isDesignExportPreviewPath || isDesignExportSuccessPath) && itemsFetch.error) return <DataError title="No se pudieron cargar los productos" message={itemsFetch.error.message} />
-     if ((isDesignDetailPath || isDesignInventoryPath || isDesignExportPath || isDesignExportPreviewPath || isDesignExportSuccessPath) && itemsFetch.isLoading) return <DesignsSkeleton />
+      if ((isIndividualDesignsPath || isDesignDetailPath || isDesignInventoryPath || isDesignExportSuccessPath) && designsFetch.error) return <DataError title="No se pudieron cargar los diseños" message={designsFetch.error.message} />
+      if ((isIndividualDesignsPath || isDesignDetailPath || isDesignInventoryPath || isDesignExportSuccessPath) && designsFetch.isLoading) return <DesignsSkeleton />
+     if ((isDesignDetailPath || isDesignExportSuccessPath) && designsFetch.data && !currentDesign) return <DataError title="No se encontró el diseño" message="Este diseño no está disponible para tu negocio." />
+      if ((isDesignDetailPath || isDesignInventoryPath) && itemsFetch.error) return <DataError title="No se pudieron cargar los productos" message={itemsFetch.error.message} />
+      if ((isDesignDetailPath || isDesignInventoryPath) && itemsFetch.isLoading) return <DesignsSkeleton />
   if ((isKitsPath || isKitDetailPath) && kitsFetch.error) return <DataError title="No se pudieron cargar los kits" message={kitsFetch.error.message} />
   if ((isKitsPath || isKitDetailPath) && kitsFetch.isLoading) return <DesignsSkeleton />
   if (isKitDetailPath && kitsFetch.data && !currentKit) return <DataError title="No se encontró el kit" message="Este kit no está disponible para tu negocio." />

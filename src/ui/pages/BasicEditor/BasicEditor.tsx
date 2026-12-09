@@ -3,15 +3,16 @@ import { ArrowLeft2, Export, Eye, Image, Maximize7, MoreH, Package, Palette, Qr,
 import type { BusinessProfile } from '@/data/entities/BusinessProfile'
 import type { Design } from '@/data/entities/Design'
 import type { Item } from '@/data/entities/Item'
-import type { TemplateData, TemplateDocument, TemplateInventoryItem } from '@/data/entities/DesignTemplate'
-import { buildDesignArtwork, buildGoogleFontStylesheetUrl } from '@/helpers/designDocument'
+import type { TemplateData, TemplateDocument, TemplateImageOverride, TemplateInventoryItem } from '@/data/entities/DesignTemplate'
+import { buildDesignArtwork, buildGoogleFontStylesheetUrl, mobileDesignArtworkOptions } from '@/helpers/designDocument'
 import { resetDesignColors, resetDesignImage, resetDesignLogo, resetDesignTextColors, resetDesignTextScales, resetDesignTypography, updateDesignBranding } from '@/helpers/designBranding'
-import { isRecord, templateValue } from '@/helpers/templateDocument'
+import { isRecord } from '@/helpers/templateDocument'
 import { applyCategoryInventory } from '@/helpers/templatePublication'
+import { applyDesignImageOverrides, getEditableDesignImages, isSvgImage } from '@/helpers/designImages'
 import { useBasicEditorDocument } from './useBasicEditorDocument'
 import { BrandColorSheet } from './BrandColorSheet'
 import { TextSettingsSheet } from './TextSettingsSheet'
-import { getEditableDesignImages, ImageSettingsSheet } from './ImageSettingsSheet'
+import { ImageSettingsSheet } from './ImageSettingsSheet'
 import { PositionSheet } from './PositionSheet'
 import { InventorySheet } from './InventorySheet'
 import { ShareSheet } from './ShareSheet'
@@ -63,12 +64,19 @@ export function BasicEditor({ design, business, products, inventoryItems, onSave
   const textScales = editor.document.brandOverrides?.textScales ?? {}
   const defaultTextColors = getTextColorDefaults(editor.document, businessColors)
   const textColors = { ...defaultTextColors, ...editor.document.brandOverrides?.textColors }
-  const editableImages = useMemo(() => getEditableDesignImages(editor.document.layers).map((image) => {
-    const override = editor.document.brandOverrides?.imageOverrides?.[image.id]
-    const binding = image.url.match(/\{\{\s*([^{}]+?)\s*\}\}/)?.[1]
-    const resolved = binding ? templateValue(design.previewDocument?.sampleData ?? {}, binding) : undefined
-    return { ...image, url: override?.url ?? (typeof resolved === 'string' ? resolved : image.url) }
-  }), [editor.document, design.previewDocument])
+  const editableImages = getEditableDesignImages(editor.document, {
+    ...design.previewDocument?.sampleData,
+    brand: { ...sampleBrand, ...Object.fromEntries((storedPalette.length ? storedPalette : businessColors).map((color, index) => [`color${index}`, color])) },
+  })
+  const changeImage = (layerId: string, patch: TemplateImageOverride) => {
+    const image = editableImages.find((entry) => entry.id === layerId)
+    if (!image || (patch.url !== undefined && !image.replaceable) || (patch.tint !== undefined && !image.isSvg)) return
+    const override = { ...editor.document.brandOverrides?.imageOverrides?.[layerId], ...patch }
+    if (patch.url !== undefined && !isSvgImage(patch.url)) delete override.tint
+    editor.change(updateDesignBranding(editor.document, {
+      imageOverrides: { ...editor.document.brandOverrides?.imageOverrides, [layerId]: override },
+    }))
+  }
   const logoUrl = editor.document.brandOverrides?.logoUrl !== undefined ? editor.document.brandOverrides.logoUrl : business.visualIdentity.logoUrl
   const logos = useMemo(() => business.resources.filter((resource) => resource.type === 'LOGO' && resource.status === 'ACTIVE').sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary) || a.order - b.order), [business.resources])
   const fontsUrl = buildGoogleFontStylesheetUrl(business.availableFonts)
@@ -77,11 +85,12 @@ export function BasicEditor({ design, business, products, inventoryItems, onSave
     const options = {
       products, fonts: business.availableFonts, typography: business.visualIdentity.typography,
       colors: businessColors, businessName: business.name, logoUrl: business.visualIdentity.logoUrl,
-      useBusinessBranding: true,
+       useBusinessBranding: true,
+       fitInventoryToContainer: true,
     }
     return {
       reference: buildDesignArtwork(current, { ...options, svgIdPrefix: 'basic-reference' }),
-       mobile: buildDesignArtwork(current, { ...options, fontScale: 1.5, logoScale: 1.1, mobileResponsive: true, svgIdPrefix: 'basic-mobile' }),
+        mobile: buildDesignArtwork(current, { ...options, ...mobileDesignArtworkOptions, svgIdPrefix: 'basic-mobile' }),
     }
   }, [design, editor.document, products, business, businessColors])
   const positionDocument = useMemo(() => applyImageOverrides(editor.document), [editor.document])
@@ -160,12 +169,9 @@ export function BasicEditor({ design, business, products, inventoryItems, onSave
       {panel === 'images' && <ImageSettingsSheet
         images={editableImages}
         overrides={editor.document.brandOverrides?.imageOverrides ?? {}}
-        onImage={(layerId, url) => editor.change(updateDesignBranding(editor.document, { imageOverrides: { ...editor.document.brandOverrides?.imageOverrides, [layerId]: { url, scale: editor.document.brandOverrides?.imageOverrides?.[layerId]?.scale ?? 1 } } }))}
-         onScale={(layerId, scale) => {
-           const current = editor.document.brandOverrides?.imageOverrides?.[layerId]
-           const source = editableImages.find((image) => image.id === layerId)
-           if (current || source) editor.change(updateDesignBranding(editor.document, { imageOverrides: { ...editor.document.brandOverrides?.imageOverrides, [layerId]: { url: current?.url ?? source?.url ?? '', scale } } }))
-         }}
+        onImage={(layerId, url) => changeImage(layerId, { url })}
+        onScale={(layerId, scale) => changeImage(layerId, { scale })}
+        onTint={(layerId, tint) => changeImage(layerId, { tint })}
         onReset={(layerId) => editor.change(resetDesignImage(editor.document, layerId))}
         onClose={() => setPanel(null)}
       />}
@@ -224,23 +230,20 @@ function resetPositions(document: TemplateDocument, template: TemplateDocument):
 }
 
 function applyImageOverrides(document: TemplateDocument): TemplateDocument {
-  const overrides = document.brandOverrides?.imageOverrides
+  const withImages = applyDesignImageOverrides(document)
   const logoScale = document.brandOverrides?.logoScale ?? 1
   const textScales = document.brandOverrides?.textScales ?? {}
   const update = (layers: TemplateDocument['layers']): TemplateDocument['layers'] => layers.map((layer) => {
-    const override = overrides?.[layer.id]
     const isLogo = layer.type === 'image' && (layer.isLogo === true || /\{\{\s*brand\.(logo|logoUrl)\s*\}\}/.test(layer.src ?? ''))
     const role = layer.fontRole === 'title' || layer.fontRole === 'subtitle' || layer.fontRole === 'body'
       ? layer.fontRole
       : layer.fontFamily?.match(/\{\{\s*brand\.(title|subtitle|body)Font\s*\}\}/)?.[1] as 'title' | 'subtitle' | 'body' | undefined
     const textScale = layer.type === 'text' && role ? textScales[role] ?? 1 : 1
-    const updated = override && layer.type === 'image' ? { ...layer, src: override.url } : layer
-    const imageScale = override?.scale ?? 1
-    const scaled = isLogo || override ? { ...updated, scaleX: (updated.scaleX ?? 1) * (isLogo ? logoScale : imageScale), scaleY: (updated.scaleY ?? 1) * (isLogo ? logoScale : imageScale) } : updated
+    const scaled = isLogo ? { ...layer, scaleX: (layer.scaleX ?? 1) * logoScale, scaleY: (layer.scaleY ?? 1) * logoScale } : layer
     const textScaled = textScale !== 1 && scaled.type === 'text' ? { ...scaled, fontSize: (scaled.fontSize ?? 32) * textScale } : scaled
     return textScaled.children ? { ...textScaled, children: update(textScaled.children) } : textScaled
   })
-  return { ...document, layers: update(document.layers) }
+  return { ...withImages, layers: update(withImages.layers) }
 }
 
 function getTextColorDefaults(document: TemplateDocument, businessColors: string[]): Record<'title' | 'subtitle' | 'body' | 'price', string> {

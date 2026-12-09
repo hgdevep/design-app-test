@@ -156,9 +156,34 @@ test('mobile typography grows nested text and recalculates list rows without mod
   const mobile = renderTemplateDocument(source, data, { fontScale: 1.5 })
   assert.match(reference, /font-size="25"/)
   assert.match(mobile, /font-size="37.5"/)
-  assert.match(reference, /translate\(0 35\)/)
-  assert.match(mobile, /translate\(0 47.5\)/)
+  assert.match(reference, /translate\(0 43.75\)/)
+  assert.match(mobile, /translate\(0 60.625\)/)
   assert.deepEqual(source, original)
+})
+
+test('SVG wrapping expands fixed text boxes and list rows at reference and mobile sizes', () => {
+  for (const inheritedWidth of [false, true]) {
+    const source = document([{
+      id: 'items', type: 'list', source: '{{items}}', x: 0, y: 0,
+      width: 120, height: 'auto', rowHeight: 40, gap: 10,
+      children: [text('name', '{{item.name}}', {
+        width: 120, height: 20, fontSize: 20, lineHeight: 1,
+      })],
+    }])
+    if (inheritedWidth) delete source.layers[0].children[0].width
+    const original = structuredClone(source)
+    for (const fontScale of [1, 1.5]) {
+      const svg = renderTemplateDocument(source, { items: [
+        { name: 'Palabras con muchas letras largas' }, { name: 'Siguiente' },
+      ] }, { fontScale })
+      const firstText = svg.match(/<text[^>]*>([\s\S]*?)<\/text>/)[1]
+      const lineCount = (firstText.match(/<tspan/g) ?? []).length
+      const expectedY = Math.max(40, (lineCount + 0.35) * 20 * fontScale) + 10
+      assert.ok(expectedY > 50, 'This content must exceed the configured row height')
+      assert.ok(svg.includes(`translate(0 ${expectedY})`), 'Next item starts after all rendered lines')
+    }
+    assert.deepEqual(source, original)
+  }
 })
 
 test('only device views opt into mobile typography, using screen-only media queries', () => {

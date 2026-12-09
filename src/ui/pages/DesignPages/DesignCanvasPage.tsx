@@ -38,7 +38,7 @@ export function DesignCanvasPage({ design, products, paymentMethods, businessNam
 
   return (
     <main className="relative h-[100dvh] overflow-hidden bg-paper">
-      <iframe title={`Diseño completo: ${design.name}`} srcDoc={buildDesignDocument(design, { products, fonts, typography, colors, businessName, logoUrl, useBusinessBranding: true, mobileTypography: true, hideScroll: true, includePaymentSpace: canShowPaymentMethods })} sandbox="" className="h-full w-full border-0 bg-paper" />
+      <iframe title={`Diseño completo: ${design.name}`} srcDoc={buildDesignDocument(design, { products, fonts, typography, colors, businessName, logoUrl, useBusinessBranding: true, mobileTypography: true, fitInventoryToContainer: true, hideScroll: true, includePaymentSpace: canShowPaymentMethods })} sandbox="" className="h-full w-full border-0 bg-paper" />
       <button type="button" onClick={onBack} aria-label="Volver al detalle" title="Volver al detalle" className="absolute left-4 top-4 z-10 rounded-xl border border-ink/20 bg-paper/90 p-3 text-ink shadow-sm backdrop-blur transition hover:bg-paper sm:left-8 sm:top-8">
         <ArrowLeft2 size={18} weight="Outline" aria-hidden />
       </button>

@@ -62,6 +62,8 @@ export interface TemplateLayer {
   productSlot?: number
 }
 
+export type TemplateImageOverride = { url?: string; scale?: number; tint?: string }
+
 export interface TemplateBrandOverrides {
   backgroundColor?: string
   colors?: string[]
@@ -70,7 +72,7 @@ export interface TemplateBrandOverrides {
   typography?: Partial<Record<'title' | 'subtitle' | 'body', string | null>>
   textScales?: Partial<Record<'title' | 'subtitle' | 'body', number>>
   textColors?: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>
-  imageOverrides?: Record<string, { url: string; scale: number }>
+  imageOverrides?: Record<string, TemplateImageOverride>
 }
 
 /** Omitted/null means no business limit; source data is never truncated in storage. */

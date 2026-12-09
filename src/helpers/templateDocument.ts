@@ -1,4 +1,4 @@
-import type { TemplateBrandOverrides, TemplateData, TemplateDocument, TemplateInventoryLimits, TemplateLayer, TemplateValue } from '../data/entities/DesignTemplate.ts'
+import type { TemplateBrandOverrides, TemplateData, TemplateDocument, TemplateImageOverride, TemplateInventoryLimits, TemplateLayer, TemplateValue } from '../data/entities/DesignTemplate.ts'
 import { fitAdaptiveTextGroup, isAdaptiveTextGroup, type MeasureTemplateText } from './templateText.ts'
 
 const layerTypes = new Set(['text', 'rect', 'circle', 'image', 'repeat', 'list', 'group', 'polygon', 'line'])
@@ -73,12 +73,19 @@ export function parseTemplateBrandOverrides(value: unknown): TemplateBrandOverri
   }
   if (value.imageOverrides !== undefined) {
     if (!isRecord(value.imageOverrides)) throw new Error('Las imágenes personalizadas deben ser un objeto.')
-    const images: Record<string, { url: string; scale: number }> = {}
+    const images: Record<string, TemplateImageOverride> = {}
     for (const [id, raw] of Object.entries(value.imageOverrides)) {
-      if (!isRecord(raw) || typeof raw.url !== 'string' || !safeImageSource(raw.url) || typeof raw.scale !== 'number' || !Number.isFinite(raw.scale) || raw.scale < 0.5 || raw.scale > 2) {
+      if (!isRecord(raw)
+        || (raw.url !== undefined && (typeof raw.url !== 'string' || !safeImageSource(raw.url)))
+        || (raw.scale !== undefined && (typeof raw.scale !== 'number' || !Number.isFinite(raw.scale) || raw.scale < 0.5 || raw.scale > 2))
+        || (raw.tint !== undefined && (typeof raw.tint !== 'string' || !/^#[\da-f]{6}$/i.test(raw.tint)))) {
         throw new Error('La personalización de imagen no es válida.')
       }
-      images[id] = { url: raw.url, scale: raw.scale }
+      images[id] = {
+        ...(raw.url !== undefined ? { url: raw.url as string } : {}),
+        ...(raw.scale !== undefined ? { scale: raw.scale as number } : {}),
+        ...(raw.tint !== undefined ? { tint: raw.tint as string } : {}),
+      }
     }
     result.imageOverrides = images
   }
@@ -230,6 +237,8 @@ export interface RenderTemplateLayer extends TemplateLayer {
   children?: RenderTemplateLayer[]
   /** Original document id. Expanded list instances keep a unique `id`. */
   sourceId?: string
+  /** Original fixed container height, before content expansion (render-only). */
+  containerHeight?: number
 }
 
 /** Adapt inventory records to template aliases without changing stored data. */
@@ -266,7 +275,7 @@ function inventoryContext(data: TemplateData): TemplateData {
 }
 
 /** Bounds expansion so a large inventory cannot freeze the editor. */
-export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData, options: { preserveLogoBindings?: boolean; preserveTextBindings?: boolean; preserveImageBindings?: boolean; measureTextHeight?: (layer: TemplateLayer) => number; measureTextSize?: MeasureTemplateText; availableWidth?: number; strictInventory?: boolean } = {}): RenderTemplateLayer[] {
+export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData, options: { preserveLogoBindings?: boolean; preserveTextBindings?: boolean; preserveImageBindings?: boolean; measureTextHeight?: (layer: TemplateLayer, availableWidth: number) => number; measureTextSize?: MeasureTemplateText; availableWidth?: number; strictInventory?: boolean; fitInventoryToContainer?: boolean } = {}): RenderTemplateLayer[] {
   let budget = options.strictInventory ? 20000 : 2000
   const spend = () => {
     if (--budget >= 0) return true
@@ -278,6 +287,7 @@ export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData
     for (const entry of entries) {
       if (!spend()) break
       const layer = { ...entry, id: prefix + entry.id, sourceId: entry.id } as RenderTemplateLayer
+      if (options.fitInventoryToContainer && entry.children && typeof entry.height === 'number') layer.containerHeight = entry.height
       for (const [key, value] of Object.entries(entry)) {
         // Keep logo bindings visible in the authoring canvas. A customer logo
         // is account data, not an editor demo asset; the final renderer will
@@ -291,14 +301,14 @@ export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData
         layer.fontFamily = String(templateValue(context, `brand.${entry.fontRole}Font`) ?? entry.fontFamily ?? 'Inter')
       }
       if (entry.type === 'text' && options.measureTextHeight) {
-        layer.height = Math.max(typeof entry.height === 'number' ? entry.height : 0, options.measureTextHeight(layer))
+        layer.height = Math.max(typeof entry.height === 'number' ? entry.height : 0, options.measureTextHeight(layer, availableWidth))
       }
       if (entry.type === 'repeat' || entry.type === 'list') {
         const sourceItems = repeatItems(entry.source ?? '', context)
         if (options.strictInventory && sourceItems.length > 1000) throw new Error('Paginación: máximo de 1.000 filas por lista.')
         const items = options.strictInventory || entry.limit == null ? sourceItems : sourceItems.slice(0, entry.limit)
         const columns = entry.type === 'list' ? 1 : Math.max(1, entry.columns ?? 1)
-        const gap = entry.gap ?? 16
+        const gap = Math.max(0, entry.gap ?? 16)
         const listWidth = typeof entry.width === 'number' ? entry.width : 800
         const cellWidth = (listWidth - gap * (columns - 1)) / columns
         layer.type = 'group'
@@ -315,7 +325,9 @@ export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData
           }
           const children = expand(entry.children ?? [], scoped, `${layer.id}:${index}:`, cellWidth)
           if (entry.layout === 'flow') layoutFlow(children, entry.direction ?? 'vertical', Number(entry.itemTemplateGap ?? 8))
-          const rowHeight = hasAdaptiveText(children) ? Math.max(entry.rowHeight ?? 0, contentHeight(children)) : entry.rowHeight ?? contentHeight(children)
+          // A saved row height is a minimum, never permission to overlap the
+          // following item when real text, nested groups or lists grow.
+          const rowHeight = Math.max(entry.rowHeight ?? 0, contentHeight(children))
           if (index % columns === 0 && index > 0) {
             rowY += currentRowHeight + gap
             currentRowHeight = 0

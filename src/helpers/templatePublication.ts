@@ -33,7 +33,8 @@ export function configureTemplateInventory(data: TemplateData, config: Pick<Desi
     return Array.isArray(value) ? value.filter(isRecord) as TemplateData[] : []
   }
   const groups = records('product.productWithCategories')
-  const inventory = records('inventory.inventoryLists')
+  const inventory = Array.isArray(templateValue(data, 'inventory.inventoryList'))
+    ? records('inventory.inventoryList') : records('inventory.inventoryLists')
   let products = records('product.productList')
   if (!products.length) products = records('product.productLists')
   if (!products.length) products = groups.flatMap((group) => Array.isArray(group.products) ? group.products.flatMap((item) => isRecord(item) ? [{
@@ -67,6 +68,7 @@ export function configureTemplateInventory(data: TemplateData, config: Pick<Desi
   assign('service.serviceList', services)
   assign('service.serviceLists', services)
   assign('inventory.inventoryLists', [...products, ...services])
+  assign('inventory.inventoryList', [...products, ...services])
   if (config.uniqueItemType === 'PRODUCT' && products[0]) next.product = { ...(next.product as TemplateData), ...products[0] }
   if (config.uniqueItemType === 'SERVICE' && services[0]) next.service = { ...(next.service as TemplateData), ...services[0] }
   return next

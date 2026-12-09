@@ -6,6 +6,7 @@ import { contrastTextColor } from './imageTone.ts'
 import { isRecord, parseTemplateBrandOverrides } from './templateDocument.ts'
 import { applyCategoryInventory } from './templatePublication.ts'
 import { escapeMarkup, renderTemplateDocument } from './templateRenderer.ts'
+import { applyDesignImageOverrides } from './designImages.ts'
 
 type DesignDocumentOptions = {
   products?: Item[]
@@ -26,7 +27,14 @@ type DesignDocumentOptions = {
   textColors?: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>
   svgIdPrefix?: string
   pageLayout?: (document: TemplateDocument) => TemplateDocument[]
+  fitInventoryToContainer?: boolean
+  canvasSize?: { width: number; height: number }
 }
+
+/** One mobile composition for BasicEditor, public devices and single-page digital output. */
+export const mobileDesignArtworkOptions = {
+  fontScale: 1.5, logoScale: 1.1, mobileResponsive: true, fitInventoryToContainer: true,
+} as const
 
 export function buildDesignArtwork(design: Design, options: DesignDocumentOptions = {}): string {
   let document = options.preview
@@ -89,14 +97,7 @@ export function buildDesignArtwork(design: Design, options: DesignDocumentOption
       }
     }
     if (overrides.imageOverrides) {
-      const applyImages = (layers: TemplateDocument['layers']): TemplateDocument['layers'] => layers.map((layer) => {
-        const override = overrides.imageOverrides?.[layer.id]
-        const updated = override && layer.type === 'image'
-          ? { ...layer, src: override.url, scaleX: (layer.scaleX ?? 1) * override.scale, scaleY: (layer.scaleY ?? 1) * override.scale }
-          : layer
-        return updated.children ? { ...updated, children: applyImages(updated.children) } : updated
-      })
-      document = { ...document, layers: applyImages(document.layers) }
+      document = applyDesignImageOverrides(document)
     }
   }
   data.brand = brand
@@ -115,14 +116,16 @@ export function buildDesignArtwork(design: Design, options: DesignDocumentOption
   }
   const overrides = !options.preview ? parseTemplateBrandOverrides(document.brandOverrides ?? {}) : null
   try {
-  return renderTemplateDocument(document, data, {
+    return renderTemplateDocument(document, data, {
       fontScale: options.fontScale,
       logoScale: (overrides?.logoScale ?? 1) * (options.logoScale ?? 1),
       textScales: overrides?.textScales ?? options.textScales,
       textColors: overrides?.textColors ?? options.textColors,
-    idPrefix: options.svgIdPrefix,
-    mobileResponsive: options.mobileResponsive,
-    pageLayout: options.pageLayout,
+      idPrefix: options.svgIdPrefix,
+      mobileResponsive: options.mobileResponsive,
+      pageLayout: options.pageLayout,
+      fitInventoryToContainer: options.fitInventoryToContainer,
+      canvasSize: options.canvasSize,
     })
   }
   catch (error) {
@@ -145,7 +148,7 @@ export function buildDesignDocument(design: Design, options: DesignDocumentOptio
     : '#FFFFFF'
   const html = buildDesignArtwork(design, { ...options, svgIdPrefix: `${prefix}-reference` })
   const responsive = options.mobileTypography && !options.preview
-  const mobileHtml = responsive ? buildDesignArtwork(design, { ...options, fontScale: 1.5, logoScale: 1.1, mobileResponsive: true, svgIdPrefix: `${prefix}-mobile` }) : ''
+  const mobileHtml = responsive ? buildDesignArtwork(design, { ...options, ...mobileDesignArtworkOptions, svgIdPrefix: `${prefix}-mobile` }) : ''
   const artwork = responsive
     ? `<div class="design-artwork-default">${html}</div><div class="design-artwork-mobile">${mobileHtml}</div>`
     : html

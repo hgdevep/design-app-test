@@ -2,7 +2,7 @@ import type { BusinessFont, BusinessTypography } from '../data/entities/Business
 import type { Design } from '../data/entities/Design.ts'
 import type { DesignExportConfiguration } from '../data/entities/DesignExport.ts'
 import type { Item } from '../data/entities/Item.ts'
-import { buildDesignArtwork, buildDesignDocument } from './designDocument.ts'
+import { buildDesignArtwork, buildDesignDocument, mobileDesignArtworkOptions } from './designDocument.ts'
 import { getExportCapabilities, getExportDimensions, getExportGrid, validateExportConfiguration } from './designExport.ts'
 import { escapeMarkup } from './templateRenderer.ts'
 import type { PublicDesignBranding } from '../data/repositories/DesignRepository.ts'
@@ -70,7 +70,8 @@ export function getExportOutputPages(pages: ExportPage[], configuration: DesignE
 /** Advisory only: a long poster/label must never silently turn into a paginated document. */
 export function getExportFitWarning(pages: ExportPage[], configuration: DesignExportConfiguration): string | null {
   if (configuration.composition !== 'SINGLE_PAGE' || !pages[0]) return null
-  const match = pages[0].html.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/)
+  const match = pages[0].html.match(/data-artwork-width="([\d.]+)" data-artwork-height="([\d.]+)"/)
+    ?? pages[0].html.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/)
   if (!match) return null
   const sourceAspect = Number(match[1]) / Number(match[2])
   const targetAspect = configuration.width / configuration.height
@@ -113,7 +114,8 @@ function buildSingleExportDocument(design: Design, products: Item[], configurati
   const pageWidth = repeated ? grid.width : cellWidth
   const pageHeight = repeated ? grid.height : cellHeight
   const options = { ...branding, products, fonts, typography, useBusinessBranding: true }
-  const artwork = buildDesignArtwork(design, { ...options, svgIdPrefix: 'export-cell' })
+  const artwork = buildDesignArtwork(design, { ...options, ...(!isPrint ? mobileDesignArtworkOptions : {}), svgIdPrefix: 'export-cell',
+    canvasSize: isPrint ? undefined : piece })
   if (!artwork.startsWith('<svg')) throw new Error('No se pudo renderizar el documento JSON del diseño.')
   const radius = isPrint ? configuration.shape === 'CIRCLE' ? '50%' : configuration.shape === 'ROUNDED' ? '12%' : '0' : '0'
   const cells = Array.from({ length: repeated ? grid.count : 1 }, (_, index) => {

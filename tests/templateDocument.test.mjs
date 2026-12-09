@@ -105,6 +105,62 @@ test('adaptive banners treat fixed repeater row heights as minima to avoid overl
   assert.ok(result.height >= result.children[1].y + result.children[1].height)
 })
 
+test('product, service and inventory rows use their full content height instead of a fixed step', () => {
+  for (const path of ['product.productList', 'product.productLists', 'service.serviceList', 'service.serviceLists', 'inventory.inventoryList', 'inventory.inventoryLists']) {
+    for (const type of ['list', 'repeat']) {
+      const source = parseTemplateDocument(doc([{
+        id: 'inventory', type, source: `{{${path}}}`, x: 0, y: 0, width: 570,
+        height: 'auto', rowHeight: 180, gap: 12, layout: 'flow', direction: 'horizontal',
+        itemTemplateGap: 22,
+        children: [
+          { id: 'star', type: 'polygon', x: 0, y: 0, width: 28, height: 28 },
+          { id: 'content', type: 'group', x: 0, y: 0, width: 520, height: 'auto',
+            layout: 'flow', gap: 10, children: [
+              { ...text('title', '{{item.title}}'), width: 520, height: 'auto', fontSize: 72, lineHeight: 1.15 },
+              { ...text('price', '{{item.price}}'), width: 520, height: 'auto', fontSize: 93, lineHeight: 1.1 },
+            ] },
+        ],
+      }]))
+      const original = structuredClone(source)
+      const [expanded] = expandTemplateLayers(source.layers, { [path]: [
+        { title: 'Lecturas de tarot intuitivo', price: '$15.00' },
+        { title: 'Sesiones de relajación y sanación angelical', price: '$20.00' },
+        { title: 'Masaje Holístico relajante', price: '$25.00' },
+      ] })
+      for (const [index, row] of expanded.children.entries()) {
+        const content = row.children[1]
+        assert.equal(content.x, 50, 'The decorative star stays beside the content')
+        assert.ok(row.height >= content.y + content.height, `${path} must contain the full name and price`)
+        assert.ok(row.height >= 180)
+        if (index) {
+          const previous = expanded.children[index - 1]
+          assert.ok(row.y >= previous.y + previous.height + 12, `${path} rows must not overlap`)
+        }
+      }
+      const last = expanded.children.at(-1)
+      assert.equal(expanded.height, last.y + last.height)
+      assert.deepEqual(source, original)
+    }
+  }
+})
+
+test('repeater grids reserve the tallest item per row and never use negative vertical gaps', () => {
+  const [expanded] = expandTemplateLayers([{
+    id: 'grid', type: 'repeat', source: '{{items}}', x: 0, y: 0, width: 600,
+    height: 'auto', columns: 2, rowHeight: 50, gap: -10,
+    children: [{ ...text('title', '{{item.title}}'), width: 100, height: 'auto', fontSize: 40 }],
+  }], { items: [
+    { title: 'Nombre muy largo que necesita varias líneas' }, { title: 'Dos' },
+    { title: 'Tres' }, { title: 'Cuatro' },
+  ] })
+  const [first, second, third, fourth] = expanded.children
+  assert.equal(first.y, second.y)
+  assert.equal(second.x, 300)
+  assert.equal(third.y, fourth.y)
+  assert.ok(third.y >= Math.max(first.height, second.height))
+  assert.ok(expanded.height >= fourth.y + fourth.height)
+})
+
 test('adaptive groups use runtime text measurements and permit explicit opt-out', () => {
   const measured = []
   const [result] = expandTemplateLayers([categoryHeader()], { category: { title: 'Pollo a la brasa' } }, {

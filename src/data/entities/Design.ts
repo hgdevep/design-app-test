@@ -1,7 +1,15 @@
+import type { PublishedTemplatePreview, TemplateDocument } from './DesignTemplate.ts'
+
 export type DesignModality = 'PHYSICAL' | 'DIGITAL' | 'BOTH'
 export type DesignInventoryType = 'PRODUCTS' | 'SERVICES' | 'BOTH'
 export type DesignUniqueItemType = 'PRODUCT' | 'SERVICE'
 export type DesignStatus = 'DRAFT' | 'ACTIVE' | 'INACTIVE' | 'ARCHIVED' | 'DELETED'
+export type DesignDocumentMiniatures = {
+  nineTen?: TemplateDocument
+  square?: TemplateDocument
+  small?: TemplateDocument
+  story?: TemplateDocument
+}
 
 export interface DesignStats {
   totalViews: number
@@ -33,9 +41,9 @@ export interface Design {
   previewDocument: PublishedTemplatePreview | null
   showPaymentMethods: boolean | null
   thumbnailUrl: string | null
+  documentMiniatures: DesignDocumentMiniatures
   publishedAt: string | null
   createdAt: string
   updatedAt: string
   stats: DesignStats | null
 }
-import type { PublishedTemplatePreview, TemplateDocument } from './DesignTemplate.ts'

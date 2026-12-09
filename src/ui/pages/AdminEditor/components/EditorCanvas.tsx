@@ -57,9 +57,10 @@ interface EditorCanvasProps {
   stageRef: React.RefObject<Konva.Stage | null>
   scale: number
   preview: boolean
+  resolveMedia?: boolean
 }
 
-export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPatch, stageRef, scale, preview }: EditorCanvasProps) {
+export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPatch, stageRef, scale, preview, resolveMedia = false }: EditorCanvasProps) {
   const transformerRef = useRef<Konva.Transformer>(null)
   const contentRef = useRef<Konva.Group>(null)
   const [contentHeight, setContentHeight] = useState(document.height)
@@ -80,7 +81,7 @@ export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPat
     }
   }, [])
   const rendered = useMemo(() => expandTemplateLayers(document.layers, sampleData, {
-    preserveLogoBindings: !preview, preserveTextBindings: !preview, preserveImageBindings: !preview,
+    preserveLogoBindings: !preview && !resolveMedia, preserveTextBindings: !preview && !resolveMedia, preserveImageBindings: !preview && !resolveMedia,
     availableWidth: document.width,
     measureTextSize: (layer) => {
       const family = layer.fontFamily?.trim()
@@ -96,7 +97,7 @@ export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPat
       node.destroy()
       return size
     },
-  }), [document.layers, document.width, sampleData, preview, fontRevision])
+  }), [document.layers, document.width, sampleData, preview, resolveMedia, fontRevision])
   const backgroundLayer = rendered.find((layer) => layer.id === 'background' && ['rect', 'image'].includes(layer.type))
   const findSourceLayer = (layers: TemplateLayer[]): TemplateLayer | undefined => {
     for (const layer of layers) {
@@ -126,6 +127,7 @@ export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPat
   const renderNode = (entry: TemplateLayer, interactive: boolean, parentWidth?: number): React.ReactNode => {
     const sourceId = typeof entry.sourceId === 'string' ? entry.sourceId : entry.id
     const selectedLayer = interactive && selectedId === sourceId
+    const selectable = !['group', 'list', 'repeat'].includes(entry.type) && entry !== backgroundLayer
     const textWidth = entry.type === 'text' && typeof entry.width !== 'number' ? parentWidth : undefined
     const common = {
       id: entry.id, x: entry.x, y: entry.y,
@@ -133,10 +135,10 @@ export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPat
       height: typeof entry.height === 'number' ? entry.height : undefined,
       rotation: entry.rotation ?? 0, scaleX: entry.scaleX ?? 1, scaleY: entry.scaleY ?? 1,
       opacity: entry.opacity ?? 1, visible: entry.visible !== false,
-      draggable: interactive && !entry.locked && !preview && entry !== backgroundLayer && sourceId !== backgroundLayer?.id,
+      draggable: interactive && selectable && !entry.locked && !preview && sourceId !== backgroundLayer?.id,
       sourceId,
-      onClick: interactive ? (event: Konva.KonvaEventObject<MouseEvent>) => { event.cancelBubble = true; if (!preview) onSelect(sourceId) } : undefined,
-      onTap: interactive ? (event: Konva.KonvaEventObject<TouchEvent>) => { event.cancelBubble = true; if (!preview) onSelect(sourceId) } : undefined,
+      onClick: interactive && selectable ? (event: Konva.KonvaEventObject<MouseEvent>) => { event.cancelBubble = true; if (!preview) onSelect(sourceId) } : undefined,
+      onTap: interactive && selectable ? (event: Konva.KonvaEventObject<TouchEvent>) => { event.cancelBubble = true; if (!preview) onSelect(sourceId) } : undefined,
       onDragStart: interactive ? (event: Konva.KonvaEventObject<DragEvent>) => {
         if (event.target !== event.currentTarget) return
         event.cancelBubble = true

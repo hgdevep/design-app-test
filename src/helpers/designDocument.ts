@@ -1,9 +1,9 @@
 import type { Design } from '@/data/entities/Design'
 import type { BusinessFont, BusinessFontVariant, BusinessTypography } from '@/data/entities/BusinessFont'
 import type { Item } from '@/data/entities/Item'
-import type { TemplateData, TemplateInventoryItem } from '../data/entities/DesignTemplate.ts'
+import type { TemplateData, TemplateDocument, TemplateInventoryItem } from '../data/entities/DesignTemplate.ts'
 import { contrastTextColor } from './imageTone.ts'
-import { isRecord } from './templateDocument.ts'
+import { isRecord, parseTemplateBrandOverrides } from './templateDocument.ts'
 import { applyCategoryInventory } from './templatePublication.ts'
 import { escapeMarkup, renderTemplateDocument } from './templateRenderer.ts'
 
@@ -21,11 +21,13 @@ type DesignDocumentOptions = {
   mobileTypography?: boolean
   fontScale?: number
   logoScale?: number
+  textScales?: Partial<Record<'title' | 'subtitle' | 'body', number>>
+  textColors?: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>
   svgIdPrefix?: string
 }
 
 export function buildDesignArtwork(design: Design, options: DesignDocumentOptions = {}): string {
-  const document = options.preview
+  let document = options.preview
     ? design.previewDocument?.templateDocument ?? design.document ?? design.previewDocument?.document
     : design.document ?? design.previewDocument?.templateDocument ?? design.previewDocument?.document
   if (!document) return '<p role="status">Vista previa no disponible para este diseño.</p>'
@@ -52,6 +54,49 @@ export function buildDesignArtwork(design: Design, options: DesignDocumentOption
     const font = options.fonts?.find((entry) => entry.id === id)
     if (font) brand[`${role}Font`] = font.cssFamily
   }
+  // Editable per-design choices win over account defaults, never over the
+  // frozen template preview. The metatags themselves stay reusable.
+  if (!options.preview && document.brandOverrides) {
+    const overrides = parseTemplateBrandOverrides(document.brandOverrides)
+    const legacyColors = overrides.colors?.length === 4
+    const overrideColors = legacyColors ? overrides.colors?.slice(1) : overrides.colors
+    const overrideBackground = overrides.backgroundColor ?? (legacyColors ? overrides.colors?.[0] : undefined)
+    if (overrideColors?.length) {
+      overrideColors.forEach((color, index) => { brand[`color${index}`] = color })
+      brand.primaryColor = overrideColors[0]
+      brand.secondaryColor = overrideColors[1] ?? '#111111'
+      brand.textColor = overrideColors[2] ?? contrastTextColor(String(brand.secondaryColor))
+      brand.color1 = brand.secondaryColor
+      brand.color2 = brand.textColor
+    }
+    if (overrideBackground) {
+      document = {
+        ...document,
+        background: overrideBackground,
+        layers: document.layers.map((layer) => layer.id === 'background' && layer.type === 'rect' ? { ...layer, fill: overrideBackground } : layer),
+      }
+    }
+    if (overrides.logoUrl !== undefined) {
+      brand.logo = overrides.logoUrl ?? ''
+      brand.logoUrl = overrides.logoUrl ?? ''
+    }
+    if (overrides.typography) {
+      for (const [role, id] of Object.entries(overrides.typography)) {
+        const font = options.fonts?.find((entry) => entry.id === id)
+        if (font) brand[`${role}Font`] = font.cssFamily
+      }
+    }
+    if (overrides.imageOverrides) {
+      const applyImages = (layers: TemplateDocument['layers']): TemplateDocument['layers'] => layers.map((layer) => {
+        const override = overrides.imageOverrides?.[layer.id]
+        const updated = override && layer.type === 'image'
+          ? { ...layer, src: override.url, scaleX: (layer.scaleX ?? 1) * override.scale, scaleY: (layer.scaleY ?? 1) * override.scale }
+          : layer
+        return updated.children ? { ...updated, children: applyImages(updated.children) } : updated
+      })
+      document = { ...document, layers: applyImages(document.layers) }
+    }
+  }
   data.brand = brand
   // Flat aliases must not override real account data.
   for (const key of Object.keys(data)) if (key.startsWith('brand.')) delete data[key]
@@ -66,13 +111,31 @@ export function buildDesignArtwork(design: Design, options: DesignDocumentOption
     }))
     data = applyCategoryInventory(data, items, design)
   }
-  try { return renderTemplateDocument(document, data, { fontScale: options.fontScale, logoScale: options.logoScale, idPrefix: options.svgIdPrefix }) }
+  const overrides = !options.preview ? parseTemplateBrandOverrides(document.brandOverrides ?? {}) : null
+  try {
+    return renderTemplateDocument(document, data, {
+      fontScale: options.fontScale,
+      logoScale: (overrides?.logoScale ?? 1) * (options.logoScale ?? 1),
+      textScales: overrides?.textScales ?? options.textScales,
+      textColors: overrides?.textColors ?? options.textColors,
+      idPrefix: options.svgIdPrefix,
+    })
+  }
   catch { return '<p role="status">El documento del diseño no es válido.</p>' }
 }
 
 export function buildDesignDocument(design: Design, options: DesignDocumentOptions = {}): string {
   const { hideScroll = false, includePaymentSpace = false, fonts = [], typography } = options
   const prefix = options.svgIdPrefix ?? 'design'
+  const sourceDocument = options.preview
+    ? design.previewDocument?.templateDocument ?? design.document ?? design.previewDocument?.document
+    : design.document ?? design.previewDocument?.templateDocument ?? design.previewDocument?.document
+  const backgroundLayer = sourceDocument ? findBackgroundLayer(sourceDocument.layers) : undefined
+  const backgroundValue = sourceDocument?.brandOverrides?.backgroundColor
+    ?? (typeof backgroundLayer?.fill === 'string' ? backgroundLayer.fill : sourceDocument?.background)
+  const bodyBackground = typeof backgroundValue === 'string' && /^(#[\da-f]{3,8}|[a-z]+|(?:rgb|hsl)a?\([\d.,%\s/-]+\))$/i.test(backgroundValue)
+    ? backgroundValue
+    : '#FFFFFF'
   const html = buildDesignArtwork(design, { ...options, svgIdPrefix: `${prefix}-reference` })
   const responsive = options.mobileTypography && !options.preview
   const mobileHtml = responsive ? buildDesignArtwork(design, { ...options, fontScale: 1.5, logoScale: 1.1, svgIdPrefix: `${prefix}-mobile` }) : ''
@@ -86,7 +149,18 @@ export function buildDesignDocument(design: Design, options: DesignDocumentOptio
   const paymentSpaceCss = includePaymentSpace ? 'body{padding-bottom:88px}' : ''
   const fontLinks = renderGoogleFontLinks(fonts)
   const fontCss = renderFontCss(fonts, typography)
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${fontLinks}<style>html,body{margin:0;min-height:100%;width:100%}body{box-sizing:border-box}svg{max-width:100%}${scrollCss}${paymentSpaceCss}${mobileCss}</style>${fontCss ? `<style id="design-fonts">${escapeStyle(fontCss)}</style>` : ''}</head><body>${artwork}</body></html>`
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${fontLinks}<style>html,body{margin:0;min-height:100%;width:100%}body{box-sizing:border-box;background:${escapeMarkup(bodyBackground)}}svg{max-width:100%}${scrollCss}${paymentSpaceCss}${mobileCss}</style>${fontCss ? `<style id="design-fonts">${escapeStyle(fontCss)}</style>` : ''}</head><body>${artwork}</body></html>`
+}
+
+function findBackgroundLayer(layers: TemplateDocument['layers']): TemplateDocument['layers'][number] | undefined {
+  for (const layer of layers) {
+    if (layer.id === 'background') return layer
+    if (layer.children) {
+      const nested = findBackgroundLayer(layer.children)
+      if (nested) return nested
+    }
+  }
+  return undefined
 }
 
 function renderGoogleFontLinks(fonts: BusinessFont[]): string {

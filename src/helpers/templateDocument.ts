@@ -1,4 +1,4 @@
-import type { TemplateData, TemplateDocument, TemplateLayer, TemplateValue } from '../data/entities/DesignTemplate.ts'
+import type { TemplateBrandOverrides, TemplateData, TemplateDocument, TemplateLayer, TemplateValue } from '../data/entities/DesignTemplate.ts'
 import { fitAdaptiveTextGroup, isAdaptiveTextGroup, type MeasureTemplateText } from './templateText.ts'
 
 const layerTypes = new Set(['text', 'rect', 'circle', 'image', 'repeat', 'list', 'group', 'polygon', 'line'])
@@ -27,6 +27,62 @@ export function parseTemplateData(value: unknown): TemplateData {
   }
   visit(value, 0)
   return structuredClone(value) as TemplateData
+}
+
+export function parseTemplateBrandOverrides(value: unknown): TemplateBrandOverrides {
+  if (!isRecord(value)) throw new Error('La personalización de marca debe ser un objeto.')
+  const result: TemplateBrandOverrides = {}
+  if (value.backgroundColor !== undefined) {
+    if (typeof value.backgroundColor !== 'string' || !/^#[\da-f]{6}$/i.test(value.backgroundColor)) {
+      throw new Error('El color de fondo debe estar en formato #RRGGBB.')
+    }
+    result.backgroundColor = value.backgroundColor
+  }
+  if (value.colors !== undefined) {
+    if (!Array.isArray(value.colors) || !value.colors.length || value.colors.length > 24
+      || value.colors.some((color) => typeof color !== 'string' || !/^#[\da-f]{6}$/i.test(color))) {
+      throw new Error('Usa entre 1 y 24 colores en formato #RRGGBB.')
+    }
+    result.colors = [...value.colors] as string[]
+  }
+  if (value.logoUrl !== undefined) {
+    if (value.logoUrl !== null && (typeof value.logoUrl !== 'string' || !safeImageSource(value.logoUrl))) {
+      throw new Error('La URL del logotipo no es válida.')
+    }
+    result.logoUrl = value.logoUrl as string | null
+  }
+  if (value.logoScale !== undefined) {
+    if (typeof value.logoScale !== 'number' || !Number.isFinite(value.logoScale) || value.logoScale < 0.5 || value.logoScale > 2) {
+      throw new Error('El tamaño del logotipo no es válido.')
+    }
+    result.logoScale = value.logoScale
+  }
+  for (const key of ['typography', 'textScales', 'textColors'] as const) {
+    if (value[key] === undefined) continue
+    if (!isRecord(value[key])) throw new Error(`${key} debe ser un objeto.`)
+    const target: Record<string, string | number | null> = {}
+    for (const role of ['title', 'subtitle', 'body', 'price']) {
+      const entry = value[key][role]
+      if (entry === undefined) continue
+      if (key === 'typography' && (entry !== null && typeof entry !== 'string')) throw new Error('Tipografía no válida.')
+      if (key === 'textColors' && (typeof entry !== 'string' || !/^#[\da-f]{6}$/i.test(entry))) throw new Error('Color de texto no válido.')
+      if (key === 'textScales' && (typeof entry !== 'number' || !Number.isFinite(entry) || entry < 0.5 || entry > 2)) throw new Error('Tamaño de texto no válido.')
+      target[role] = entry as string | number | null
+    }
+    result[key] = target as never
+  }
+  if (value.imageOverrides !== undefined) {
+    if (!isRecord(value.imageOverrides)) throw new Error('Las imágenes personalizadas deben ser un objeto.')
+    const images: Record<string, { url: string; scale: number }> = {}
+    for (const [id, raw] of Object.entries(value.imageOverrides)) {
+      if (!isRecord(raw) || typeof raw.url !== 'string' || !safeImageSource(raw.url) || typeof raw.scale !== 'number' || !Number.isFinite(raw.scale) || raw.scale < 0.5 || raw.scale > 2) {
+        throw new Error('La personalización de imagen no es válida.')
+      }
+      images[id] = { url: raw.url, scale: raw.scale }
+    }
+    result.imageOverrides = images
+  }
+  return result
 }
 
 export function parseTemplateDocument(value: unknown): TemplateDocument {
@@ -112,6 +168,7 @@ export function parseTemplateDocument(value: unknown): TemplateDocument {
     version: 1, width: Number(value.width), height: Number(value.height),
     background: typeof value.background === 'string' ? value.background : '#FFFFFF',
     layers: parseLayers(value.layers, 0),
+    ...(value.brandOverrides !== undefined ? { brandOverrides: parseTemplateBrandOverrides(value.brandOverrides) } : {}),
   })
 }
 

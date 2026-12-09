@@ -59,12 +59,24 @@ export interface TemplateLayer {
   productSlot?: number
 }
 
+export interface TemplateBrandOverrides {
+  backgroundColor?: string
+  colors?: string[]
+  logoUrl?: string | null
+  logoScale?: number
+  typography?: Partial<Record<'title' | 'subtitle' | 'body', string | null>>
+  textScales?: Partial<Record<'title' | 'subtitle' | 'body', number>>
+  textColors?: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>
+  imageOverrides?: Record<string, { url: string; scale: number }>
+}
+
 export interface TemplateDocument {
   version: 1
   width: number
   height: number
   background: string
   layers: TemplateLayer[]
+  brandOverrides?: TemplateBrandOverrides
 }
 
 export interface TemplateCategory {

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft2, ArrowRight, Box, CheckCircle, Copy, Eye, FileText, Package, Search, Share, Sparkles, Trash, X } from 'reicon-react'
+import { ArrowLeft2, ArrowRight, Box, CheckCircle, Copy, Eye, FileText, Search, Share, Sparkles, Trash, X } from 'reicon-react'
 import type { Design, DesignModality, DesignStatus } from '@/data/entities/Design'
 import type { Item } from '@/data/entities/Item'
 import { Input } from '@/ui/components/Input'
@@ -86,7 +86,7 @@ export function DesignsPage({ designs, fonts, typography, colors, onBack, onOpen
 
         {visibleDesigns.length > 0 ? (
           <div className="mt-7 divide-y divide-border border-y border-border">
-             {visibleDesigns.map((design) => <DesignListRow key={design.id} design={design} fonts={fonts} typography={typography} colors={colors} onOpen={() => onOpenDesign(design.id)} />)}
+              {visibleDesigns.map((design) => <DesignListRow key={design.id} design={design} fonts={fonts} typography={typography} colors={colors} thumbnailVariant="square" onOpen={() => onOpenDesign(design.id)} />)}
           </div>
         ) : (
           <EmptyDesignsState hasFilters={designs.length > 0} />
@@ -96,7 +96,7 @@ export function DesignsPage({ designs, fonts, typography, colors, onBack, onOpen
   )
 }
 
-export function DesignDetailPage({ design, fonts, typography, colors, singleItem, onBack, onView, onExport, onInventory, onOpenItem, onDelete }: { design: Design; fonts: BusinessFont[]; typography: BusinessTypography; colors: string[]; singleItem: Item | null; onBack: () => void; onView: () => void; onExport: () => void; onInventory: () => void; onOpenItem: (id: string) => void; onDelete: () => Promise<void> }) {
+export function DesignDetailPage({ design, fonts, typography, colors, singleItem, onBack, onView, onExport, onOpenItem, onDelete }: { design: Design; fonts: BusinessFont[]; typography: BusinessTypography; colors: string[]; singleItem: Item | null; onBack: () => void; onView: () => void; onExport: () => void; onOpenItem: (id: string) => void; onDelete: () => Promise<void> }) {
   const hasDigitalStats = design.stats && (design.modality === 'DIGITAL' || design.modality === 'BOTH')
   const [isExiting, setIsExiting] = useState(false)
   const [showDeleteSheet, setShowDeleteSheet] = useState(false)
@@ -154,12 +154,7 @@ export function DesignDetailPage({ design, fonts, typography, colors, singleItem
           <SingleProductCard item={singleItem} onOpen={() => onOpenItem(singleItem.id)} />
         )}
         <div className="mt-8 divide-y divide-border border-y border-border">
-        {!design.uniqueProductService && <button type="button" onClick={onInventory} className="flex w-full items-center gap-4 py-5 text-left transition hover:bg-neutral/60">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-neutral"><Package size={20} weight="Outline" /></span>
-          <span className="min-w-0 flex-1"><strong className="block text-base">Modificar inventario</strong><span className="mt-1 block text-sm text-muted">Productos o servicios de este diseño.</span></span>
-          <ArrowRight size={18} weight="Outline" aria-hidden />
-        </button>}
-        <button type="button" onClick={() => setShowDeleteSheet(true)} className="flex w-full items-center gap-4 py-5 text-left text-red-600 transition hover:bg-red-50">
+         <button type="button" onClick={() => setShowDeleteSheet(true)} className="flex w-full items-center gap-4 py-5 text-left text-red-600 transition hover:bg-red-50">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-red-50"><Trash size={20} weight="Outline" /></span>
           <span className="min-w-0 flex-1"><strong className="block text-base">Eliminar diseño</strong><span className="mt-1 block text-sm text-red-500">Quita este diseño de tu negocio</span></span>
           <ArrowRight size={18} weight="Outline" />
@@ -321,6 +316,8 @@ export function DesignViewPage({ design, products, paymentMethods, businessName,
 
 function DesignPreview({ design, fonts, typography, colors, large = false }: { design: Design; fonts: BusinessFont[]; typography: BusinessTypography; colors: string[]; large?: boolean }) {
   const frameClass = large ? 'aspect-[16/10] sm:aspect-[16/8]' : 'aspect-[4/3]'
+   const miniature = large ? design.documentMiniatures.nineTen : design.documentMiniatures.square
+   if (miniature) return <iframe title={`Miniatura de ${design.name}`} srcDoc={buildDesignDocument({ ...design, document: miniature }, { fonts, typography, colors, hideScroll: true })} sandbox="" scrolling="no" className={`pointer-events-none w-full border-0 bg-paper ${frameClass}`} />
    if (design.document || design.previewDocument) {
        return <iframe title={`Vista previa de ${design.name}`} srcDoc={buildDesignDocument(design, { fonts, typography, colors, hideScroll: true, preview: true })} sandbox="" scrolling="no" className={`pointer-events-none w-full border-0 bg-paper ${frameClass}`} />
    }

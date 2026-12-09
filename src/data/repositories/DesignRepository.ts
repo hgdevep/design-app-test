@@ -1,4 +1,4 @@
-import type { Design } from '@/data/entities/Design'
+import type { Design, DesignDocumentMiniatures } from '@/data/entities/Design'
 import type { BusinessFont, BusinessTypography } from '@/data/entities/BusinessFont'
 import type { Item } from '@/data/entities/Item'
 
@@ -18,6 +18,7 @@ export type DesignInventoryQuery = {
 }
 
 export interface DesignRepository {
+  saveDocument(businessId: string, designId: string, document: NonNullable<Design['document']>, documentMiniatures?: DesignDocumentMiniatures): Promise<void>
   getInventory(query: DesignInventoryQuery): Promise<Item[]>
   createFromTemplate(businessId: string, templateId: string): Promise<Design>
   getAll(businessId: string): Promise<Design[]>
@@ -27,5 +28,6 @@ export interface DesignRepository {
   getPublicBranding(businessId: string): Promise<PublicDesignBranding>
   recordPublicEvent(code: string, type: 'VIEW' | 'SHARE' | 'CTA_CLICK'): Promise<void>
   saveInventory(designId: string, businessId: string, items: Item[]): Promise<void>
+  savePaymentMethodsVisibility(designId: string, businessId: string, visible: boolean): Promise<void>
   delete(designId: string, businessId: string): Promise<void>
 }

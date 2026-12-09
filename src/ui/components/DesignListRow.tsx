@@ -3,11 +3,11 @@ import type { Design, DesignModality, DesignStatus } from '@/data/entities/Desig
 import type { BusinessFont, BusinessTypography } from '@/data/entities/BusinessFont'
 import { buildDesignDocument } from '@/helpers/designDocument'
 
-export function DesignListRow({ design, fonts, typography, colors, onOpen }: { design: Design; fonts: BusinessFont[]; typography: BusinessTypography; colors: string[]; onOpen: () => void }) {
+export function DesignListRow({ design, fonts, typography, colors, thumbnailVariant = 'small', onOpen }: { design: Design; fonts: BusinessFont[]; typography: BusinessTypography; colors: string[]; thumbnailVariant?: 'small' | 'square'; onOpen: () => void }) {
   return (
     <article onClick={onOpen} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') onOpen() }} role="button" tabIndex={0} className="group flex cursor-pointer items-center gap-3 py-4 text-left transition hover:bg-neutral/40 sm:gap-5">
-      <div className="h-24 w-20 shrink-0 overflow-hidden rounded-xl bg-neutral ring-1 ring-black/5 sm:h-28 sm:w-24">
-        <DesignPreview design={design} fonts={fonts} typography={typography} colors={colors} />
+        <div className="h-24 w-20 shrink-0 overflow-hidden rounded-xl bg-neutral ring-1 ring-black/5 sm:h-28 sm:w-24">
+          <DesignPreview design={design} fonts={fonts} typography={typography} colors={colors} variant={thumbnailVariant} />
       </div>
       <div className="min-w-0 flex-1">
         <p className="truncate text-xs text-muted">{design.categoryName}</p>
@@ -25,7 +25,9 @@ export function DesignListRow({ design, fonts, typography, colors, onOpen }: { d
   )
 }
 
-function DesignPreview({ design, fonts, typography, colors }: { design: Design; fonts: BusinessFont[]; typography: BusinessTypography; colors: string[] }) {
+function DesignPreview({ design, fonts, typography, colors, variant }: { design: Design; fonts: BusinessFont[]; typography: BusinessTypography; colors: string[]; variant: 'small' | 'square' }) {
+  const miniature = design.documentMiniatures[variant]
+  if (miniature) return <iframe title={`Miniatura de ${design.name}`} srcDoc={buildDesignDocument({ ...design, document: miniature }, { fonts, typography, colors, hideScroll: true })} sandbox="" scrolling="no" className="pointer-events-none h-full w-full border-0 bg-paper" />
   if (design.document || design.previewDocument) return <iframe title={`Vista previa de ${design.name}`} srcDoc={buildDesignDocument(design, { fonts, typography, colors, hideScroll: true, preview: true })} sandbox="" scrolling="no" className="pointer-events-none h-full w-full border-0 bg-paper" />
   if (design.thumbnailUrl) return <img src={design.thumbnailUrl} alt="" className="h-full w-full object-cover" />
   return <div className="flex h-full w-full flex-col items-center justify-center bg-ink text-paper"><FileText size={30} weight="Outline" aria-hidden /><span className="mt-2 px-2 text-center text-xs text-paper/70">Vista previa no disponible</span></div>

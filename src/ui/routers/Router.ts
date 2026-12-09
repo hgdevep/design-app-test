@@ -7,7 +7,7 @@ export enum RoutePath {
   Designs = '/designs',
   IndividualDesigns = '/designs/individuals',
   Design = '/designs/:id',
-  DesignView = '/designs/:id/view',
+  BasicEditor = '/designs/:id/editor',
   DesignInventory = '/designs/:id/inventory',
   DesignExport = '/designs/:id/export',
   DesignExportPreview = '/designs/:id/export/preview',
@@ -43,7 +43,11 @@ export class Router {
     if (window.location.pathname.startsWith('/v/')) return RoutePath.PublicDesign
     if (window.location.pathname.startsWith('/business/profile/payment-method/') && window.location.pathname.endsWith('/edit')) return RoutePath.BusinessProfilePaymentMethodEdit
     if (window.location.pathname.startsWith('/business/profile/payment-method/')) return RoutePath.BusinessProfilePaymentMethod
-    if (window.location.pathname.startsWith('/designs/') && window.location.pathname.endsWith('/view')) return RoutePath.DesignView
+    const editor = window.location.pathname.match(/^\/designs\/([^/]+)\/(editor|view)\/?$/)
+    if (editor) {
+      if (editor[2] === 'view') window.history.replaceState({}, '', `/designs/${editor[1]}/editor${window.location.search}${window.location.hash}`)
+      return RoutePath.BasicEditor
+    }
     if (window.location.pathname.startsWith('/designs/') && window.location.pathname.endsWith('/inventory')) return RoutePath.DesignInventory
     if (window.location.pathname.startsWith('/designs/') && window.location.pathname.endsWith('/export/success')) return RoutePath.DesignExportSuccess
     if (window.location.pathname.startsWith('/designs/') && window.location.pathname.endsWith('/export/preview')) return RoutePath.DesignExportPreview

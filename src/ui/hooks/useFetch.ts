@@ -45,6 +45,12 @@ export function useFetch<T>(fetcher: () => Promise<T>, { enabled = true, cacheKe
     }
   }, [cacheKey, enabled, loadedKey])
 
+  const updateData = (value: T | null) => {
+    setData(value)
+    setError(null)
+    setLoadedKey(cacheKey)
+  }
+
   return {
     // Do not expose a previous design/business while the key is changing or
     // being refreshed. Disabled requests must not keep a screen loading.
@@ -54,6 +60,6 @@ export function useFetch<T>(fetcher: () => Promise<T>, { enabled = true, cacheKe
     refetch: () => {
       setLoadedKey(null)
     },
-    setData,
+    setData: updateData,
   }
 }

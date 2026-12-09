@@ -1,4 +1,5 @@
-import type { Design, DesignStats } from '@/data/entities/Design'
+import type { Design, DesignDocumentMiniatures, DesignStats } from '@/data/entities/Design'
+import type { TemplateDocument } from '@/data/entities/DesignTemplate'
 
 export type DesignCategorySupabaseRow = {
   id: string
@@ -40,6 +41,7 @@ export type DesignSupabaseRow = {
   documentoVistaPrevia: Design['previewDocument']
   mostrarMetodosPagos: boolean | null
   miniaturaUrl: string | null
+  documentoMiniaturas: DesignDocumentMiniatures | null
   fechaPublicacion: string | null
   fechaCreacion: string
   fechaActualizacion: string
@@ -50,6 +52,18 @@ export type DesignSupabaseRow = {
 
 function one<T>(value: T | T[] | null): T | null {
   return Array.isArray(value) ? value[0] ?? null : value
+}
+
+function miniatures(value: DesignDocumentMiniatures | null): DesignDocumentMiniatures {
+  if (!value || typeof value !== 'object') return {}
+  const result: DesignDocumentMiniatures = {}
+  for (const key of ['nineTen', 'square', 'small', 'story'] as const) {
+    const document = value[key]
+    if (document && typeof document === 'object' && document.version === 1 && Array.isArray(document.layers)) {
+      result[key] = document as TemplateDocument
+    }
+  }
+  return result
 }
 
 export class DesignMapper {
@@ -88,6 +102,7 @@ export class DesignMapper {
       previewDocument: row.documentoVistaPrevia,
       showPaymentMethods: row.mostrarMetodosPagos,
       thumbnailUrl: row.miniaturaUrl,
+      documentMiniatures: miniatures(row.documentoMiniaturas),
       publishedAt: row.fechaPublicacion,
       createdAt: row.fechaCreacion,
       updatedAt: row.fechaActualizacion,

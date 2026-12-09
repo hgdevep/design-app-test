@@ -7,6 +7,17 @@ import type { BusinessFont, BusinessTypography } from '@/data/entities/BusinessF
 import { contrastTextColor } from '@/helpers/imageTone'
 import { buildDesignDocument } from '@/helpers/designDocument'
 
+export type PaymentMethodsTheme = {
+  backgroundColor?: string
+  titleColor?: string
+  subtitleColor?: string
+  textColor?: string
+  primaryColor?: string
+  titleFontFamily?: string
+  subtitleFontFamily?: string
+  bodyFontFamily?: string
+}
+
 type DesignCanvasPageProps = {
   design: Design
   products: Item[]
@@ -37,23 +48,23 @@ export function DesignCanvasPage({ design, products, paymentMethods, businessNam
   )
 }
 
-export function PaymentMethodsSheet({ methods, businessName, onClose }: { methods: PaymentMethod[]; businessName: string; onClose: () => void }) {
+export function PaymentMethodsSheet({ methods, businessName, onClose, theme }: { methods: PaymentMethod[]; businessName: string; onClose: () => void; theme?: PaymentMethodsTheme }) {
   return (
     <div className="fixed inset-0 z-30 flex items-end bg-ink/40" role="presentation" onClick={onClose}>
-      <section className="max-h-[85dvh] w-full overflow-y-auto rounded-t-3xl bg-paper px-5 pb-8 pt-5 text-ink shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="design-payment-methods-title" onClick={(event) => event.stopPropagation()}>
+      <section className="max-h-[85dvh] w-full overflow-y-auto rounded-t-3xl bg-paper px-5 pb-8 pt-5 text-ink shadow-2xl" style={{ backgroundColor: theme?.backgroundColor, color: theme?.textColor, fontFamily: theme?.bodyFontFamily }} role="dialog" aria-modal="true" aria-labelledby="design-payment-methods-title" onClick={(event) => event.stopPropagation()}>
         <header className="flex items-center justify-between">
-          <h2 id="design-payment-methods-title" className="text-xl font-bold">Métodos de pago</h2>
+          <h2 id="design-payment-methods-title" className="text-xl font-bold" style={{ color: theme?.titleColor, fontFamily: theme?.titleFontFamily }}>Métodos de pago</h2>
           <button type="button" onClick={onClose} aria-label="Cerrar" className="rounded-full border border-ink/30 p-2"><X size={20} weight="Outline" aria-hidden /></button>
         </header>
         <div className="mt-5 space-y-3">
-          {methods.map((method) => <PaymentMethodCard key={method.id} method={method} businessName={businessName} />)}
+          {methods.map((method) => <PaymentMethodCard key={method.id} method={method} businessName={businessName} theme={theme} />)}
         </div>
       </section>
     </div>
   )
 }
 
-function PaymentMethodCard({ method, businessName }: { method: PaymentMethod; businessName: string }) {
+function PaymentMethodCard({ method, businessName, theme }: { method: PaymentMethod; businessName: string; theme?: PaymentMethodsTheme }) {
   const [copied, setCopied] = useState(false)
   const copyText = [
     method.type === 'TRANSFERENCIA' ? method.beneficiary ?? businessName : businessName,
@@ -69,17 +80,17 @@ function PaymentMethodCard({ method, businessName }: { method: PaymentMethod; bu
   }
 
   return (
-    <article className="rounded-2xl border border-border p-4">
+    <article className="rounded-2xl border border-border p-4" style={{ borderColor: theme?.subtitleColor }}>
       <div className="flex items-center gap-3">
         <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-neutral"><BankIcon size={20} weight="Outline" aria-hidden /></span>
-        <div><strong className="block">{method.type === 'PAGO_MOVIL' ? 'Pago móvil' : 'Transferencia'}</strong><span className="text-sm text-muted">{method.bank.name}</span></div>
+        <div><strong className="block" style={{ color: theme?.titleColor, fontFamily: theme?.titleFontFamily }}>{method.type === 'PAGO_MOVIL' ? 'Pago móvil' : 'Transferencia'}</strong><span className="text-sm text-muted" style={{ color: theme?.subtitleColor, fontFamily: theme?.subtitleFontFamily }}>{method.bank.name}</span></div>
       </div>
-      <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-border pt-3 text-sm">
-        <CopyDetail label={method.identificationType === 'RIF' ? 'RIF' : 'Cédula'} value={formatIdentification(method.identification, method.identificationType)} />
-        {method.type === 'PAGO_MOVIL' ? <CopyDetail label="Teléfono" value={formatPhone(method.phone ?? '')} /> : <><CopyDetail label="Beneficiario" value={method.beneficiary ?? ''} /><CopyDetail label="Cuenta" value={method.accountNumber ?? ''} /></>}
+      <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-border pt-3 text-sm" style={{ borderColor: theme?.subtitleColor }}>
+        <CopyDetail label={method.identificationType === 'RIF' ? 'RIF' : 'Cédula'} value={formatIdentification(method.identification, method.identificationType)} theme={theme} />
+        {method.type === 'PAGO_MOVIL' ? <CopyDetail label="Teléfono" value={formatPhone(method.phone ?? '')} theme={theme} /> : <><CopyDetail label="Beneficiario" value={method.beneficiary ?? ''} theme={theme} /><CopyDetail label="Cuenta" value={method.accountNumber ?? ''} theme={theme} /></>}
       </dl>
       <div className="mt-4">
-        <button type="button" onClick={() => void copyPaymentData()} className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-ink text-sm font-semibold text-paper transition hover:bg-ink/85">
+        <button type="button" onClick={() => void copyPaymentData()} className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-ink text-sm font-semibold text-paper transition hover:bg-ink/85" style={{ backgroundColor: theme?.primaryColor, color: theme?.backgroundColor, fontFamily: theme?.titleFontFamily }}>
           {copied ? <CheckCircle size={18} weight="Filled" className="text-acid-green" aria-hidden /> : <Copy size={18} weight="Outline" aria-hidden />}
           {copied ? 'Datos copiados' : 'Copiar datos'}
         </button>
@@ -88,7 +99,7 @@ function PaymentMethodCard({ method, businessName }: { method: PaymentMethod; bu
   )
 }
 
-function CopyDetail({ label, value }: { label: string; value: string }) {
+function CopyDetail({ label, value, theme }: { label: string; value: string; theme?: PaymentMethodsTheme }) {
   const [copied, setCopied] = useState(false)
   const copyValue = async () => {
     await navigator.clipboard.writeText(value)
@@ -97,8 +108,8 @@ function CopyDetail({ label, value }: { label: string; value: string }) {
   }
   return (
     <div className="min-w-0">
-      <dt className="text-xs text-muted">{label}</dt>
-      <dd className="mt-0.5 truncate font-medium">{value}</dd>
+      <dt className="text-xs text-muted" style={{ color: theme?.subtitleColor, fontFamily: theme?.subtitleFontFamily }}>{label}</dt>
+      <dd className="mt-0.5 truncate font-medium" style={{ color: theme?.textColor, fontFamily: theme?.bodyFontFamily }}>{value}</dd>
       <button type="button" onClick={() => void copyValue()} className="mt-2 flex h-9 items-center justify-center gap-1.5 rounded-lg border border-ink bg-paper px-3 text-xs font-semibold text-ink transition hover:bg-neutral" aria-label={`Copiar ${label.toLocaleLowerCase()}`}>
         {copied ? <CheckCircle size={15} weight="Filled" className="text-green-600" aria-hidden /> : <Copy size={15} weight="Outline" aria-hidden />}
         {copied ? 'Copiado' : 'Copiar'}

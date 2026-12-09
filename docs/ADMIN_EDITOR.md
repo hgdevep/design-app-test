@@ -101,9 +101,11 @@ para crear un diseño del cliente utiliza `document`, que conserva los metatags.
 El selector de plantillas para clientes sigue pendiente. Los diseños de negocio
 ya copian `documento` y
 `documentoVistaPrevia` mediante `crearDisenoDesdePlantilla`, conservando la FK
-`disenoPlantillaId`; véase `ARCHITECTURE.md`. El botón «Editar diseño» mantiene
-la ruta de lienzo de la cuenta; no abre el AdminEditor ni modifica la plantilla
-global. Las herramientas de edición de capas de cuenta quedan fuera de este cambio.
+`disenoPlantillaId`; véase `ARCHITECTURE.md`. El botón «Editar diseño» abre
+`/designs/:id/editor`, un `BasicEditor` autenticado independiente. Su panel de
+marca guarda colores y logo en `documento.brandOverrides`, no en el snapshot
+publicado ni en la plantilla global. El AdminEditor conserva su ruta y edición
+de capas; las demás herramientas del BasicEditor se implementarán por etapas.
 
 El historial (hasta 60 pasos) cubre el documento, no los metadatos ni los datos de
 prueba. El borrador local es solo recuperación, no la fuente de verdad. No se

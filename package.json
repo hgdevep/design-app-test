@@ -10,6 +10,7 @@
     "lint": "oxlint",
     "test:editor": "node --experimental-strip-types --test tests/templateDocument.test.mjs",
     "test:designs": "node --experimental-strip-types --test tests/designDocument.test.mjs tests/designInventory.test.mjs",
+    "test:basic": "node --experimental-transform-types --test tests/basicEditor.test.mjs",
     "sync:google-fonts": "node scripts/syncGoogleFonts.mjs",
     "preview": "vite preview"
   },

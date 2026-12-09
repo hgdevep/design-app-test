@@ -10,6 +10,37 @@ function number(value: unknown, fallback = 0): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
 
+function textRole(layer: TemplateLayer): 'title' | 'subtitle' | 'body' | null {
+  if (layer.fontRole === 'title' || layer.fontRole === 'subtitle' || layer.fontRole === 'body') return layer.fontRole
+  const match = layer.fontFamily?.match(/\{\{\s*brand\.(title|subtitle|body)Font\s*\}\}/)
+  if (match) return match[1] as 'title' | 'subtitle' | 'body'
+  const hint = `${layer.id} ${layer.name ?? ''}`.toLocaleLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  if (/\b(subtitle|subtitulo|subtitulo)\b/.test(hint)) return 'subtitle'
+  if (/\b(title|titulo|heading|encabezado)\b/.test(hint)) return 'title'
+  if (/\b(body|texto|text|description|descripcion)\b/.test(hint)) return 'body'
+  return null
+}
+
+function isPriceLayer(layer: TemplateLayer): boolean {
+  const hint = `${layer.id} ${layer.name ?? ''}`.toLocaleLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  return /\b(price|precio|cost|valor)\b/.test(hint)
+}
+
+function textColorRole(layer: TemplateLayer): 'title' | 'subtitle' | 'body' | 'price' | null {
+  if (isPriceLayer(layer)) return 'price'
+  return textRole(layer)
+}
+
+function annotateTextRoles(layers: TemplateLayer[]): void {
+  for (const layer of layers) {
+    if (layer.type === 'text' && !layer.fontRole) {
+      const role = textRole(layer)
+      if (role) layer.fontRole = role
+    }
+    if (layer.children) annotateTextRoles(layer.children)
+  }
+}
+
 // No CSS declarations, paint-server URLs, or unresolved bindings from JSON.
 function paint(value: unknown, fallback = 'none'): string {
   return typeof value === 'string' && /^(#[\da-f]{3,8}|[a-z]+|(?:rgb|hsl)a?\([\d.,%\s/-]+\))$/i.test(value)
@@ -58,18 +89,27 @@ function bottom(layers: TemplateLayer[], width: number): number {
 }
 
 /** Safe, script-free SVG. Shared by device, thumbnails, inline and print previews. */
-export function renderTemplateDocument(input: TemplateDocument, data: TemplateData, { fontScale = 1, logoScale = 1, idPrefix = 'design' }: { fontScale?: number; logoScale?: number; idPrefix?: string } = {}): string {
+export function renderTemplateDocument(input: TemplateDocument, data: TemplateData, { fontScale = 1, logoScale = 1, textScales = {}, textColors = {}, idPrefix = 'design' }: { fontScale?: number; logoScale?: number; textScales?: Partial<Record<'title' | 'subtitle' | 'body', number>>; textColors?: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>; idPrefix?: string } = {}): string {
   const document = parseTemplateDocument(input)
   const prefix = `clip-${idPrefix.replace(/[^a-zA-Z0-9_-]/g, '-')}`
   // Work only on the parsed copy, before expansion, so auto-height lists and
   // flow groups reserve space for the larger text instead of merely zooming it.
   const scale = Number.isFinite(fontScale) ? Math.min(1.5, Math.max(1, fontScale)) : 1
   const mediaScale = Number.isFinite(logoScale) ? Math.min(1.2, Math.max(1, logoScale)) : 1
+  const hasTextScale = Object.values(textScales).some((value) => value !== 1)
+  annotateTextRoles(document.layers)
   const enlarge = (layers: TemplateLayer[]): void => {
     for (const layer of layers) {
       if (layer.type === 'text' && scale !== 1) {
-        layer.fontSize = Number((number(layer.fontSize, 32) * scale).toFixed(2))
-        if (typeof layer.letterSpacing === 'number') layer.letterSpacing *= scale
+        const role = textRole(layer)
+        const roleScale = role ? textScales[role] ?? 1 : 1
+        const combinedScale = scale * roleScale
+        layer.fontSize = Number((number(layer.fontSize, 32) * combinedScale).toFixed(2))
+        if (typeof layer.letterSpacing === 'number') layer.letterSpacing *= combinedScale
+      } else if (layer.type === 'text' && textRole(layer) && textScales[textRole(layer)!] !== undefined) {
+        const role = textRole(layer)!
+        layer.fontSize = Number((number(layer.fontSize, 32) * (textScales[role] ?? 1)).toFixed(2))
+        if (typeof layer.letterSpacing === 'number') layer.letterSpacing *= textScales[role] ?? 1
       }
       const isLogo = layer.isLogo === true || /\{\{\s*brand\.(logo|logoUrl)\s*\}\}/.test(layer.src ?? '')
       if (layer.type === 'image' && isLogo && layer.id !== 'background' && mediaScale !== 1) {
@@ -88,7 +128,7 @@ export function renderTemplateDocument(input: TemplateDocument, data: TemplateDa
       if (layer.children) enlarge(layer.children)
     }
   }
-  if (scale !== 1 || mediaScale !== 1) enlarge(document.layers)
+  if (scale !== 1 || mediaScale !== 1 || hasTextScale) enlarge(document.layers)
   const layers = expandTemplateLayers(document.layers, data, {
     preserveLogoBindings: false,
     availableWidth: document.width,
@@ -96,7 +136,7 @@ export function renderTemplateDocument(input: TemplateDocument, data: TemplateDa
       width: estimateTemplateText(layer).width,
       height: textLines(layer, document.width).length * number(layer.fontSize, 32) * number(layer.lineHeight, 1.2),
     }),
-    ...(scale !== 1 ? {
+    ...(scale !== 1 || hasTextScale ? {
       measureTextHeight: (layer: TemplateLayer) => textLines(layer, document.width).length
         * number(layer.fontSize, 32) * number(layer.lineHeight, 1.2),
     } : {}),
@@ -107,7 +147,9 @@ export function renderTemplateDocument(input: TemplateDocument, data: TemplateDa
     if (layer.visible === false) return ''
     const width = number(layer.width, parentWidth)
     const h = height(layer, parentWidth)
-    const fill = paint(layer.fill, layer.type === 'text' ? '#111111' : 'none')
+    const role = layer.type === 'text' ? textColorRole(layer) : null
+    const textColor = role ? textColors[role] : undefined
+    const fill = textColor ?? paint(layer.fill, layer.type === 'text' ? '#111111' : 'none')
     const stroke = `stroke="${paint(layer.stroke)}" stroke-width="${number(layer.strokeWidth)}"`
     const transform = `translate(${number(layer.x)} ${number(layer.y)}) rotate(${number(layer.rotation)}) scale(${number(layer.scaleX, 1)} ${number(layer.scaleY, 1)})`
     let content = ''

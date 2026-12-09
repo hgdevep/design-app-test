@@ -1,4 +1,4 @@
-import type { Design } from '@/data/entities/Design'
+import type { Design, DesignDocumentMiniatures } from '@/data/entities/Design'
 import type { Item } from '@/data/entities/Item'
 import type { DesignInventoryQuery, DesignRepository } from '@/data/repositories/DesignRepository'
 import { supabase } from '@/data/config/supabase/SupabaseConfig'
@@ -6,11 +6,20 @@ import { DesignMapper, type DesignSupabaseRow } from '@/data/mappers/supabase/De
 import { BusinessProfileMapper, type BusinessFontSupabaseRow } from '@/data/mappers/supabase/BusinessProfileMapper'
 import type { PublicDesignBranding } from '@/data/repositories/DesignRepository'
 import { loadDesignInventory } from './designInventoryQuery'
+import { buildDesignMiniatures } from '@/helpers/designMiniatures'
 
 const designViewSelect = '*, categoria:CategoriasDisenos(id, slug, nombre), estadisticas:EstadisticasDisenos(*)'
 const designSelect = `${designViewSelect}, inventario:DisenosInventario(productoServicioId, orden, estado)`
 
 export class SupabaseDesignRepository implements DesignRepository {
+  async saveDocument(businessId: string, designId: string, document: NonNullable<Design['document']>, documentMiniatures?: DesignDocumentMiniatures): Promise<void> {
+    const { error } = await supabase.from('Disenos')
+      .update({ documento: document, ...(documentMiniatures ? { documentoMiniaturas: documentMiniatures } : {}), fechaActualizacion: new Date().toISOString() })
+      .eq('negocioId', businessId).eq('id', designId).neq('estado', 'DELETED')
+      .select('id').single()
+    if (error) throw new Error('No se pudieron guardar los cambios del diseño.', { cause: error })
+  }
+
   getInventory(input: DesignInventoryQuery): Promise<Item[]> {
     return loadDesignInventory(supabase, input)
   }
@@ -22,6 +31,11 @@ export class SupabaseDesignRepository implements DesignRepository {
     if (error) throw new Error('No se pudo crear el diseño desde la plantilla publicada.', { cause: error })
     const design = await this.getById(businessId, (data as { id: string }).id)
     if (!design) throw new Error('No se pudo cargar el diseño creado.')
+    if (design.document) {
+      const documentMiniatures = buildDesignMiniatures(design)
+      await this.saveDocument(businessId, design.id, design.document, documentMiniatures)
+      return { ...design, documentMiniatures }
+    }
     return design
   }
 
@@ -218,6 +232,14 @@ export class SupabaseDesignRepository implements DesignRepository {
       .eq('id', designId)
       .eq('negocioId', businessId)
     if (designError) throw designError
+  }
+
+  async savePaymentMethodsVisibility(designId: string, businessId: string, visible: boolean): Promise<void> {
+    const { error } = await supabase.from('Disenos')
+      .update({ mostrarMetodosPagos: visible })
+      .eq('id', designId)
+      .eq('negocioId', businessId)
+    if (error) throw error
   }
 
   async delete(designId: string, businessId: string): Promise<void> {

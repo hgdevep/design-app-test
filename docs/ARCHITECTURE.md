@@ -190,7 +190,7 @@ Cada variante utiliza un prefijo SVG distinto para sus máscaras `clipPath`.
 Los IDs de SVG comparten el documento HTML: nunca deben repetirse entre las
 variantes visible y oculta, o el recorte puede apuntar a una máscara oculta.
 
-Las rutas `/designs/:id/view` y `/v/:codigo` cargan primero los metadatos del
+Las rutas `/designs/:id/editor` y `/v/:codigo` cargan primero los metadatos del
 diseño **sin embeber inventario**. La vista privada consulta su diseño por ID,
 no la lista completa de diseños. `GetDesignInventory` no llama al repositorio si
 `hasInventory` es falso. Cuando es verdadero, consulta `DisenosInventario` por
@@ -211,6 +211,50 @@ Para visitantes anónimos, RLS permite leer solo logos activos de negocios con
 un diseño `ACTIVE` de modalidad `DIGITAL` o `BOTH`, sin ampliar escritura ni
 exponer fotos/logos eliminados. `useFetch` oculta datos de otra clave durante
 una recarga para no mezclar identidad ni inventario entre diseños.
+
+### BasicEditor de cuenta
+
+`src/ui/pages/BasicEditor/BasicEditor.tsx` es el editor básico móvil, autenticado,
+separado del AdminEditor de plantillas. La ruta es `/designs/:id/editor`.
+Los enlaces antiguos `/designs/:id/view` se sustituyen en el historial por
+`/editor`, conservando query/hash. El guard de sesión no cambia.
+
+Solo «Marca y color» está implementado. El sheet ocupa 50dvh sobre la barra
+inferior, sin backdrop, sin `aria-modal` bloqueante ni trampa de foco. El lienzo
+continúa recibiendo puntero/scroll; se amplía su espacio desplazable al abrir el
+panel. Los logos proceden exclusivamente de recursos `LOGO`/`ACTIVE` ya cargados
+en el perfil de negocio. «Inventario» solo aparece si el diseño usa inventario
+y no es de elemento único. «Más» muestra las opciones futuras; «Vista previa»
+guarda antes de navegar a `/v/:codigo`, sin publicar ni cambiar la modalidad.
+
+La personalización se persiste en `documento.brandOverrides`:
+
+```json
+{ "colors": ["#E66321", "#2B2A2A", "#FFFFFF"], "logoUrl": "https://.../logo.png" }
+```
+
+Ambas propiedades son opcionales. `helpers/designBranding.ts` crea copias
+inmutables, y `parseTemplateDocument` valida/conserva el contrato. Los metatags
+originales no se reemplazan por literales. El renderer aplica los overrides
+después de la identidad del negocio, excepto al mostrar la vista previa
+congelada. No se escriben `documentoVistaPrevia`, plantillas, recursos, colores
+ni identidad visual del negocio.
+
+El flujo de guardado es `BasicEditor -> SaveDesignDocument -> DesignRepository
+-> SupabaseDesignRepository`. El proveedor actualiza únicamente `documento` y
+`fechaActualizacion`, filtra por negocio/ID y exige que exista una fila accesible
+con las RLS actuales. `useBasicEditorDocument` usa `useDebounce(600ms)` para
+persistencia y una cola serial para que una petición antigua lenta no sobrescriba
+una nueva. El cambio visual es inmediato. Salir/abrir preview espera el último
+guardado; hay aviso de cambios pendientes, error y reintento. Navegar hacia atrás
+en el navegador intenta vaciar la cola al desmontar, y cerrar la pestaña con
+cambios pendientes muestra el aviso nativo. No se promete persistencia offline.
+
+El lienzo usa el SVG seguro compartido, inline en un contenedor desplazable
+estable en lugar de recargar un iframe al cambiar un color, conservando su
+posición de scroll. Sus variantes usan IDs de máscara distintos y una container
+query de 640px. Mantiene texto +50% y logo +10% en móvil; las imágenes no crecen.
+Pruebas de contrato, cola y rutas: `npm run test:basic`.
 
 ## Autenticación
 

@@ -60,11 +60,26 @@ column. Other customer-facing pages retain the original light composition.
 
 ## Mobile business artwork
 
-In `/designs/:id/view` and `/v/:code`, viewports up to 640 px display artwork
+In `/designs/:id/editor` and `/v/:code`, widths up to 640 px display artwork
 with text 50% larger and logos 10% larger than the JSON's reference sizes.
 Ordinary images and backgrounds keep their original size.
 Apply the enlargement
 before expanding lists so flow and automatic heights are recalculated. Preserve
 the original canvas width, image crops, palette and document data; do not zoom
-the whole sheet or introduce horizontal scrolling. Desktop, thumbnails, editor
+the whole sheet or introduce horizontal scrolling. Desktop, thumbnails, AdminEditor
 and exports retain reference sizes. Print media uses the reference artwork.
+
+## BasicEditor mobile workspace
+
+The account editor in `src/ui/pages/BasicEditor/` uses a full-height, scrollable
+artwork area and a persistent white bottom toolbar, with safe-area padding.
+Toolbar labels are Marca y color, Textos, Imágenes, optional Inventario, and Más.
+Purple-soft marks the open tool; placeholder tools do not perform edits.
+The back action and save status float over the artwork in compact paper surfaces.
+
+Marca y color opens a white, bordered, rounded-top sheet of 50dvh immediately
+above the toolbar. There is no backdrop and the artwork remains interactive.
+The sheet scrolls independently and contains active business logo thumbnails,
+palette swatches and the existing `react-colorful` picker. These colors are
+artwork data, not additions to application tokens. The panel explicitly explains
+that changes affect only this design. Más uses a smaller non-modal sheet.

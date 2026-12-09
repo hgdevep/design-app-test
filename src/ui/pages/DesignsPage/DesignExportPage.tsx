@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { ArrowLeft2, ArrowRight, CheckCircle, Download, Image as ImageIcon, Instagram, Printer } from 'reicon-react'
+import { ArrowLeft2, ArrowRight, CheckCircle, Download, Image as ImageIcon, Printer } from 'reicon-react'
 import { FacebookIcon, WhatsappIcon } from 'react-share'
+import instagramLogo from '@/assets/social/instagram.svg'
 import type { Design } from '@/data/entities/Design'
 import type { DesignExportConfiguration } from '@/data/entities/DesignExport'
 import type { ExportSizeOptions, TemplateExportConfiguration } from '@/data/entities/TemplateExportConfiguration'
@@ -183,7 +184,7 @@ function OptionCards({ label, value, options, onChange }: { label: string; value
 function SocialIcon({ profileId }: { profileId: string }) {
   if (profileId.startsWith('WHATSAPP')) return <WhatsappIcon size={32} aria-hidden />
   if (profileId.startsWith('FACEBOOK')) return <FacebookIcon size={32} aria-hidden />
-  if (profileId.startsWith('INSTAGRAM')) return <Instagram size={32} aria-hidden />
+  if (profileId.startsWith('INSTAGRAM')) return <img src={instagramLogo} alt="" aria-hidden className="h-8 w-8" />
   return null
 }
 

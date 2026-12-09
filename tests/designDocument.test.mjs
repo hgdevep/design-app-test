@@ -13,6 +13,28 @@ const design = (layers) => ({
   hasInventory: true, inventoryType: 'PRODUCTS', uniqueItemType: null, categoryId: 'menus',
 })
 
+test('real services use the singular template alias and per-template maximum in device/mobile views', () => {
+  const source = design([{
+    id: 'services', type: 'list', x: 0, y: 0, width: 800, height: 'auto', source: '{{service.serviceList}}',
+    children: [text('service', '{{service.title}} {{service.price}}')],
+  }])
+  source.inventoryType = 'SERVICES'
+  source.document.inventoryLimits = { services: 3 }
+  const products = Array.from({ length: 5 }, (_, index) => ({
+    id: `service-${index}`, tipo: 'SERVICE', name: `Servicio real ${index + 1}`, price: 20, currency: 'USD',
+    categoria: 'Consultas', characteristics: [], images: [],
+  }))
+  const before = JSON.stringify(source)
+  for (const fontScale of [1, 1.5]) {
+    const html = buildDesignArtwork(source, { products, fontScale, useBusinessBranding: true })
+    assert.equal((html.match(/Servicio real \d/g) ?? []).length, 3)
+    assert.doesNotMatch(html, /Servicio real [45]|Producto dummy/)
+  }
+  assert.equal(JSON.stringify(source), before)
+  source.document.inventoryLimits.services = null
+  assert.equal((buildDesignArtwork(source, { products }).match(/Servicio real \d/g) ?? []).length, 5)
+})
+
 test('category banner grows around multiline customer titles, including mobile font scaling', () => {
   const source = document([{
     id: 'categories', type: 'list', source: '{{groups}}', width: 420, height: 'auto', layout: 'flow',

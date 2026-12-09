@@ -132,7 +132,15 @@ permanece en `App.tsx`.
 prueba separados, categoría y opciones de inventario. No se persiste el árbol
 interno de Konva ni se sobrescriben los metatags con los valores de prueba.
 `helpers/templateDocument.ts` es el contrato reutilizable para editores
-y adaptadores de cuenta. La revisión es informativa: por decisión explícita,
+y adaptadores de cuenta. Los slots de imagen del editor se derivan de los
+metatags `src` reales del documento, no de una lista fija de assets. `tint` es
+un color/metatag declarativo aplicado al alfa tanto en Konva como en el renderer SVG.
+Los máximos opcionales de productos/servicios viven en
+`document.inventoryLimits`, no en columnas nuevas ni en los datos dummy.
+La normalización comparte los alias `service.serviceList`/`service.serviceLists`;
+los máximos se aplican al contexto de renderizado antes de expandir listas,
+conservando todos los registros en el borrador y los datos de prueba publicados.
+La revisión es informativa: por decisión explícita,
 el último guardado sobrescribe el borrador remoto. No reemplaza un historial
 inmutable.
 

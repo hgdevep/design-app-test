@@ -1,6 +1,7 @@
 import type { TemplateData, TemplateDocument, TemplateLayer } from '../data/entities/DesignTemplate.ts'
 import { expandTemplateLayers, parseTemplateDocument, resolveTemplateString, safeImageSource } from './templateDocument.ts'
 import { estimateTemplateText, templateTextContent } from './templateText.ts'
+import { configureTemplateInventory } from './templatePublication.ts'
 
 export function escapeMarkup(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ?? character)
@@ -129,7 +130,8 @@ export function renderTemplateDocument(input: TemplateDocument, data: TemplateDa
   }
   if (scale !== 1 || mediaScale !== 1 || hasTextScale) enlarge(document.layers)
   if (mobileResponsive) expandMobileProductLayout(document.layers, document.width)
-  const layers = expandTemplateLayers(document.layers, data, {
+  const renderData = configureTemplateInventory(data, { hasInventory: true, inventoryType: 'BOTH', uniqueItemType: null }, document.inventoryLimits)
+  const layers = expandTemplateLayers(document.layers, renderData, {
     preserveLogoBindings: false,
     availableWidth: document.width,
     strictInventory: Boolean(pageLayout),
@@ -201,7 +203,11 @@ function renderExpandedTemplate(document: TemplateDocument, idPrefix: string, te
           : `<rect width="${width}" height="${h}" rx="${number(layer.cornerRadius)}"/>`
         const fit = layer.fit ?? layer.objectFit
         const aspect = fit === 'cover' ? 'xMidYMid slice' : fit === 'stretch' || fit === 'fill' ? 'none' : 'xMidYMid meet'
-        content = `<defs><clipPath id="${clipId}">${shape}</clipPath></defs><image href="${escapeMarkup(source)}" width="${width}" height="${h}" preserveAspectRatio="${aspect}" clip-path="url(#${clipId})"/>`
+        const tint = paint(layer.tint)
+        const filterId = `${clipId}-tint`
+        const filter = tint !== 'none'
+          ? `<filter id="${filterId}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feFlood flood-color="${tint}"/><feComposite in2="SourceAlpha" operator="in"/></filter>` : ''
+        content = `<defs><clipPath id="${clipId}">${shape}</clipPath>${filter}</defs><image href="${escapeMarkup(source)}" width="${width}" height="${h}" preserveAspectRatio="${aspect}" clip-path="url(#${clipId})"${filter ? ` filter="url(#${filterId})"` : ''}/>`
         break
       }
       case 'group': {

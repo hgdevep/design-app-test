@@ -18,6 +18,8 @@ export interface TemplateLayer {
   radius?: number
   text?: string
   src?: string
+  /** Solid color applied to the image alpha, including SVG artwork. */
+  tint?: string
   fill?: string
   stroke?: string
   strokeWidth?: number
@@ -41,7 +43,7 @@ export interface TemplateLayer {
   columns?: number
   gap?: number
   rowHeight?: number
-  limit?: number
+  limit?: number | null
   children?: TemplateLayer[]
   layers?: TemplateLayer[]
   itemTemplate?: TemplateLayer | { width?: number | 'auto'; height?: number | 'auto'; layout?: string; direction?: string; gap?: number; layers: TemplateLayer[] }
@@ -71,12 +73,19 @@ export interface TemplateBrandOverrides {
   imageOverrides?: Record<string, { url: string; scale: number }>
 }
 
+/** Omitted/null means no business limit; source data is never truncated in storage. */
+export interface TemplateInventoryLimits {
+  products?: number | null
+  services?: number | null
+}
+
 export interface TemplateDocument {
   version: 1
   width: number
   height: number
   background: string
   layers: TemplateLayer[]
+  inventoryLimits?: TemplateInventoryLimits
   brandOverrides?: TemplateBrandOverrides
 }
 

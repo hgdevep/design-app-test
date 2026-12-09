@@ -1,20 +1,27 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { Dispatch, SetStateAction } from 'react'
 import type { BusinessFont } from '@/data/entities/BusinessFont'
-import type { TemplateData, TemplateValue } from '@/data/entities/DesignTemplate'
-import { isRecord } from '@/helpers/templateDocument'
+import type { TemplateData, TemplateDocument, TemplateValue } from '@/data/entities/DesignTemplate'
+import { collectTemplateImageBindings, isRecord, templateValue } from '@/helpers/templateDocument'
 import { EditorField } from './EditorFields'
 import { FontAutocomplete } from './FontAutocomplete'
 
-const fallbackFonts = [
+const fallbackFonts: BusinessFont[] = [
   { name: 'Inter', cssFamily: 'Inter' },
   { name: 'Space Grotesk', cssFamily: 'Space Grotesk' },
   { name: 'Montserrat', cssFamily: 'Montserrat' },
   { name: 'Jost', cssFamily: 'Jost' },
   { name: 'Cormorant Garamond', cssFamily: 'Cormorant Garamond' },
-]
+  { name: 'Cinzel Decorative', cssFamily: 'Cinzel Decorative' },
+].map((font) => ({
+  ...font, id: `fallback-${font.cssFamily}`, businessId: '', provider: 'GOOGLE', providerKey: font.cssFamily,
+  variants: (font.cssFamily === 'Cinzel Decorative' ? [400, 700, 900] : [400, 500, 600, 700])
+    .map((weight) => ({ id: `${font.cssFamily}-${weight}`, weight, style: 'normal', format: null, storagePath: null })),
+}))
 function setValue(data: TemplateData, path: string, value: TemplateValue): TemplateData {
   // Copy only the changed branch, not every inventory row and image.
   const next = { ...data }
+  if (Object.hasOwn(data, path)) return { ...next, [path]: value }
   const parts = path.split('.')
   let current: Record<string, TemplateValue> = next
   for (const part of parts.slice(0, -1)) {
@@ -27,12 +34,12 @@ function setValue(data: TemplateData, path: string, value: TemplateValue): Templ
 }
 
 function scalar(data: TemplateData, path: string, fallback = ''): string {
-  const value = path.split('.').reduce<TemplateValue | undefined>((current, part) => isRecord(current) ? current[part] : undefined, data)
+  const value = templateValue(data, path)
   return typeof value === 'string' || typeof value === 'number' ? String(value) : fallback
 }
 
 function arrayAt(data: TemplateData, path: string): Array<Record<string, TemplateValue>> {
-  const value = path.split('.').reduce<TemplateValue | undefined>((current, part) => isRecord(current) ? current[part] : undefined, data)
+  const value = templateValue(data, path)
   return Array.isArray(value) ? value.filter(isRecord).map((item) => item as Record<string, TemplateValue>) : []
 }
 
@@ -43,9 +50,10 @@ function setArrayItem(data: TemplateData, path: string, index: number, key: stri
   return setValue(data, path, items)
 }
 
-export function PreviewDataPanel({ data, onChange, fonts = [], searchFonts, hasInventory, inventoryLoading, inventoryError, canLoadInventory, onReloadInventory, hasFooterTextureLayer = true, onCreateFooterTexture, onClose }: {
+export function PreviewDataPanel({ data, document, onChange, fonts = [], searchFonts, hasInventory, inventoryLoading, inventoryError, canLoadInventory, onReloadInventory, onClose }: {
   data: TemplateData
-  onChange: (data: TemplateData) => void
+  document: TemplateDocument
+  onChange: Dispatch<SetStateAction<TemplateData>>
   fonts?: BusinessFont[]
   searchFonts?: (search: string) => Promise<BusinessFont[]>
   hasInventory: boolean
@@ -53,18 +61,19 @@ export function PreviewDataPanel({ data, onChange, fonts = [], searchFonts, hasI
   inventoryError: string
   canLoadInventory: boolean
   onReloadInventory: () => void
-  hasFooterTextureLayer?: boolean
-  onCreateFooterTexture?: () => void
   onClose?: () => void
 }) {
   const [selectedFonts, setSelectedFonts] = useState<BusinessFont[]>([])
+  const imageBindings = useMemo(() => collectTemplateImageBindings(document), [document])
+  const [assetError, setAssetError] = useState('')
   const availableFonts = useMemo(() => [...(fonts.length > 0 ? fonts : fallbackFonts), ...selectedFonts], [fonts, selectedFonts])
   const findFonts = useCallback((search: string) => searchFonts
     ? searchFonts(search)
-    : Promise.resolve(fonts.filter((font) => font.name.toLowerCase().includes(search.toLowerCase())).slice(0, 20)), [searchFonts, fonts])
+    : Promise.resolve((fonts.length ? fonts : fallbackFonts).filter((font) => font.name.toLowerCase().includes(search.toLowerCase())).slice(0, 20)), [searchFonts, fonts])
   const [open, setOpen] = useState({ brand: true, assets: true, typography: true, inventory: true })
   const productLists = arrayAt(data, 'product.productList').length > 0 ? arrayAt(data, 'product.productList') : arrayAt(data, 'product.productLists')
-  const serviceLists = arrayAt(data, 'service.serviceLists')
+  const servicePath = Array.isArray(templateValue(data, 'service.serviceList')) ? 'service.serviceList' : 'service.serviceLists'
+  const serviceLists = arrayAt(data, servicePath)
   const inventoryLists = arrayAt(data, 'inventory.inventoryLists')
   const hasPreviewInventory = inventoryLists.length > 0 || productLists.length > 0 || serviceLists.length > 0
 
@@ -75,7 +84,12 @@ export function PreviewDataPanel({ data, onChange, fonts = [], searchFonts, hasI
       const font = availableFonts.find((font) => font.cssFamily === family)
       return !font || !('provider' in font) || font.provider === 'GOOGLE'
     })
-    .sort().map((family) => `family=${encodeURIComponent(family).replace(/%20/g, '+')}:wght@400;500;600;700`).join('&')
+    .sort().map((family) => {
+      const font = availableFonts.find((font) => font.cssFamily === family)
+      const weights = font?.variants.filter((variant) => variant.style === 'normal').map((variant) => variant.weight)
+      const values = [...new Set(weights?.length ? weights : family === 'Cinzel Decorative' ? [400, 700, 900] : [400])].sort((a, b) => a - b)
+      return `family=${encodeURIComponent(family).replace(/%20/g, '+')}:wght@${values.join(';')}`
+    }).join('&')
   useEffect(() => {
     if (!selectedFontQuery) return
     const link = window.document.createElement('link')
@@ -90,31 +104,36 @@ export function PreviewDataPanel({ data, onChange, fonts = [], searchFonts, hasI
     onChange(next)
   }
   const updateAsset = async (path: string, file: File) => {
-    if (file.size > 5 * 1024 * 1024) return
-    const source = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(String(reader.result))
-      reader.onerror = () => reject(new Error('No se pudo leer el archivo.'))
-      reader.readAsDataURL(file)
-    })
-    update(path, source)
-    if (path === 'brand.logoUrl') onChange(setValue(setValue(data, 'brand.logo', source), 'brand.logoUrl', source))
+    setAssetError('')
+    if (file.size > 5 * 1024 * 1024) { setAssetError('Máximo 5 MB por imagen.'); return }
+    if (!['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'].includes(file.type)) { setAssetError('Formato de imagen no soportado.'); return }
+    try {
+      const source = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result))
+        reader.onerror = () => reject(new Error('No se pudo leer el archivo.'))
+        reader.readAsDataURL(file)
+      })
+      onChange((current) => /^brand\.logo(?:Url)?$/.test(path)
+        ? setValue(setValue(current, 'brand.logo', source), 'brand.logoUrl', source)
+        : setValue(current, path, source))
+    } catch (cause) { setAssetError(cause instanceof Error ? cause.message : 'No se pudo cargar la imagen.') }
   }
   const removeAsset = (path: string) => {
     const next = setValue(data, path, '')
-    onChange(path === 'brand.logoUrl' ? setValue(next, 'brand.logo', '') : next)
+    onChange(/^brand\.logo(?:Url)?$/.test(path) ? setValue(setValue(next, 'brand.logo', ''), 'brand.logoUrl', '') : next)
   }
   const toggle = (key: keyof typeof open) => setOpen((current) => ({ ...current, [key]: !current[key] }))
   const clearInventory = () => updateInventory({
-    ...data,
+    ...Object.fromEntries(Object.entries(data).filter(([key]) => !/^(product|service|inventory)\./.test(key))),
     product: { productList: [], productLists: [], productWithCategories: [] },
-    service: { serviceLists: [] },
+    service: { serviceList: [], serviceLists: [] },
     inventory: { inventoryLists: [] },
   })
 
   return <div className="ae-preview-panel">
     <div className="ae-preview-heading"><div><span className="ae-kicker">DATOS DE PRUEBA</span><h2>Vista previa final</h2></div>{onClose && <button onClick={onClose}>Cerrar</button>}</div>
-    <p className="ae-hint">Estos valores solo cambian la previsualización. No modifican la plantilla ni el inventario real.</p>
+    <p className="ae-hint">Estos valores solo cambian la previsualización. Puedes seleccionar y mover capas en el lienzo: esos ajustes sí cambian la plantilla.</p>
     <PreviewSection title="Marca y colores" open={open.brand} onToggle={() => toggle('brand')}>
       <EditorField label="Nombre de la marca" value={scalar(data, 'brand.name')} onChange={(value) => update('brand.name', value)} />
       <div className="ae-preview-colors">{['color0', 'color1', 'color2'].map((key, index) => <PreviewColor key={key} label={`Color ${index}`} value={/^#[0-9A-F]{6}$/i.test(scalar(data, `brand.${key}`)) ? scalar(data, `brand.${key}`) : '#FFFFFF'} onCommit={(color) => {
@@ -127,12 +146,9 @@ export function PreviewDataPanel({ data, onChange, fonts = [], searchFonts, hasI
       <EditorField label="Título principal" value={scalar(data, 'tpl.mainTitle')} onChange={(value) => update('tpl.mainTitle', value)} />
     </PreviewSection>
     <PreviewSection title="Imágenes y assets" open={open.assets} onToggle={() => toggle('assets')}>
-      <AssetField label="Logo de la marca" path="brand.logoUrl" data={data} onUpload={updateAsset} onRemove={removeAsset} />
-      {['assets.headerLeft', 'assets.headerRight', 'assets.footerTexture'].map((path) => <AssetField key={path} label={path.split('.').at(-1) ?? path} path={path} data={data} onUpload={updateAsset} onRemove={removeAsset} />)}
-      {!hasFooterTextureLayer && <div>
-        <p className="ae-hint">footerTexture no tiene una capa asociada en este diseño. Subir una imagen no crea la capa.</p>
-        {onCreateFooterTexture && <button type="button" onClick={onCreateFooterTexture}>Crear capa footerTexture</button>}
-      </div>}
+      {imageBindings.filter((path) => path !== 'brand.logo' || !imageBindings.includes('brand.logoUrl')).map((path) => <AssetField key={path} label={path.startsWith('brand.') ? 'Logo de la marca' : path.slice('assets.'.length)} path={path} data={data} onUpload={updateAsset} onRemove={removeAsset} />)}
+      {!imageBindings.length && <p className="ae-hint">Esta plantilla no contiene variables de imagen assets.* ni logo de marca.</p>}
+      {assetError && <p className="ae-error" role="alert">{assetError}</p>}
       <p className="ae-hint">Las imágenes subidas se guardan como data URL dentro de los datos de prueba. Máximo 5 MB.</p>
     </PreviewSection>
     <PreviewSection title="Tipografías" open={open.typography} onToggle={() => toggle('typography')}>
@@ -147,6 +163,9 @@ export function PreviewDataPanel({ data, onChange, fonts = [], searchFonts, hasI
     </PreviewSection>
     {hasInventory ? <PreviewSection title="Inventario dummy" open={open.inventory} onToggle={() => toggle('inventory')}>
       <p className="ae-hint">Catálogo compartido por categoría de diseño. Los cambios aquí solo afectan los datos de esta vista previa.</p>
+      {(document.inventoryLimits?.products != null || document.inventoryLimits?.services != null) && <p className="ae-hint">
+        Máximos de esta plantilla: productos {document.inventoryLimits?.products ?? 'sin límite'} · servicios {document.inventoryLimits?.services ?? 'sin límite'}. Aquí se conservan todos los elementos; el lienzo muestra solo los primeros hasta cada máximo.
+      </p>}
       {inventoryLoading && <p role="status" className="ae-hint">Cargando inventario de la categoría…</p>}
       {inventoryError && <p role="alert" className="ae-error">{inventoryError}</p>}
       {!canLoadInventory && <p className="ae-hint">Selecciona una categoría de diseño en Configuración.</p>}
@@ -155,10 +174,13 @@ export function PreviewDataPanel({ data, onChange, fonts = [], searchFonts, hasI
         {productLists.map((item, index) => <PreviewItem key={`product-${index}`} item={item} index={index} path={arrayAt(data, 'product.productList').length > 0 ? 'product.productList' : 'product.productLists'} label="Producto" onChange={(patch) => {
           const path = arrayAt(data, 'product.productList').length > 0 ? 'product.productList' : 'product.productLists'
           const next = Object.entries(patch).reduce((current, [key, value]) => setArrayItem(current, path, index, key, value), data)
-          updateInventory(next)
+          const items = arrayAt(next, path)
+          updateInventory(setValue(setValue(next, 'product.productList', items), 'product.productLists', items))
         }} />)}
-        {serviceLists.map((item, index) => <PreviewItem key={`service-${index}`} item={item} index={index} path="service.serviceLists" label="Servicio" onChange={(patch) => {
-          updateInventory(Object.entries(patch).reduce((current, [key, value]) => setArrayItem(current, 'service.serviceLists', index, key, value), data))
+        {serviceLists.map((item, index) => <PreviewItem key={`service-${index}`} item={item} index={index} path={servicePath} label="Servicio" onChange={(patch) => {
+          const next = Object.entries(patch).reduce((current, [key, value]) => setArrayItem(current, servicePath, index, key, value), data)
+          const items = arrayAt(next, servicePath)
+          updateInventory(setValue(setValue(next, 'service.serviceList', items), 'service.serviceLists', items))
         }} />)}
       </>}
     </PreviewSection> : <section className="ae-preview-section"><p className="ae-hint">Esta plantilla no está configurada para usar inventario.</p></section>}

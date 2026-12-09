@@ -1,5 +1,5 @@
-import type { DesignTemplateInput, PublishedTemplatePreview, TemplateValue, TemplateData, TemplateDocument, TemplateInventoryItem } from '../data/entities/DesignTemplate.ts'
-import { expandTemplateLayers, isRecord, parseTemplateData, parseTemplateDocument, resolveTemplateString, templateValue } from './templateDocument.ts'
+import type { DesignTemplateInput, PublishedTemplatePreview, TemplateValue, TemplateData, TemplateDocument, TemplateInventoryItem, TemplateInventoryLimits } from '../data/entities/DesignTemplate.ts'
+import { expandTemplateLayers, isRecord, parseTemplateData, parseTemplateDocument, parseTemplateInventoryLimits, resolveTemplateString, templateValue } from './templateDocument.ts'
 import { hasExportTargets, parseTemplateExportConfiguration } from './templateExportConfiguration.ts'
 import { validatePaginationLayers } from './templatePagination.ts'
 
@@ -27,7 +27,7 @@ export function applyCategoryInventory(data: TemplateData, items: TemplateInvent
   return configureTemplateInventory(next, config)
 }
 
-export function configureTemplateInventory(data: TemplateData, config: Pick<DesignTemplateInput, 'hasInventory' | 'inventoryType' | 'uniqueItemType'>): TemplateData {
+export function configureTemplateInventory(data: TemplateData, config: Pick<DesignTemplateInput, 'hasInventory' | 'inventoryType' | 'uniqueItemType'>, limits?: TemplateInventoryLimits): TemplateData {
   const records = (path: string): TemplateData[] => {
     const value = templateValue(data, path)
     return Array.isArray(value) ? value.filter(isRecord) as TemplateData[] : []
@@ -40,11 +40,17 @@ export function configureTemplateInventory(data: TemplateData, config: Pick<Desi
     ...item, category: item.category ?? group.title ?? group.name ?? 'General',
   } as TemplateData] : []) : [])
   if (!products.length) products = inventory.filter((item) => item.type !== 'SERVICIO' && item.tipo !== 'SERVICIO')
-  let services = records('service.serviceLists')
+  let services = records('service.serviceList')
+  if (!services.length) services = records('service.serviceLists')
   if (!services.length) services = inventory.filter((item) => item.type === 'SERVICIO' || item.tipo === 'SERVICIO')
   if (!config.hasInventory || config.inventoryType === 'SERVICES' || config.uniqueItemType === 'SERVICE') products = []
   if (!config.hasInventory || config.inventoryType === 'PRODUCTS' || config.uniqueItemType === 'PRODUCT') services = []
   if (config.uniqueItemType) { products = products.slice(0, 1); services = services.slice(0, 1) }
+  if (limits !== undefined) {
+    const parsed = parseTemplateInventoryLimits(limits)
+    if (parsed.products != null) products = products.slice(0, parsed.products)
+    if (parsed.services != null) services = services.slice(0, parsed.services)
+  }
   const categorized = [...new Set(products.map((item) => String(item.category ?? item.categoria ?? 'General')))].map((name) => ({
     ...groups.find((group) => (group.title ?? group.name) === name),
     name, title: name, products: products.filter((item) => String(item.category ?? item.categoria ?? 'General') === name),
@@ -58,6 +64,7 @@ export function configureTemplateInventory(data: TemplateData, config: Pick<Desi
   assign('product.productList', products)
   assign('product.productLists', products)
   assign('product.productWithCategories', categorized)
+  assign('service.serviceList', services)
   assign('service.serviceLists', services)
   assign('inventory.inventoryLists', [...products, ...services])
   if (config.uniqueItemType === 'PRODUCT' && products[0]) next.product = { ...(next.product as TemplateData), ...products[0] }
@@ -71,6 +78,7 @@ export function validateTemplateConfiguration(input: DesignTemplateInput): void 
   if (!['PHYSICAL', 'DIGITAL', 'BOTH'].includes(input.modality)) throw new Error('Selecciona Física, Digital o Física y digital.')
   if (input.exportConfiguration != null) parseTemplateExportConfiguration(input.exportConfiguration)
   if (input.exportConfiguration?.pagination) validatePaginationLayers(input.document, input.exportConfiguration.pagination)
+  if (input.document.inventoryLimits !== undefined) parseTemplateInventoryLimits(input.document.inventoryLimits)
   if (!input.hasInventory) {
     if (input.inventoryType || input.uniqueItemType || input.uniqueProductService) throw new Error('Activa Usa inventario antes de configurar productos o servicios.')
     return
@@ -118,7 +126,8 @@ export async function createPublishedTemplatePreview(
   const source = parseTemplateDocument(input.document)
   const sampleData = await materialize(configureTemplateInventory(parseTemplateData(input.sampleData), input)) as TemplateData
   const document = await materialize(source as unknown as TemplateData) as unknown as TemplateDocument
-  const layers = expandTemplateLayers(document.layers, sampleData, { preserveLogoBindings: false, availableWidth: document.width })
+  const renderData = configureTemplateInventory(sampleData, input, document.inventoryLimits)
+  const layers = expandTemplateLayers(document.layers, renderData, { preserveLogoBindings: false, availableWidth: document.width })
   // Strip authoring aliases from expanded instances: source tags must not
   // cause a future consumer to repeat the already materialized rows again.
   const clean = (entries: typeof layers): typeof layers => entries.map((entry) => {

@@ -22,7 +22,7 @@ export const sampleData: TemplateData = {
     subtitle: 'Calidad que se nota', productLists: products,
     productWithCategories: [{ name: 'Burgers', products: products.slice(0, 2) }, { name: 'Pizzas', products: products.slice(2) }],
   },
-  service: { ...services[0], serviceLists: services },
+  service: { ...services[0], serviceList: services, serviceLists: services },
   inventory: { inventoryLists: [...products, ...services] },
   tpl: { mainTitle: 'Nuestro menú', footerTitle: 'TAKE AWAY & DELIVERY' },
 }
@@ -53,8 +53,8 @@ export const tagCatalog = [
   'brand.name', 'brand.color0', 'brand.color1', 'brand.color2', 'brand.logo', 'brand.contactInfo',
   'brand.titleFont', 'brand.subtitleFont', 'brand.bodyFont',
   'product.name', 'product.title', 'product.price', 'product.image', 'product.description',
-  'service.name', 'service.price', 'service.description',
-  'product.productLists', 'product.productWithCategories', 'service.serviceLists', 'inventory.inventoryLists',
+  'service.name', 'service.title', 'service.price', 'service.description',
+  'product.productList', 'product.productLists', 'product.productWithCategories', 'service.serviceList', 'service.serviceLists', 'inventory.inventoryLists',
   'item.name', 'item.price', 'item.image', 'item.description', 'item.products', 'category.name',
 ]
 
@@ -67,7 +67,7 @@ export function createEditorLayer(type: TemplateLayerType): TemplateLayer {
     case 'image': return { ...base, height: 320, src: '{{product.image}}', fit: 'contain' }
     case 'repeat': return {
       ...base, width: 800, height: 600, source: '{{inventory.inventoryLists}}',
-      columns: 1, gap: 20, rowHeight: 100, limit: 5,
+      columns: 1, gap: 20, rowHeight: 100,
       children: [
         { id: `name-${crypto.randomUUID()}`, type: 'text', x: 0, y: 0, width: 550, text: '{{item.name}}', fontSize: 32, fill: '{{brand.color2}}' },
         { id: `price-${crypto.randomUUID()}`, type: 'text', x: 570, y: 0, width: 230, text: '{{item.price}}', fontSize: 32, align: 'right', fill: '{{brand.color2}}' },

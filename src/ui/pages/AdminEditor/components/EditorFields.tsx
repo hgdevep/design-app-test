@@ -1,10 +1,12 @@
 import { useState } from 'react'
 
 /** Commit on blur/Enter, not on every keystroke (one undo step per edit). */
-export function EditorField({ label, value, onChange, type = 'text', min, max, step, multiline = false, disabled = false, id }: {
+export function EditorField({ label, value, onChange, type = 'text', min, max, step, multiline = false, disabled = false, id, allowEmpty = false, integer = false }: {
   label: string; value: string | number; onChange: (value: string) => void
   type?: string; min?: number; max?: number; step?: number
   multiline?: boolean; disabled?: boolean; id?: string
+  allowEmpty?: boolean
+  integer?: boolean
 }) {
   const [draft, setDraft] = useState(String(value))
   const [previousValue, setPreviousValue] = useState(String(value))
@@ -13,7 +15,8 @@ export function EditorField({ label, value, onChange, type = 'text', min, max, s
     setDraft(String(value))
   }
   const commit = () => {
-    if (type === 'number' && (!draft.trim() || !Number.isFinite(Number(draft)) || (min !== undefined && Number(draft) < min) || (max !== undefined && Number(draft) > max))) {
+    if (allowEmpty && !draft.trim()) { if (String(value) !== '') onChange(''); return }
+    if (type === 'number' && (!draft.trim() || !Number.isFinite(Number(draft)) || (integer && !Number.isInteger(Number(draft))) || (min !== undefined && Number(draft) < min) || (max !== undefined && Number(draft) > max))) {
       setDraft(String(value))
       return
     }

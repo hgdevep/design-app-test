@@ -4,13 +4,15 @@ import Konva from 'konva'
 import type { TemplateData, TemplateDocument, TemplateLayer } from '@/data/entities/DesignTemplate'
 import { expandTemplateLayers, resolveTemplateString, safeImageSource } from '@/helpers/templateDocument'
 import { templateTextContent } from '@/helpers/templateText'
+import { configureTemplateInventory } from '@/helpers/templatePublication'
 
 function color(value: unknown, fallback = 'transparent'): string {
   return typeof value === 'string' && CSS.supports('color', value) && !value.startsWith('var(') ? value : fallback
 }
 
 function CanvasImage({ layer }: { layer: TemplateLayer }) {
-  const src = safeImageSource(layer.src ?? '')
+  const binding = /\{\{[^{}]+\}\}/.test(layer.src ?? '')
+  const src = binding ? undefined : safeImageSource(layer.src ?? '')
   const [loaded, setLoaded] = useState<{ src: string; image: HTMLImageElement } | null>(null)
   const width = typeof layer.width === 'number' ? layer.width : 300
   const height = typeof layer.height === 'number' ? layer.height : 300
@@ -24,7 +26,6 @@ function CanvasImage({ layer }: { layer: TemplateLayer }) {
     image.src = src
     return () => { active = false }
   }, [src])
-  if (layer.src === '') return null
   const image = loaded && loaded.src === src ? loaded.image : null
   const fit = layer.fit ?? (layer.objectFit === 'fill' ? 'stretch' : layer.objectFit)
   const scale = image ? (fit === 'cover'
@@ -32,6 +33,21 @@ function CanvasImage({ layer }: { layer: TemplateLayer }) {
     : Math.min(width / image.width, height / image.height)) : 1
   const w = image ? fit === 'stretch' ? width : image.width * scale : width
   const h = image ? fit === 'stretch' ? height : image.height * scale : height
+  const tint = color(layer.tint, '')
+  const painted = useMemo(() => {
+    if (!image || !tint) return image
+    const canvas = window.document.createElement('canvas')
+    canvas.width = Math.max(1, Math.ceil(w))
+    canvas.height = Math.max(1, Math.ceil(h))
+    const context = canvas.getContext('2d')
+    if (!context) return image
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+    context.globalCompositeOperation = 'source-in'
+    context.fillStyle = tint
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    return canvas
+  }, [image, tint, w, h])
+  if (layer.src === '') return null
   const clipPath = layer.clipPath
   return (
     <Group clipFunc={(ctx) => {
@@ -40,9 +56,9 @@ function CanvasImage({ layer }: { layer: TemplateLayer }) {
       else ctx.roundRect(0, 0, width, height, layer.cornerRadius ?? 0)
       ctx.closePath()
     }}>
-      <Rect width={width} height={height} fill={image ? 'transparent' : '#EDE3FF'} />
-      {image
-        ? <KonvaImage image={image} x={(width - w) / 2} y={(height - h) / 2} width={w} height={h} />
+      <Rect width={width} height={height} fill={image ? 'transparent' : '#EDE3FF'} stroke={binding ? '#9361E8' : undefined} strokeWidth={binding ? 2 : 0} />
+      {painted
+        ? <KonvaImage image={painted} x={(width - w) / 2} y={(height - h) / 2} width={w} height={h} />
         : <Text x={12} y={Math.max(12, height / 2 - 16)} width={Math.max(20, width - 24)} text={layer.src?.includes('{{') ? layer.src : 'Imagen no disponible\nRevisa URL / CORS'} align="center" fontSize={Math.min(24, width / 10)} fill="#111111" />}
     </Group>
   )
@@ -80,7 +96,9 @@ export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPat
       fonts.removeEventListener('loadingdone', refresh)
     }
   }, [])
-  const rendered = useMemo(() => expandTemplateLayers(document.layers, sampleData, {
+  const rendered = useMemo(() => expandTemplateLayers(document.layers, configureTemplateInventory(sampleData, {
+    hasInventory: true, inventoryType: 'BOTH', uniqueItemType: null,
+  }, document.inventoryLimits), {
     preserveLogoBindings: !preview && !resolveMedia, preserveTextBindings: !preview && !resolveMedia, preserveImageBindings: !preview && !resolveMedia,
     availableWidth: document.width,
     measureTextSize: (layer) => {
@@ -97,17 +115,20 @@ export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPat
       node.destroy()
       return size
     },
-  }), [document.layers, document.width, sampleData, preview, resolveMedia, fontRevision])
+  }), [document.layers, document.width, document.inventoryLimits, sampleData, preview, resolveMedia, fontRevision])
   const backgroundLayer = rendered.find((layer) => layer.id === 'background' && ['rect', 'image'].includes(layer.type))
-  const findSourceLayer = (layers: TemplateLayer[]): TemplateLayer | undefined => {
-    for (const layer of layers) {
-      if (layer.id === selectedId) return layer
-      const nested = layer.children ? findSourceLayer(layer.children) : undefined
-      if (nested) return nested
+  const sourceLayers = useMemo(() => {
+    const layersById = new Map<string, TemplateLayer>()
+    const visit = (layers: TemplateLayer[], parentLocked = false) => {
+      for (const layer of layers) {
+        if (!layersById.has(layer.id)) layersById.set(layer.id, parentLocked ? { ...layer, locked: true } : layer)
+        if (layer.children) visit(layer.children, parentLocked || Boolean(layer.locked))
+      }
     }
-    return undefined
-  }
-  const selected = findSourceLayer(document.layers)
+    visit(document.layers)
+    return layersById
+  }, [document.layers])
+  const selected = selectedId ? sourceLayers.get(selectedId) : undefined
   useLayoutEffect(() => {
     const measure = () => {
       const stage = stageRef.current
@@ -120,14 +141,17 @@ export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPat
   }, [rendered, document.height, scale, stageRef, fontRevision])
   useEffect(() => {
     const node = stageRef.current?.findOne((candidate: Konva.Node) => candidate.getAttr('sourceId') === selectedId || candidate.id() === selectedId)
-    transformerRef.current?.nodes(node && !selected?.locked && selected?.visible !== false && !preview ? [node] : [])
+    transformerRef.current?.nodes(node && !selected?.locked && selected?.visible !== false ? [node] : [])
     transformerRef.current?.getLayer()?.batchDraw()
   }, [selectedId, selected, rendered, preview, scale, stageRef, fontRevision])
 
   const renderNode = (entry: TemplateLayer, interactive: boolean, parentWidth?: number): React.ReactNode => {
     const sourceId = typeof entry.sourceId === 'string' ? entry.sourceId : entry.id
     const selectedLayer = interactive && selectedId === sourceId
-    const selectable = !['group', 'list', 'repeat'].includes(entry.type) && entry !== backgroundLayer
+    // Lists/repeaters render as groups. Only real source layers are editable;
+    // generated row wrappers must never become persisted document layers.
+    const selectable = sourceLayers.has(sourceId) && sourceId !== backgroundLayer?.id
+    const selectedContainer = selectedLayer && entry.type === 'group'
     const textWidth = entry.type === 'text' && typeof entry.width !== 'number' ? parentWidth : undefined
     const common = {
       id: entry.id, x: entry.x, y: entry.y,
@@ -135,10 +159,10 @@ export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPat
       height: typeof entry.height === 'number' ? entry.height : undefined,
       rotation: entry.rotation ?? 0, scaleX: entry.scaleX ?? 1, scaleY: entry.scaleY ?? 1,
       opacity: entry.opacity ?? 1, visible: entry.visible !== false,
-      draggable: interactive && selectable && !entry.locked && !preview && sourceId !== backgroundLayer?.id,
+      draggable: interactive && selectable && !entry.locked && (entry.type !== 'group' || selectedLayer),
       sourceId,
-      onClick: interactive && selectable ? (event: Konva.KonvaEventObject<MouseEvent>) => { event.cancelBubble = true; if (!preview) onSelect(sourceId) } : undefined,
-      onTap: interactive && selectable ? (event: Konva.KonvaEventObject<TouchEvent>) => { event.cancelBubble = true; if (!preview) onSelect(sourceId) } : undefined,
+      onClick: interactive && selectable ? (event: Konva.KonvaEventObject<MouseEvent>) => { event.cancelBubble = true; onSelect(sourceId) } : undefined,
+      onTap: interactive && selectable ? (event: Konva.KonvaEventObject<TouchEvent>) => { event.cancelBubble = true; onSelect(sourceId) } : undefined,
       onDragStart: interactive ? (event: Konva.KonvaEventObject<DragEvent>) => {
         if (event.target !== event.currentTarget) return
         event.cancelBubble = true
@@ -183,8 +207,10 @@ export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPat
       }
       case 'image': return <Group key={entry.id} {...common}><CanvasImage layer={entry} />{entry.strokeWidth && typeof entry.width === 'number' && typeof entry.height === 'number' ? <Rect width={entry.width} height={entry.height} fill="transparent" stroke={color(entry.stroke)} strokeWidth={entry.strokeWidth} cornerRadius={entry.cornerRadius ?? 0} /> : null}</Group>
       case 'group': return <Group key={entry.id} {...common} clipWidth={entry.overflow === 'clip' && typeof entry.width === 'number' ? entry.width : undefined} clipHeight={entry.overflow === 'clip' && typeof entry.height === 'number' ? entry.height : undefined}>
-        {typeof entry.width === 'number' && typeof entry.height === 'number' ? <Rect width={entry.width} height={entry.height} fill="transparent" stroke={selectedLayer && !preview ? '#9361E8' : undefined} strokeWidth={selectedLayer ? 1 / scale : 0} /> : null}
-         {entry.children?.map((child) => renderNode(child, interactive, typeof entry.width === 'number' ? entry.width : parentWidth))}
+        {typeof entry.width === 'number' && typeof entry.height === 'number' ? <Rect width={entry.width} height={entry.height} fill="transparent" stroke={selectedLayer ? '#9361E8' : undefined} strokeWidth={selectedLayer ? 1 / scale : 0} /> : null}
+         {/* A selected container owns the gesture, even when dragging over text.
+             Its children remain directly editable when selected from the tree. */}
+         {entry.children?.map((child) => renderNode(child, interactive && !selectedContainer && !entry.locked, typeof entry.width === 'number' ? entry.width : parentWidth))}
       </Group>
       default: return null
     }

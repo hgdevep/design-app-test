@@ -22,6 +22,20 @@ const design = (c = capabilities()) => ({
 const branding = { fonts: [], typography: {}, colors: ['#222222'], businessName: 'Marca real', logoUrl: null }
 const pages = (d, c, products = paginatedProducts) => buildExportPages(d, products, c, [], undefined, branding)
 
+test('paginated exports apply the template product maximum before composing pages', () => {
+  const d = design()
+  d.document.inventoryLimits = { products: 3 }
+  const selected = createExportConfiguration(capabilities(), 'PRINT_PDF')
+  const html = pages(d, selected).map((page) => page.html).join('')
+  for (const [index, product] of paginatedProducts.entries()) {
+    assert.equal(html.includes(product.name), index < 3)
+  }
+  assert.equal(paginatedProducts.length > 3, true)
+  d.document.inventoryLimits.products = null
+  const unlimited = pages(d, selected).map((page) => page.html).join('')
+  for (const product of paginatedProducts) assert.equal(unlimited.includes(product.name), true)
+})
+
 test('pagination is explicitly configured; imports and selections fail closed', () => {
   const c = capabilities()
   assert.deepEqual(parseTemplateExportConfiguration(c), c)

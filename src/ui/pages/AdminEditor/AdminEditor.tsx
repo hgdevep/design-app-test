@@ -11,6 +11,7 @@ import { EditorCanvas } from './components/EditorCanvas'
 import { EditorField, JsonField } from './components/EditorFields'
 import { LayerInspector } from './components/LayerInspector'
 import { PreviewDataPanel } from './components/PreviewDataPanel'
+import { InventoryLimitsFields } from './components/InventoryLimitsFields'
 import { useEditorHistory } from './hooks/useEditorHistory'
 import { ExportConfigurationPanel } from './components/ExportConfigurationPanel'
 import { createTemplateExportConfiguration, parseTemplateExportConfiguration } from '@/helpers/templateExportConfiguration'
@@ -57,11 +58,6 @@ function removeLayer(layers: TemplateLayer[], id: string): TemplateLayer[] {
   return layers
     .filter((layer) => layer.id !== id)
     .map((layer) => layer.children ? { ...layer, children: removeLayer(layer.children, id) } : layer)
-}
-
-function hasFooterTextureLayer(layers: TemplateLayer[]): boolean {
-  return layers.some((layer) => (layer.type === 'image' && /\{\{\s*assets\.footerTexture\s*\}\}/.test(layer.src ?? ''))
-    || Boolean(layer.children && hasFooterTextureLayer(layer.children)))
 }
 
 function readImport(raw: unknown): DesignTemplateInput {
@@ -241,23 +237,23 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
   }, [commit])
 
   const removeSelected = useCallback(() => {
-    if (!selected || selected.locked || preview) return
+    if (!selected || selected.locked) return
     commit((current) => ({ ...current, layers: removeLayer(current.layers, selected.id) }))
     setSelectedId(null)
-  }, [selected, preview, commit])
+  }, [selected, commit])
   const duplicateSelected = useCallback(() => {
-    if (!selected || selected.locked || preview) return
+    if (!selected || selected.locked) return
     const cloned = cloneLayer(selected)
     cloned.x += 24
     cloned.y += 24
     cloned.name = `${selected.name ?? selected.id} · copia`
     commit((current) => ({ ...current, layers: [...current.layers, cloned] }))
     setSelectedId(cloned.id)
-  }, [selected, preview, commit])
+  }, [selected, commit])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (importOpen || preview || (event.target instanceof HTMLElement && (event.target.isContentEditable || /INPUT|TEXTAREA|SELECT|BUTTON/.test(event.target.tagName)))) return
+      if (importOpen || (event.target instanceof HTMLElement && (event.target.isContentEditable || /INPUT|TEXTAREA|SELECT|BUTTON/.test(event.target.tagName)))) return
       const modifier = event.metaKey || event.ctrlKey
       if (modifier && event.key.toLowerCase() === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo() }
       else if (modifier && event.key.toLowerCase() === 'y') { event.preventDefault(); redo() }
@@ -275,7 +271,7 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [selected, importOpen, preview, undo, redo, removeSelected, duplicateSelected, patchLayer])
+  }, [selected, importOpen, undo, redo, removeSelected, duplicateSelected, patchLayer])
 
   const openDocument = (next: DesignTemplateInput, identity?: { id: string; revision: number }, saved?: string | null) => {
     documentGeneration.current += 1
@@ -324,37 +320,16 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
     } catch (cause) { setImportError(`No se pudo recuperar el borrador: ${messageOf(cause)}`) }
   }
   const addLayer = (type: TemplateLayerType) => {
-    if (!document || preview) return
+    if (!document) return
     const layer = createEditorLayer(type)
     commit({ ...document, layers: [...document.layers, layer] })
     setSelectedId(layer.id); setTab('layers')
   }
-  const createFooterTexture = () => {
-    if (!document || hasFooterTextureLayer(document.layers)) return
-    const layer: TemplateLayer = {
-      ...createEditorLayer('image'),
-      name: 'footerTexture',
-      src: '{{assets.footerTexture}}',
-      width: Math.min(430, document.width),
-      height: Math.min(400, document.height),
-      x: Math.max(0, document.width - 430),
-      y: Math.max(0, document.height - 400),
-      objectFit: 'contain',
-      fit: 'contain',
-    }
-    commit({ ...document, layers: [...document.layers, layer] })
-    setPreview(false)
-    setSelectedId(layer.id)
-    setTab('layers')
-    setNotice('Capa footerTexture creada. Ajusta su posición y tamaño; la imagen subida aparecerá en Vista previa.')
-  }
   const reorder = (id: string, delta: 1 | -1) => {
-    if (preview) return
     commit((current) => ({ ...current, layers: reorderTemplateLayer(current.layers, id, delta) }))
     setSelectedId(id)
   }
   const moveLayer = (id: string, targetId: string, placement: 'above' | 'below') => {
-    if (preview) return
     commit((current) => ({ ...current, layers: moveTemplateLayer(current.layers, id, targetId, placement) }))
     setSelectedId(id)
   }
@@ -378,7 +353,7 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
   }
   const uploadImage = async (file: File) => {
     const layerId = selectedId
-    if (!layerId || preview) return
+    if (!layerId) return
     const generation = documentGeneration.current
     if (file.size > 5 * 1024 * 1024) { setError('Máximo 5 MB por imagen. Usa una URL para archivos mayores.'); return }
     if (!['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'].includes(file.type)) { setError('Formato de imagen no soportado.'); return }
@@ -491,7 +466,9 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
                   {inventoryType !== 'SERVICES' && <option value="PRODUCT">Producto único</option>}
                   {inventoryType !== 'PRODUCTS' && <option value="SERVICE">Servicio único</option>}
                 </select></label>
-              </>}
+                 {!uniqueProductService && document && <InventoryLimitsFields value={document.inventoryLimits} inventoryType={inventoryType}
+                   onChange={(inventoryLimits) => commit({ ...document, inventoryLimits })} />}
+               </>}
               {hasInventory && categoryId && !inventoryReady && <p className="ae-hint">{inventoryCatalog.error || 'Cargando inventario de la categoría…'}</p>}
               {hasInventory && inventoryCatalog.key === inventoryKey && inventoryCatalog.error && <button onClick={() => setInventoryReload((value) => value + 1)}>Reintentar inventario de categoría</button>}
               <p className="ae-hint">{remote && catalog.find((template) => template.id === remote.id)?.published ? 'Publicada. Los cambios del borrador se muestran al volver a publicar.' : 'Borrador no publicado.'}</p>
@@ -519,7 +496,7 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
           </>}
           {tab === 'layers' && <section className="ae-section"><div className="ae-section-title"><h2>Capas</h2><span className="ae-badge">{document?.layers.length ?? 0}</span></div>
            <p className="ae-hint">Arrastra una capa encima o debajo de otra del mismo grupo, o usa ↑ y ↓. En capas libres cambia frente/fondo; en grupos flow cambia el orden del contenido.</p>
-            <div className="ae-layers">{document?.layers.toReversed().map((layer, index, siblings) => <LayerTreeNode key={layer.id} layer={layer} selectedId={selectedId} onSelect={setSelectedId} onPatch={patchLayer} onReorder={reorder} onMove={moveLayer} siblingIds={siblings.map((item) => item.id)} canMoveUp={index > 0 && layer.id !== 'background'} canMoveDown={index < siblings.length - 1 && siblings[index + 1].id !== 'background' && layer.id !== 'background'} preview={preview} />)}</div>
+             <div className="ae-layers">{document?.layers.toReversed().map((layer, index, siblings) => <LayerTreeNode key={layer.id} layer={layer} selectedId={selectedId} onSelect={setSelectedId} onPatch={patchLayer} onReorder={reorder} onMove={moveLayer} siblingIds={siblings.map((item) => item.id)} canMoveUp={index > 0 && layer.id !== 'background'} canMoveDown={index < siblings.length - 1 && siblings[index + 1].id !== 'background' && layer.id !== 'background'} />)}</div>
           </section>}
           {tab === 'data' && <>
             <section className="ae-section"><h2>Datos de prueba</h2><p className="ae-hint">Solo previsualización. No se sustituyen los metatags guardados. Admite claves planas como home.html y objetos anidados. No uses datos sensibles en este entorno abierto.</p>
@@ -539,16 +516,16 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
             : <div className="ae-empty"><span className="ae-empty-symbol">{'{ }'}</span><h1>Una plantilla.<br />Muchas posibilidades.</h1><p>Importa tu JSON inicial para comenzar.</p><button className="ae-primary" onClick={() => setImportOpen(true)}>Cargar documento</button></div>}
         </div>
         <div className="ae-bottom"><div className="ae-tools" aria-label="Agregar capa">
-          {([['text', 'T', 'Texto'], ['rect', '□', 'Rectángulo'], ['circle', '○', 'Círculo'], ['image', '▧', 'Imagen'], ['repeat', '☷', 'Listado']] as const).map(([type, icon, label]) => <button key={type} disabled={!document || preview} title={`Agregar ${label.toLowerCase()}`} onClick={() => addLayer(type)}><span>{icon}</span><small>{label}</small></button>)}
-        </div><div className="ae-tools ae-history"><button title="Deshacer (Ctrl/⌘ Z)" disabled={!history.canUndo || preview} onClick={undo}>↶</button><button title="Rehacer (Ctrl/⌘ Shift Z)" disabled={!history.canRedo || preview} onClick={redo}>↷</button></div>
+          {([['text', 'T', 'Texto'], ['rect', '□', 'Rectángulo'], ['circle', '○', 'Círculo'], ['image', '▧', 'Imagen'], ['repeat', '☷', 'Listado']] as const).map(([type, icon, label]) => <button key={type} disabled={!document} title={`Agregar ${label.toLowerCase()}`} onClick={() => addLayer(type)}><span>{icon}</span><small>{label}</small></button>)}
+        </div><div className="ae-tools ae-history"><button title="Deshacer (Ctrl/⌘ Z)" disabled={!history.canUndo} onClick={undo}>↶</button><button title="Rehacer (Ctrl/⌘ Shift Z)" disabled={!history.canRedo} onClick={redo}>↷</button></div>
           <div className="ae-tools ae-zoom"><button aria-label="Alejar" onClick={() => setZoom(Math.max(0.02, scale / 1.2))}>−</button><span>{Math.round(scale * 100)}%</span><button aria-label="Acercar" onClick={() => setZoom(Math.min(3, scale * 1.2))}>+</button><button onClick={() => setZoom(null)}>Ajustar</button></div>
         </div>
         <footer className="ae-footer">Flechas: mover · Shift: 10 px · Ctrl/⌘ D: duplicar · Supr: eliminar<span>Borrador local de recuperación</span></footer>
       </section>
       <aside className="ae-sidebar ae-right"><div className="ae-panel-scroll">
-        {preview ? <PreviewDataPanel data={configuredSampleData} onChange={setSampleData} fonts={fonts} searchFonts={searchFonts} hasInventory={hasInventory} inventoryLoading={Boolean(categoryId) && (inventoryCatalog.key !== inventoryKey || inventoryCatalog.loading)} inventoryError={inventoryCatalog.key === inventoryKey ? inventoryCatalog.error : ''} canLoadInventory={Boolean(categoryId)} onReloadInventory={() => setInventoryReload((value) => value + 1)} hasFooterTextureLayer={document ? hasFooterTextureLayer(document.layers) : false} onCreateFooterTexture={createFooterTexture} />
-          : selected && document ? <LayerInspector key={selected.id} layer={selected} document={document} onPatch={(patch) => patchLayer(selected.id, patch)} onDelete={removeSelected} onDuplicate={duplicateSelected} onAlign={alignSelected} onImageUpload={(file) => void uploadImage(file)} />
-          : <section className="ae-section ae-selection-empty"><span>↖</span><h2>{preview ? 'Vista previa' : 'Hazlo tuyo'}</h2><p>{preview ? 'Los metatags se resuelven con los datos de prueba. La plantilla original permanece intacta.' : 'Selecciona una capa en el lienzo o en el panel para editar sus propiedades.'}</p><div className="ae-shortcuts"><strong>Un editor para crear bases.</strong><p>Texto, imágenes, formas y listados. La cuenta del cliente podrá completar la marca y el inventario más adelante.</p></div></section>}
+        {selected && document && <LayerInspector key={selected.id} layer={selected} document={document} sampleData={configuredSampleData} onPatch={(patch) => patchLayer(selected.id, patch)} onDelete={removeSelected} onDuplicate={duplicateSelected} onAlign={alignSelected} onImageUpload={(file) => void uploadImage(file)} />}
+        {preview && document && <PreviewDataPanel data={configuredSampleData} document={document} onChange={setSampleData} fonts={fonts} searchFonts={searchFonts} hasInventory={hasInventory} inventoryLoading={Boolean(categoryId) && (inventoryCatalog.key !== inventoryKey || inventoryCatalog.loading)} inventoryError={inventoryCatalog.key === inventoryKey ? inventoryCatalog.error : ''} canLoadInventory={Boolean(categoryId)} onReloadInventory={() => setInventoryReload((value) => value + 1)} />}
+        {!selected && !preview && <section className="ae-section ae-selection-empty"><span>↖</span><h2>Hazlo tuyo</h2><p>Selecciona una capa en el lienzo o en el panel para editar sus propiedades.</p><div className="ae-shortcuts"><strong>Un editor para crear bases.</strong><p>Texto, imágenes, formas y listados. La cuenta del cliente podrá completar la marca y el inventario más adelante.</p></div></section>}
         {document && <section className="ae-section"><details><summary>Documento JSON</summary><p className="ae-hint">Edición completa del documento. Aplicar crea un paso en el historial.</p><JsonField label="Geometría y capas" value={document} onApply={(value) => { commit(parseTemplateDocument(value)); setSelectedId(null) }} /></details></section>}
       </div></aside>
     </div>
@@ -572,7 +549,7 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
   </main>
 }
 
-function LayerTreeNode({ layer, selectedId, onSelect, onPatch, onReorder, onMove, siblingIds, canMoveUp, canMoveDown, preview, depth = 0, parentLocked = false, flowParent = false }: {
+function LayerTreeNode({ layer, selectedId, onSelect, onPatch, onReorder, onMove, siblingIds, canMoveUp, canMoveDown, depth = 0, parentLocked = false, flowParent = false }: {
   layer: TemplateLayer
   selectedId: string | null
   onSelect: (id: string) => void
@@ -582,14 +559,13 @@ function LayerTreeNode({ layer, selectedId, onSelect, onPatch, onReorder, onMove
   siblingIds: string[]
   canMoveUp: boolean
   canMoveDown: boolean
-  preview: boolean
   depth?: number
   parentLocked?: boolean
   flowParent?: boolean
 }) {
   const [expanded, setExpanded] = useState(true)
   const [dropPlacement, setDropPlacement] = useState<'above' | 'below' | null>(null)
-  const movable = !preview && !parentLocked && !layer.locked && !(depth === 0 && layer.id === 'background')
+  const movable = !parentLocked && !layer.locked && !(depth === 0 && layer.id === 'background')
   const children = layer.children ?? []
   const orderedChildren = layer.layout === 'flow' ? children : children.toReversed()
   const icon = layer.type === 'text' ? 'T' : layer.type === 'image' ? '▧' : ['repeat', 'list'].includes(layer.type) ? '☷' : layer.type === 'group' ? '◇' : layer.type === 'line' ? '╱' : '□'
@@ -603,7 +579,7 @@ function LayerTreeNode({ layer, selectedId, onSelect, onPatch, onReorder, onMove
         onSelect(layer.id)
       }}
       onDragOver={(event) => {
-        if (preview || parentLocked || !selectedId || selectedId === layer.id || !siblingIds.includes(selectedId) || !event.dataTransfer.types.includes('application/x-admin-editor-layer')) return
+        if (parentLocked || !selectedId || selectedId === layer.id || !siblingIds.includes(selectedId) || !event.dataTransfer.types.includes('application/x-admin-editor-layer')) return
         const placement = event.clientY < event.currentTarget.getBoundingClientRect().top + event.currentTarget.offsetHeight / 2 ? 'above' : 'below'
         if (depth === 0 && layer.id === 'background' && placement === 'below') return
         event.preventDefault()
@@ -614,7 +590,7 @@ function LayerTreeNode({ layer, selectedId, onSelect, onPatch, onReorder, onMove
       onDragEnd={() => setDropPlacement(null)}
       onDrop={(event) => {
         setDropPlacement(null)
-        if (preview || parentLocked) return
+        if (parentLocked) return
         const source = event.dataTransfer.getData('application/x-admin-editor-layer')
         if (!source || !siblingIds.includes(source)) return
         event.preventDefault()
@@ -625,8 +601,8 @@ function LayerTreeNode({ layer, selectedId, onSelect, onPatch, onReorder, onMove
         ? <button className="ae-layer-expand" aria-label={expanded ? 'Colapsar capa' : 'Expandir capa'} onClick={() => setExpanded((value) => !value)}>{expanded ? '⌄' : '›'}</button>
         : <span className="ae-layer-expand-spacer" />}
       <button className="ae-layer-name" onClick={() => onSelect(layer.id)}><span>{icon}</span><span><strong>{layer.name ?? layer.id}</strong><small>{layer.type}{children.length > 0 ? ` · ${children.length} hijas` : ''}{layer.locked ? ' · bloqueada' : ''}</small></span></button>
-      <div className="ae-layer-actions"><button title={layer.visible === false ? 'Mostrar capa' : 'Ocultar capa'} disabled={preview} onClick={() => onPatch(layer.id, { visible: layer.visible === false })}>{layer.visible === false ? '○' : '●'}</button><button title="Subir capa un nivel" aria-label={`Subir ${layer.name ?? layer.id}`} disabled={!movable || !canMoveUp} onClick={() => onReorder(layer.id, flowParent ? -1 : 1)}>↑</button><button title="Bajar capa un nivel" aria-label={`Bajar ${layer.name ?? layer.id}`} disabled={!movable || !canMoveDown} onClick={() => onReorder(layer.id, flowParent ? 1 : -1)}>↓</button></div>
+      <div className="ae-layer-actions"><button title={layer.visible === false ? 'Mostrar capa' : 'Ocultar capa'} onClick={() => onPatch(layer.id, { visible: layer.visible === false })}>{layer.visible === false ? '○' : '●'}</button><button title="Subir capa un nivel" aria-label={`Subir ${layer.name ?? layer.id}`} disabled={!movable || !canMoveUp} onClick={() => onReorder(layer.id, flowParent ? -1 : 1)}>↑</button><button title="Bajar capa un nivel" aria-label={`Bajar ${layer.name ?? layer.id}`} disabled={!movable || !canMoveDown} onClick={() => onReorder(layer.id, flowParent ? 1 : -1)}>↓</button></div>
     </div>
-    {expanded && orderedChildren.map((child, index, siblings) => <LayerTreeNode key={child.id} layer={child} selectedId={selectedId} onSelect={onSelect} onPatch={onPatch} onReorder={onReorder} onMove={onMove} siblingIds={siblings.map((item) => item.id)} canMoveUp={index > 0} canMoveDown={index < siblings.length - 1} preview={preview} depth={depth + 1} parentLocked={parentLocked || layer.locked} flowParent={layer.layout === 'flow'} />)}
+    {expanded && orderedChildren.map((child, index, siblings) => <LayerTreeNode key={child.id} layer={child} selectedId={selectedId} onSelect={onSelect} onPatch={onPatch} onReorder={onReorder} onMove={onMove} siblingIds={siblings.map((item) => item.id)} canMoveUp={index > 0} canMoveDown={index < siblings.length - 1} depth={depth + 1} parentLocked={parentLocked || layer.locked} flowParent={layer.layout === 'flow'} />)}
   </div>
 }

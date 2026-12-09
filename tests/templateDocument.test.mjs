@@ -2,12 +2,51 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { applyCategoryInventory, configureTemplateInventory, createPublishedTemplatePreview, validateTemplateConfiguration } from '../src/helpers/templatePublication.ts'
 import {
-  collectTemplateTags, expandTemplateLayers, fitTemplateBackground, mapTemplateLayer, moveTemplateLayer, reorderTemplateLayer, parseTemplateData,
+  collectTemplateImageBindings, collectTemplateTags, expandTemplateLayers, fitTemplateBackground, mapTemplateLayer, moveTemplateLayer, reorderTemplateLayer, parseTemplateData,
   parseTemplateDocument, repeatItems, resolveTemplateString, safeImageSource, templateValue,
 } from '../src/helpers/templateDocument.ts'
+import { renderTemplateDocument } from '../src/helpers/templateRenderer.ts'
 
 const text = (id, content = '{{product.price}}') => ({ id, type: 'text', x: 0, y: 0, text: content, fontSize: 32 })
 const doc = (layers = [text('title')]) => ({ width: 1080, height: 1920, layers })
+
+test('upload slots are detected from actual image sources, including groups and list blueprints', () => {
+  const document = parseTemplateDocument(doc([
+    { id: 'logo', type: 'image', src: '{{ brand.logoUrl }}' },
+    text('not-an-image', '{{assets.notAnImage}}'),
+    { id: 'group', type: 'group', layers: [
+      { id: 'tarot', type: 'image', src: '{{assets.tarotIllustration}}' },
+      { id: 'duplicate', type: 'image', src: '{{ assets.tarotIllustration }}' },
+      { id: 'fixed', type: 'image', src: 'https://example.com/image.svg', tint: '{{brand.color1}}' },
+    ] },
+    { id: 'list', type: 'list', source: '{{items}}', itemTemplate: { layers: [
+      { id: 'botanical', type: 'image', src: '{{assets.decorations.botanicalLeft}}' },
+      { id: 'inventory-image', type: 'image', src: '{{item.image}}' },
+    ] } },
+  ]))
+  assert.deepEqual(collectTemplateImageBindings(document), [
+    'assets.decorations.botanicalLeft', 'assets.tarotIllustration', 'brand.logoUrl',
+  ])
+  assert.deepEqual(collectTemplateImageBindings(parseTemplateDocument(doc())), [])
+})
+
+test('image tint validates, resolves, preserves transparency and survives save/reload', () => {
+  const input = doc([{ id: 'celestial', type: 'image', x: 42, y: 153, width: 990, height: 380,
+    src: 'https://example.com/celestial.svg', objectFit: 'contain', tint: '{{brand.color1}}', opacity: 0.8 }])
+  const parsed = parseTemplateDocument(input)
+  assert.equal(parseTemplateDocument(JSON.parse(JSON.stringify(parsed))).layers[0].tint, '{{brand.color1}}')
+  const svg = renderTemplateDocument(parsed, { brand: { color1: '#9361E8' } })
+  assert.match(svg, /feFlood flood-color="#9361E8"/)
+  assert.match(svg, /feComposite in2="SourceAlpha" operator="in"/)
+  assert.match(svg, /filter="url\(#clip-design-image-0-tint\)"/)
+  assert.match(svg, /opacity="0.8"/)
+  assert.equal(parsed.layers[0].tint, '{{brand.color1}}')
+  assert.throws(() => parseTemplateDocument(doc([{ ...input.layers[0], tint: 42 }])), /tint debe ser texto/)
+  for (const tint of ['', '{{brand.missing}}', 'url(javascript:alert(1))', 'red" onload="alert(1)']) {
+    const untinted = renderTemplateDocument(parseTemplateDocument(doc([{ ...input.layers[0], tint }])), {})
+    assert.doesNotMatch(untinted, /<filter|feFlood|onload=/)
+  }
+})
 
 const categoryHeader = (overrides = {}) => ({
   id: 'category-header', type: 'group', x: 0, y: 0, width: 500, height: 58,
@@ -155,6 +194,100 @@ const template = (overrides = {}) => ({
   modality: 'BOTH', hasInventory: false, inventoryType: null,
   uniqueProductService: false, uniqueItemType: null,
   document: parseTemplateDocument(doc()), sampleData: {}, ...overrides,
+})
+
+const serviceListDocument = (inventoryLimits) => parseTemplateDocument({
+  ...doc([{
+    id: 'service-list', type: 'list', x: 430, y: 585, width: 570, height: 'auto',
+    source: '{{service.serviceList}}', layout: 'flow', direction: 'horizontal', itemAlias: 'service', gap: 36,
+    children: [{ id: 'service-content', type: 'group', x: 0, y: 0, width: 520, height: 'auto', layout: 'flow',
+      children: [{ ...text('service-title', '{{service.title}}'), width: 520 }, text('service-price', '{{service.price}}')],
+    }],
+  }]),
+  ...(inventoryLimits ? { inventoryLimits } : {}),
+})
+const serviceRecords = (count) => Array.from({ length: count }, (_, index) => ({
+  name: `Servicio ${String(index + 1).padStart(3, '0')}`, title: `Servicio ${String(index + 1).padStart(3, '0')}`,
+  price: `$${index + 1}.00`, type: 'SERVICIO',
+}))
+const inventoryConfig = { hasInventory: true, inventoryType: 'BOTH', uniqueItemType: null }
+
+test('the esoteric serviceList source renders dummy serviceLists with either alias, including flat keys', () => {
+  const services = serviceRecords(2)
+  for (const data of [
+    { service: { serviceLists: services } }, { service: { serviceList: services } },
+    { 'service.serviceLists': services }, { 'service.serviceList': services },
+  ]) {
+    const configured = configureTemplateInventory(data, inventoryConfig)
+    assert.deepEqual(configured.service.serviceList, services)
+    assert.deepEqual(configured.service.serviceLists, services)
+    const svg = renderTemplateDocument(serviceListDocument(), data)
+    assert.match(svg, /Servicio 001/)
+    assert.match(svg, /Servicio 002/)
+    assert.match(svg, /\$1.00/)
+    assert.doesNotMatch(svg, /\{\{service\.(title|price)\}\}/)
+  }
+})
+
+test('optional product/service maxima survive JSON reload and reject invalid limits', () => {
+  const parsed = serviceListDocument({ products: 2, services: 3 })
+  assert.deepEqual(parseTemplateDocument(JSON.parse(JSON.stringify(parsed))).inventoryLimits, { products: 2, services: 3 })
+  assert.equal(serviceListDocument().inventoryLimits, undefined)
+  assert.deepEqual(serviceListDocument({ products: null, services: null }).inventoryLimits, { products: null, services: null })
+  for (const bad of [0, -1, 1.5, '3', 1001, NaN, Infinity]) {
+    assert.throws(() => serviceListDocument({ services: bad }), /máximo de servicios/)
+  }
+  assert.throws(() => parseTemplateDocument({ ...doc(), inventoryLimits: [] }), /inventoryLimits/)
+})
+
+test('independent maxima limit all aliases and categories without deleting any source records', () => {
+  const products = Array.from({ length: 5 }, (_, index) => ({ name: `Producto ${index}`, category: index < 3 ? 'A' : 'B', type: 'PRODUCTO' }))
+  const services = serviceRecords(5)
+  const data = { product: { productList: products }, service: { serviceLists: services }, 'service.serviceList': services }
+  const before = JSON.stringify(data)
+  const limited = configureTemplateInventory(data, inventoryConfig, { products: 2, services: 3 })
+  assert.equal(limited.product.productList.length, 2)
+  assert.equal(limited.product.productLists.length, 2)
+  assert.equal(limited.product.productWithCategories.length, 1)
+  assert.equal(limited.product.productWithCategories[0].products.length, 2)
+  assert.equal(limited.service.serviceList.length, 3)
+  assert.equal(limited.service.serviceLists.length, 3)
+  assert.equal(limited['service.serviceList'].length, 3)
+  assert.equal(limited.inventory.inventoryLists.length, 5)
+  assert.equal(JSON.stringify(data), before)
+  assert.equal(configureTemplateInventory(data, inventoryConfig).inventory.inventoryLists.length, 10)
+  assert.equal(configureTemplateInventory(data, inventoryConfig, { products: null, services: null }).inventory.inventoryLists.length, 10)
+  assert.equal(configureTemplateInventory(data, { ...inventoryConfig, uniqueItemType: 'SERVICE' }, { services: 3 }).service.serviceList.length, 1)
+})
+
+test('no implicit 20/100-item cutoff remains when the template has no maximum', () => {
+  const source = serviceListDocument()
+  const data = { service: { serviceLists: serviceRecords(120) } }
+  const svg = renderTemplateDocument(source, data)
+  assert.equal((svg.match(/Servicio \d{3}/g) ?? []).length, 120)
+  assert.match(svg, /Servicio 120/)
+  const limited = renderTemplateDocument({ ...source, inventoryLimits: { services: 3 } }, data)
+  assert.equal((limited.match(/Servicio \d{3}/g) ?? []).length, 3)
+  assert.doesNotMatch(limited, /Servicio 004/)
+  const noLayerLimit = parseTemplateDocument({ ...source, layers: [{ ...source.layers[0], limit: null }] })
+  assert.equal((renderTemplateDocument(noLayerLimit, data).match(/Servicio \d{3}/g) ?? []).length, 120)
+})
+
+test('publication freezes the service maximum but retains all dummy rows for future changes', async () => {
+  const input = template({
+    hasInventory: true, inventoryType: 'SERVICES', document: serviceListDocument({ services: 3 }),
+    sampleData: { service: { serviceLists: serviceRecords(5) } },
+    exportConfiguration: { version: 1, print: null, image: null, social: { story: true, post: false } },
+  })
+  const published = await createPublishedTemplatePreview(input, async () => { throw new Error('No images to upload') })
+  assert.equal(published.document.layers[0].children.length, 3)
+  assert.equal(published.sampleData.service.serviceList.length, 5)
+  assert.equal(published.sampleData.service.serviceLists.length, 5)
+  assert.equal(published.templateDocument.inventoryLimits.services, 3)
+  assert.equal(input.sampleData.service.serviceLists.length, 5)
+  const restored = parseTemplateDocument(JSON.parse(JSON.stringify(published.templateDocument)))
+  restored.inventoryLimits.services = null
+  assert.equal((renderTemplateDocument(restored, published.sampleData).match(/Servicio \d{3}/g) ?? []).length, 5)
 })
 
 test('configuration validates modality, inventory and compatible unique modes', () => {

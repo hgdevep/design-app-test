@@ -1,17 +1,19 @@
-import type { TemplateDocument, TemplateLayer } from '@/data/entities/DesignTemplate'
-import { parseTemplateDocument } from '@/helpers/templateDocument'
+import type { TemplateData, TemplateDocument, TemplateLayer } from '@/data/entities/DesignTemplate'
+import { parseTemplateDocument, resolveTemplateString } from '@/helpers/templateDocument'
 import { isAdaptiveTextGroup, supportsTextFit } from '@/helpers/templateText'
 import { EditorField, JsonField } from './EditorFields'
 import { tagCatalog } from '../examples'
 
-export function LayerInspector({ layer, document, onPatch, onDelete, onDuplicate, onAlign, onImageUpload }: {
+export function LayerInspector({ layer, document, sampleData, onPatch, onDelete, onDuplicate, onAlign, onImageUpload }: {
   layer: TemplateLayer; document: TemplateDocument
+  sampleData: TemplateData
   onPatch: (patch: Partial<TemplateLayer>) => void
   onDelete: () => void; onDuplicate: () => void
   onAlign: (alignment: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => void
   onImageUpload: (file: File) => void
 }) {
   const field = (key: keyof TemplateLayer, label: string, fallback = 0, min?: number, max?: number) => <EditorField key={key} label={label} type="number" value={Number(layer[key] ?? fallback)} min={min} max={max} step={key === 'opacity' || key === 'lineHeight' || key === 'scaleX' || key === 'scaleY' ? 0.1 : 1} onChange={(value) => onPatch({ [key]: key === 'columns' || key === 'limit' ? Math.round(Number(value)) : Number(value) })} />
+  const resolvedTint = resolveTemplateString(layer.tint ?? '', sampleData)
   return <>
     <section className="ae-section">
       <div className="ae-section-title"><h2>Propiedades</h2><span className="ae-badge">{layer.type}</span></div>
@@ -53,15 +55,21 @@ export function LayerInspector({ layer, document, onPatch, onDelete, onDuplicate
       {layer.type === 'image' && <section className="ae-section">
         <h3>Imagen</h3>
         <EditorField label="URL o metatag" value={layer.src ?? ''} multiline onChange={(src) => onPatch({ src })} />
-        <label className="ae-field"><span>Ajuste</span><select value={layer.fit ?? 'contain'} onChange={(event) => onPatch({ fit: event.target.value as TemplateLayer['fit'] })}><option value="contain">Contener</option><option value="cover">Cubrir / recortar</option><option value="stretch">Estirar</option></select></label>
+        <label className="ae-field"><span>Ajuste</span><select value={layer.fit ?? (layer.objectFit === 'fill' ? 'stretch' : layer.objectFit) ?? 'contain'} onChange={(event) => onPatch({ fit: event.target.value as TemplateLayer['fit'] })}><option value="contain">Contener</option><option value="cover">Cubrir / recortar</option><option value="stretch">Estirar</option></select></label>
+        <EditorField label="Color de imagen / SVG (tint o metatag)" value={layer.tint ?? ''} onChange={(tint) => onPatch({ tint })} />
+        <EditorField label="Seleccionar color de imagen / SVG" type="color" value={/^#[\da-f]{6}$/i.test(resolvedTint) ? resolvedTint : '#000000'} onChange={(tint) => onPatch({ tint })} />
+        <label className="ae-field"><span>Vincular color de marca</span><select value={/^\{\{brand\.color[012]\}\}$/.test(layer.tint ?? '') ? layer.tint : ''} onChange={(event) => { if (event.target.value) onPatch({ tint: event.target.value }) }}><option value="">Color fijo / personalizado</option>{[0, 1, 2].map((index) => <option key={index} value={`{{brand.color${index}}}`}>Color {index}</option>)}</select></label>
+        {layer.tint && <button type="button" onClick={() => onPatch({ tint: '' })}>Restaurar colores originales</button>}
+        <p className="ae-hint">El color reemplaza los colores de la imagen y conserva su transparencia. El selector fija un color; el metatag usa el color de marca.</p>
         <label className="ae-upload">Subir imagen fija a Storage<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={(event) => { const file = event.target.files?.[0]; if (file) onImageUpload(file); event.target.value = '' }} /></label>
         <p className="ae-hint">La imagen fija se sube a Supabase Storage y su URL reemplaza el metatag. Máximo 5 MB. Las imágenes de vista previa no se suben a Storage.</p>
       </section>}
-      {layer.type === 'repeat' && <section className="ae-section">
+      {['repeat', 'list'].includes(layer.type) && <section className="ae-section">
         <h3>Listado dinámico</h3>
         <EditorField label="Origen del listado" value={layer.source ?? ''} onChange={(source) => onPatch({ source })} />
-        <label className="ae-field"><span>Asignar listado</span><select value="" onChange={(event) => { if (event.target.value) onPatch({ source: `{{${event.target.value}}}` }) }}><option value="">Seleccionar…</option>{['product.productLists', 'product.productWithCategories', 'service.serviceLists', 'inventory.inventoryLists', 'item.products'].map((tag) => <option key={tag}>{tag}</option>)}</select></label>
-        <div className="ae-grid-two">{field('columns', 'Columnas', 1, 1, 100)}{field('rowHeight', 'Alto de fila', 100, 1)}{field('gap', 'Separación', 16, 0)}{field('limit', 'Máximo de elementos', 20, 1, 100)}</div>
+        <label className="ae-field"><span>Asignar listado</span><select value="" onChange={(event) => { if (event.target.value) onPatch({ source: `{{${event.target.value}}}` }) }}><option value="">Seleccionar…</option>{['product.productList', 'product.productLists', 'product.productWithCategories', 'service.serviceList', 'service.serviceLists', 'inventory.inventoryLists', 'item.products'].map((tag) => <option key={tag}>{tag}</option>)}</select></label>
+        <div className="ae-grid-two">{field('columns', 'Columnas', 1, 1, 100)}{field('rowHeight', 'Alto de fila', 100, 1)}{field('gap', 'Separación', 16, 0)}</div>
+        <EditorField label="Máximo de esta capa (vacío = sin límite)" type="number" value={layer.limit ?? ''} min={1} max={1000} step={1} allowEmpty integer onChange={(value) => onPatch({ limit: value ? Number(value) : null })} />
         <p className="ae-hint">Cada fila dispone de {'{{item.name}}'}, {'{{item.price}}'}, {'{{item.image}}'} y {'{{item.description}}'}. Para categorías: título {'{{category.name}}'} y un repetidor anidado con origen {'{{item.products}}'}. El alto recorta el contenido; no hay paginación automática.</p>
       </section>}
       {!['group', 'repeat'].includes(layer.type) && <section className="ae-section">

@@ -58,6 +58,20 @@ colors and typefaces; those are document data, not application design tokens.
 On narrow screens panels stack instead of reducing the canvas to an unusable
 column. Other customer-facing pages retain the original light composition.
 
+Image bindings in the authoring canvas use purple-soft placeholders with a
+creative-purple outline and the literal metatag, even after preview uploads.
+Preview artwork remains editable with the same purple selection controls.
+Selecting a group/list in the layer tree makes the entire container the drag
+target, including gestures starting over its text; select a child in the tree
+to edit that child individually. Locked ancestors disable those interactions.
+Artwork image tint uses the existing inspector fields and a native color picker;
+fixed colors and brand-color bindings remain separate choices.
+
+Template inventory maxima use the existing numeric inspector fields under
+Configuration, labelled “vacío = sin límite”. Product and service maxima are
+independent; preview data retains all entries and explains that only the first
+N are drawn when a maximum is set.
+
 ## Mobile business artwork
 
 In `/designs/:id/editor` and `/v/:code`, widths up to 640 px display artwork

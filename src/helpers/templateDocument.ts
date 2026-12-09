@@ -1,9 +1,9 @@
-import type { TemplateBrandOverrides, TemplateData, TemplateDocument, TemplateLayer, TemplateValue } from '../data/entities/DesignTemplate.ts'
+import type { TemplateBrandOverrides, TemplateData, TemplateDocument, TemplateInventoryLimits, TemplateLayer, TemplateValue } from '../data/entities/DesignTemplate.ts'
 import { fitAdaptiveTextGroup, isAdaptiveTextGroup, type MeasureTemplateText } from './templateText.ts'
 
 const layerTypes = new Set(['text', 'rect', 'circle', 'image', 'repeat', 'list', 'group', 'polygon', 'line'])
 const numericFields = ['x', 'y', 'width', 'height', 'radius', 'rotation', 'scaleX', 'scaleY', 'opacity', 'fontSize', 'strokeWidth', 'cornerRadius', 'lineHeight', 'letterSpacing', 'columns', 'gap', 'rowHeight', 'limit', 'shadowBlur', 'shadowOffsetX', 'shadowOffsetY', 'contentPaddingX', 'contentPaddingY']
-const stringFields = ['id', 'name', 'text', 'src', 'fill', 'stroke', 'fontFamily', 'fontStyle', 'fontRole', 'align', 'fit', 'source', 'shadowColor']
+const stringFields = ['id', 'name', 'text', 'src', 'tint', 'fill', 'stroke', 'fontFamily', 'fontStyle', 'fontRole', 'align', 'fit', 'source', 'shadowColor']
 const booleanFields = ['visible', 'locked', 'hasShadow', 'listening', 'isLogo', 'fitText']
 const forbiddenKeys = new Set(['__proto__', 'prototype', 'constructor'])
 
@@ -85,6 +85,20 @@ export function parseTemplateBrandOverrides(value: unknown): TemplateBrandOverri
   return result
 }
 
+export function parseTemplateInventoryLimits(value: unknown): TemplateInventoryLimits {
+  if (!isRecord(value)) throw new Error('inventoryLimits debe ser un objeto.')
+  const limits: TemplateInventoryLimits = {}
+  for (const key of ['products', 'services'] as const) {
+    const limit = value[key]
+    if (limit === undefined) continue
+    if (limit !== null && (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 1000)) {
+      throw new Error(`El máximo de ${key === 'products' ? 'productos' : 'servicios'} debe ser un entero entre 1 y 1000, o null para no limitar.`)
+    }
+    limits[key] = limit as number | null
+  }
+  return limits
+}
+
 export function parseTemplateDocument(value: unknown): TemplateDocument {
   if (!isRecord(value)) throw new Error('El documento debe ser un objeto con width, height y layers.')
   if (value.version !== undefined && value.version !== 1) throw new Error('Versión de documento no soportada.')
@@ -111,6 +125,7 @@ export function parseTemplateDocument(value: unknown): TemplateDocument {
       const clean = parseTemplateData({ ...raw, id: normalizedId }) as unknown as TemplateLayer
       for (const key of numericFields) {
         if (key === 'height' && raw[key] === 'auto') continue
+        if (key === 'limit' && raw[key] === null) continue
         if (raw[key] !== undefined && (typeof raw[key] !== 'number' || !Number.isFinite(raw[key]) || Math.abs(raw[key]) > 100000)) {
           throw new Error(`${raw.id}.${key} debe ser un número finito (máximo 100000).`)
         }
@@ -131,8 +146,9 @@ export function parseTemplateDocument(value: unknown): TemplateDocument {
       if (raw.type === 'repeat' || raw.type === 'list') {
         if (typeof raw.source !== 'string' || !raw.source.trim()) throw new Error(`${raw.id} necesita source.`)
         for (const key of ['limit', 'columns']) {
-          if (raw[key] !== undefined && (!Number.isInteger(raw[key]) || Number(raw[key]) < 1 || Number(raw[key]) > 100)) {
-            throw new Error(`${raw.id}.${key} debe ser un entero entre 1 y 100.`)
+          const max = key === 'limit' ? 1000 : 100
+          if (raw[key] != null && (!Number.isInteger(raw[key]) || Number(raw[key]) < 1 || Number(raw[key]) > max)) {
+            throw new Error(`${raw.id}.${key} debe ser un entero entre 1 y ${max}.`)
           }
         }
       }
@@ -168,6 +184,7 @@ export function parseTemplateDocument(value: unknown): TemplateDocument {
     version: 1, width: Number(value.width), height: Number(value.height),
     background: typeof value.background === 'string' ? value.background : '#FFFFFF',
     layers: parseLayers(value.layers, 0),
+    ...(value.inventoryLimits !== undefined ? { inventoryLimits: parseTemplateInventoryLimits(value.inventoryLimits) } : {}),
     ...(value.brandOverrides !== undefined ? { brandOverrides: parseTemplateBrandOverrides(value.brandOverrides) } : {}),
   })
 }
@@ -279,7 +296,7 @@ export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData
       if (entry.type === 'repeat' || entry.type === 'list') {
         const sourceItems = repeatItems(entry.source ?? '', context)
         if (options.strictInventory && sourceItems.length > 1000) throw new Error('Paginación: máximo de 1.000 filas por lista.')
-        const items = options.strictInventory ? sourceItems : sourceItems.slice(0, Math.min(entry.limit ?? 20, 100))
+        const items = options.strictInventory || entry.limit == null ? sourceItems : sourceItems.slice(0, entry.limit)
         const columns = entry.type === 'list' ? 1 : Math.max(1, entry.columns ?? 1)
         const gap = entry.gap ?? 16
         const listWidth = typeof entry.width === 'number' ? entry.width : 800
@@ -373,6 +390,24 @@ export function collectTemplateTags(document: TemplateDocument): string[] {
     return ''
   })
   return [...tags].sort()
+}
+
+/** Only image source bindings represent upload slots, including nested blueprints. */
+export function collectTemplateImageBindings(document: TemplateDocument): string[] {
+  const paths = new Set<string>()
+  const visit = (layers: TemplateLayer[]) => {
+    for (const layer of layers) {
+      if (layer.type === 'image') {
+        for (const match of (layer.src ?? '').matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g)) {
+          const path = match[1].trim()
+          if (/^assets\.[\w.-]+$/.test(path) || /^brand\.logo(?:Url)?$/.test(path)) paths.add(path)
+        }
+      }
+      if (layer.children) visit(layer.children)
+    }
+  }
+  visit(document.layers)
+  return [...paths].sort()
 }
 
 export function mapTemplateLayer(layers: TemplateLayer[], id: string, patch: Partial<TemplateLayer>): TemplateLayer[] {

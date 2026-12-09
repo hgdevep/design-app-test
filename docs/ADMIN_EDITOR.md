@@ -40,13 +40,42 @@ Esto **no** constituye autorización administrativa.
    Requiere habilitar al menos una salida en **Exportación de la plantilla**.
    El borrador puede guardarse sin salidas mientras se configura.
 
-Al activar **Vista previa**, el panel derecho cambia a **Datos de prueba**. Desde
+Al activar **Vista previa**, el panel derecho incluye **Datos de prueba**. Desde
 allí se pueden modificar nombre/contacto de marca, los tres colores, logo y
 assets, tipografías de Títulos/Subtítulos/Textos y cargar/restablecer una copia
 del inventario dummy compartido por categoría. Las imágenes subidas se guardan como
 data URLs dentro de `sampleData`; no se suben al storage ni cambian el inventario
 del negocio. El catálogo de fuentes se carga de `FuentesTipograficas`; si todavía
 no se aplicó la migración de acceso del editor, se muestran familias de respaldo.
+
+La vista previa permite seleccionar, mover, transformar y editar capas igual que
+el modo edición, incluidos atajos, deshacer/rehacer y el inspector. Estos cambios
+de geometría sí modifican el borrador; los valores de prueba permanecen separados.
+Un listado/grupo seleccionado desde **Capas** se arrastra como bloque, incluso al
+iniciar el gesto sobre sus textos; no cambia las posiciones internas ni sus
+metatags. Seleccionar una hija desde el árbol vuelve a habilitar su edición
+individual. Las filas generadas no son capas editables y los bloqueos se heredan.
+Regresión con eventos sobre el lienzo: `/tests/browser/editorContainerDrag.html`.
+En edición, las imágenes con metatags muestran siempre su tag sobre un recuadro
+morado, aunque tengan una imagen cargada en los datos de prueba.
+
+**Imágenes y assets** detecta los campos `src` de las capas de imagen, incluidos
+grupos y plantillas de listados. Solo ofrece los `assets.*` y `brand.logo`/`brand.logoUrl`
+utilizados; no agrega slots fijos ni crea capas inexistentes. Admite assets
+anidados y datos con claves planas. Los logos comparten ambos alias.
+
+El inspector de imagen ofrece `tint`: selector de color fijo, texto/metatag,
+vínculo a los colores de marca y restauración del color original. Se aplica al
+alfa de la imagen sin modificar el SVG remoto, conservando transparencias y
+opacidad, tanto en Konva/PNG como en el SVG final/exportaciones.
+
+`20261209130000_add_cinzel_decorative_font.sql` agrega **Cinzel Decorative** al
+catálogo de negocios actuales y futuros, con sus pesos Google Fonts 400/700/900.
+El editor pide los pesos disponibles de cada familia, no variantes inexistentes.
+
+Regresión local sin Supabase: `npm run test:editor` y, con Vite activo,
+`/tests/browser/adminEditor.html` (slots/subidas, placeholders, arrastre y
+transformación en preview, selector tint y comprobación de píxeles/transparencia).
 
 Los campos tipográficos de vista previa son autocompletados. Al abrirlos,
 consultan las primeras 20 filas activas de `FuentesTipograficas`, ordenadas
@@ -142,6 +171,36 @@ solo `ACTIVE`, por lo que una plantilla eliminada deja de mostrarse y no puede
 abrirse desde el editor.
 
 ## Inventario dummy compartido por categoría
+
+### Máximos por plantilla y servicios
+
+**Configuración → Usa inventario → Listado** ofrece máximos independientes de
+productos y servicios. Vacío/null significa sin máximo; un entero de 1 a 1000
+muestra los primeros N registros de ese tipo, en el orden añadido. Un elemento
+único sigue mostrando solo uno. Se conserva la configuración al cambiar de tipo.
+
+Se persisten en el JSON portable, sin migración ni columnas nuevas:
+
+```json
+{ "inventoryLimits": { "products": null, "services": 3 } }
+```
+
+El límite se aplica antes de agrupar categorías/expandir listas en Konva, preview
+publicada, diseños de negocio y exportaciones (incluida paginación). No se
+recortan los arrays guardados: aumentar o quitar el máximo recupera los registros
+restantes y sus ediciones. En Datos de prueba se siguen mostrando todos.
+El documento y la configuración se copian al crear un diseño; modificar la
+plantilla no cambia automáticamente diseños ya creados.
+
+`service.serviceList` y `service.serviceLists` son alias compatibles, tanto en
+datos anidados como con claves planas. Las ediciones del panel sincronizan ambos.
+Los listados sin `limit` no tienen el anterior corte implícito de 20/100 registros;
+un `limit` explícito de capa sigue siendo independiente y se puede vaciar en el
+inspector (`null`). Permanecen los límites técnicos de complejidad del renderer.
+Las capas nuevas de listado no incluyen un máximo arbitrario.
+
+Regresión: `npm run test:editor`, `npm run test:designs`, `npm run test:export`
+y `/tests/browser/adminInventory.html` con Vite activo.
 
 `DisenosPlantillasInventario.disenoCategoriaId` referencia `CategoriasDisenos.id`.
 Ya no existe `plantillaId`. La columna `categoria` sigue siendo la agrupación

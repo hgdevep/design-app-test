@@ -8,7 +8,7 @@ independientes de ese editor para poder reutilizarlos en futuros editores.
 ## Activación
 
 Aplicar las migraciones del editor hasta
-`supabase/migrations/20261208180000_shared_category_template_inventory.sql` siguiendo
+`supabase/migrations/20261208220000_template_export_configuration.sql` siguiendo
 `SUPABASE_MIGRATIONS.md`. El frontend no ejecuta SQL ni usa claves administrativas.
 Mientras falta la migración se puede editar, importar/exportar JSON y descargar PNG.
 
@@ -19,6 +19,9 @@ acceso a la API puede leer o modificar las plantillas; una ruta poco conocida no
 las protege. No guardar datos reales sensibles de prospectos en `datosPrueba`.
 `CategoriasDisenos` conserva sus políticas, añadiendo únicamente lectura anónima
 de categorías activas.
+`DisenosPlantillasExportacionConfiguracion` conserva el acceso público del MVP
+por decisión explícita, con RLS limitada a plantillas activas y sin DELETE.
+Esto **no** constituye autorización administrativa.
 
 ## Flujo
 
@@ -34,6 +37,8 @@ de categorías activas.
    incluso si es nuevo, cuando tiene nombre y categoría. JSON/PNG siguen
    disponibles para descarga; JSON conserva las expresiones sin resolver.
 6. **Publicar plantilla** congela la vista previa configurada para los usuarios.
+   Requiere habilitar al menos una salida en **Exportación de la plantilla**.
+   El borrador puede guardarse sin salidas mientras se configura.
 
 Al activar **Vista previa**, el panel derecho cambia a **Datos de prueba**. Desde
 allí se pueden modificar nombre/contacto de marca, los tres colores, logo y
@@ -91,7 +96,8 @@ snapshot ni despublica la versión anterior.
 - `document`: composición expandida con fuentes, colores, textos e imágenes
   resueltos para mostrar la vista previa.
 - `sampleData`: datos de prueba con URLs públicas de Storage en vez de data URLs.
-- `configuration`: nombre, descripción, categoría, modalidad y opciones de inventario.
+- `configuration`: nombre, descripción, categoría, modalidad, opciones de inventario
+  y `exportConfiguration` (capacidades y valores predeterminados de salida).
 
 Los datos locales del editor no se sustituyen al publicar. `getPublished()`
 consulta solo plantillas `ACTIVE`, publicadas y con snapshot; devuelve la
@@ -106,6 +112,23 @@ ya copian `documento` y
 marca guarda colores y logo en `documento.brandOverrides`, no en el snapshot
 publicado ni en la plantilla global. El AdminEditor conserva su ruta y edición
 de capas; las demás herramientas del BasicEditor se implementarán por etapas.
+
+La configuración de exportación es independiente de la categoría y la modalidad.
+Define tamaños terminados arbitrarios en mm (incluye Carta exacta y Tabloide),
+opción de medidas personalizadas, Único/Repetible, formas, orientación y marcas
+de corte. La hoja para repetición se configura aparte de la pieza. Imágenes usan
+sus propios tipos y lienzos en px; historias/publicaciones usan presets centrales.
+JSON exportado, importación, copias y recuperación local conservan estas opciones.
+El primer valor de cada lista es el predeterminado. Una única forma/orientación
+no presenta un selector innecesario al cliente. **Conservar medidas** evita
+intercambiar ancho/alto en piezas sin orientación.
+
+Las plantillas antiguas empiezan sin salidas: configurar y volver a publicar.
+En `/designs/:id/export`, **Actualizar configuración desde la plantilla
+publicada** actualiza solo las capacidades de la copia existente, tras confirmar.
+No sustituye diseño, identidad ni inventario. La descarga con sangrado real
+requiere un renderer profesional todavía no implementado; no se entrega
+un borde vacío como si fuera sangrado. Véase [`TEMPLATE_EXPORT.md`](TEMPLATE_EXPORT.md).
 
 El historial (hasta 60 pasos) cubre el documento, no los metadatos ni los datos de
 prueba. El borrador local es solo recuperación, no la fuente de verdad. No se

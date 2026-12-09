@@ -1,4 +1,5 @@
 import type { PublishedTemplatePreview, TemplateDocument } from './DesignTemplate.ts'
+import type { TemplateExportConfiguration } from './TemplateExportConfiguration.ts'
 
 export type DesignModality = 'PHYSICAL' | 'DIGITAL' | 'BOTH'
 export type DesignInventoryType = 'PRODUCTS' | 'SERVICES' | 'BOTH'
@@ -37,6 +38,7 @@ export interface Design {
   modality: DesignModality
   status: DesignStatus
   templateId: string | null
+  publishedTemplateExportConfiguration?: TemplateExportConfiguration | null
   document: TemplateDocument | null
   previewDocument: PublishedTemplatePreview | null
   showPaymentMethods: boolean | null

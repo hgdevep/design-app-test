@@ -1,138 +1,60 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft2 } from 'reicon-react'
-import { useEffect, useRef, useState } from 'react'
 import type { Design } from '@/data/entities/Design'
-import type { DesignExportConfiguration, LabelExportConfiguration, MenuExportConfiguration, SocialExportConfiguration } from '@/data/entities/DesignExport'
+import type { DesignExportConfiguration } from '@/data/entities/DesignExport'
 import type { Item } from '@/data/entities/Item'
-import { formatMillimeters, formatPixels, getLabelGrid, getMenuPdfSize, getSocialProfile } from '@/helpers/designExport'
-import { buildDesignArtwork } from '@/helpers/designDocument'
+import type { PublicDesignBranding } from '@/data/repositories/DesignRepository'
+import { getExportCapabilities, getExportDimensions, getExportGrid, validateExportConfiguration } from '@/helpers/designExport'
+import { buildExportDocument } from '@/helpers/designExportDocument'
+import { ExportSummary } from './DesignExportPage'
 
-type DesignExportPreviewPageProps = {
-  design: Design
-  products: Item[]
-  configuration: DesignExportConfiguration | null
-  onBack: () => void
-}
-
-export function DesignExportPreviewPage({ design, products, configuration, onBack }: DesignExportPreviewPageProps) {
-  const resolvedConfiguration = configuration ?? createFallbackConfiguration(design)
-  const page = getPreviewPage(resolvedConfiguration)
-  const isImage = resolvedConfiguration.target !== 'PRINT_PDF'
-
-  return (
-    <main className="screen-transition-forward min-h-screen bg-paper px-4 pb-28 pt-5 text-ink sm:px-8 sm:py-8">
-      <div className="mx-auto max-w-5xl">
-        <header className="flex items-center gap-4 pdf-preview-actions">
-          <button type="button" onClick={onBack} aria-label="Volver a configurar" title="Volver a configurar" className="rounded-xl border border-ink/30 bg-paper p-3 transition hover:bg-ink/5">
-            <ArrowLeft2 size={18} weight="Outline" aria-hidden />
-          </button>
-          <div className="min-w-0">
-            <p className="truncate text-sm text-muted">{isImage ? 'Vista previa de imagen' : 'Vista previa PDF'}</p>
-            <h1 className="truncate text-2xl font-bold tracking-[-0.04em] sm:text-3xl">{design.name}</h1>
-          </div>
-        </header>
-
-        <section className="mt-8">
-          <p className="text-sm font-semibold text-creative-purple">Así se verá la salida</p>
-          <h2 className="mt-2 font-display text-3xl font-bold tracking-[-0.04em] sm:text-4xl">{isImage ? 'Vista previa de imagen' : 'Vista previa del PDF'}</h2>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">{isImage ? 'Revisa la proporción y el tamaño final antes de descargar.' : 'Revisa la proporción, la hoja y el tamaño final antes de descargar.'}</p>
-        </section>
-
-        <div className="mt-8">
-          <div className="pdf-preview-page rounded-3xl bg-neutral p-4 sm:p-8">
-            <PdfCanvas design={design} products={products} configuration={resolvedConfiguration} page={page} />
-          </div>
-          <Summary configuration={resolvedConfiguration} page={page} />
-        </div>
-      </div>
-
-    </main>
-  )
-}
-
-type PreviewPage = { widthMm: number; heightMm: number; label: string }
-
-function PdfCanvas({ design, products, configuration, page }: { design: Design; products: Item[]; configuration: DesignExportConfiguration; page: PreviewPage }) {
-  if ('templateId' in configuration && configuration.composition !== 'SINGLE_PAGE') {
-    const grid = getLabelGrid(configuration)
-    const cells = Array.from({ length: grid.labelsPerPage })
-    const shape = configuration.shape
-    return <div className="mx-auto grid max-w-[620px] gap-1 bg-white p-3 shadow-sm" style={{ aspectRatio: `${grid.paperWidthMm}/${grid.paperHeightMm}`, gridTemplateColumns: `repeat(${grid.columns}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${grid.rows}, minmax(0, 1fr))` }}>{cells.map((_, index) => <div key={index} className="flex min-h-0 min-w-0 items-center justify-center overflow-hidden border border-dashed border-ink/40 bg-paper" style={{ borderRadius: getShapeRadius(shape) }}><StickerPreviewContent design={design} products={products} index={index} shape={shape} /></div>)}</div>
-  }
-
-  return <div className="mx-auto flex max-w-[620px] items-center justify-center bg-white p-3 shadow-sm" style={{ aspectRatio: `${page.widthMm}/${page.heightMm}` }}><InlineDesignPreview design={design} products={products} safeZoneMm={'templateId' in configuration ? configuration.safeZoneMm : undefined} className="h-full w-full" /></div>
-}
-
-function StickerPreviewContent({ design, products, index, shape }: { design: Design; products: Item[]; index: number; shape: LabelExportConfiguration['shape'] }) {
-  if (design.thumbnailUrl) {
-    return <div className="relative aspect-square h-full max-w-full shrink-0 overflow-hidden" style={{ borderRadius: getShapeRadius(shape) }}><img src={design.thumbnailUrl} alt={`Vista previa de etiqueta ${index + 1}`} className="h-full w-full object-contain p-1" /></div>
-  }
-
-  return <ScaledStickerPreview design={design} products={products} shape={shape} />
-}
-
-function ScaledStickerPreview({ design, products, shape }: { design: Design; products: Item[]; shape: LabelExportConfiguration['shape'] }) {
-  const containerRef = useRef<HTMLDivElement>(null)
-  const [scale, setScale] = useState(0.25)
-
+export function DesignExportPreviewPage({ design, products, branding, configuration, onBack, isLoadingConfiguration = false, configurationError, onRetryConfiguration }: {
+  design: Design; products: Item[]; branding: PublicDesignBranding; configuration: DesignExportConfiguration | null; onBack: () => void
+  isLoadingConfiguration?: boolean; configurationError?: Error | null; onRetryConfiguration?: () => void
+}) {
+  const capabilities = getExportCapabilities(design)
+  const valid = Boolean(configuration && capabilities && validateExportConfiguration(configuration, capabilities))
+  const html = useMemo(() => {
+    if (!valid || !configuration) return ''
+    try { return buildExportDocument(design, products, configuration, branding.fonts, branding.typography, branding) }
+    catch { return '' }
+  }, [valid, design, products, configuration, branding])
+  const container = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(320)
   useEffect(() => {
-    const container = containerRef.current
-    if (!container) return
-    const updateScale = () => {
-      const size = Math.min(container.clientWidth, container.clientHeight)
-      if (size > 0) setScale(size / 360)
-    }
-    updateScale()
-    const observer = new ResizeObserver(updateScale)
-    observer.observe(container)
+    if (!container.current) return
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width))
+    observer.observe(container.current)
     return () => observer.disconnect()
-  }, [])
-
-  return <div ref={containerRef} className="relative aspect-square h-full max-w-full shrink-0 overflow-hidden" style={{ borderRadius: getShapeRadius(shape) }}><div className="absolute left-1/2 top-1/2 h-[360px] w-[360px]" style={{ transform: `translate(-50%, -50%) scale(${scale})`, transformOrigin: 'center center' }}><InlineDesignPreview design={design} products={products} safeZoneMm={2} fixedCanvas className="h-[360px] w-[360px]" /></div></div>
+  }, [html])
+  const size = configuration ? getExportDimensions(configuration) : { width: 1, height: 1 }
+  const print = configuration?.target === 'PRINT_PDF' ? capabilities?.print : null
+  const padding = print ? print.bleedMm + (configuration?.cropMarks ? 5 : 0) : 0
+  const grid = configuration && capabilities ? getExportGrid(configuration, capabilities) : null
+  const repeated = configuration?.target === 'PRINT_PDF' && configuration.composition === 'REPEATED_GRID'
+  const ratio = print ? 96 / 25.4 : 1
+  const nativeWidth = (repeated ? grid!.width : size.width + 2 * padding) * ratio
+  const nativeHeight = (repeated ? grid!.height : size.height + 2 * padding) * ratio
+  return <main className="min-h-screen bg-paper px-4 py-5 text-ink sm:px-8">
+    <div className="mx-auto max-w-5xl">
+      <header className="flex items-center gap-4"><button type="button" className="rounded-xl border border-border p-3" onClick={onBack} aria-label="Volver a configurar"><ArrowLeft2 size={18} aria-hidden /></button><h1 className="font-display text-2xl font-bold">Vista previa</h1></header>
+      {isLoadingConfiguration ? <PreviewLoadingSkeleton /> : configurationError ? <section role="alert" className="mt-8 text-sm"><p>{configurationError.message}</p>{onRetryConfiguration && <button type="button" className="mt-3 rounded-xl border border-border p-3" onClick={onRetryConfiguration}>Reintentar consulta</button>}</section> : !html ? <p role="status" className="mt-8 text-sm">La configuración ya no está disponible o no es válida. Vuelve a configurar la salida.</p> : <>
+        <p className="mt-6 text-sm text-muted">Composición compartida con la exportación. El arte se ajusta completo, sin deformarlo. Las zonas sin arte de sangrado no son sangrado válido.</p>
+        <div className="mt-6 rounded-2xl bg-neutral p-4 sm:p-8">
+          <div ref={container} className="relative mx-auto w-full max-w-[620px] overflow-hidden bg-paper" style={{ aspectRatio: `${nativeWidth}/${nativeHeight}` }}>
+            <iframe title={`Exportación de ${design.name}`} sandbox="" srcDoc={html} className="absolute left-0 top-0 border-0" style={{ width: nativeWidth, height: nativeHeight, transform: `scale(${width / nativeWidth})`, transformOrigin: 'top left' }} />
+          </div>
+        </div>
+        <ExportSummary configuration={configuration!} capabilities={capabilities!} />
+      </>}
+    </div>
+  </main>
 }
 
-function getShapeRadius(shape: LabelExportConfiguration['shape']): string {
-  if (shape === 'CIRCLE') return '50%'
-  if (shape === 'ROUNDED') return '18%'
-  return shape === 'RECTANGLE' ? '8%' : '0'
-}
-
-function Summary({ configuration, page }: { configuration: DesignExportConfiguration; page: PreviewPage }) {
-  const output = configuration.target === 'PRINT_PDF'
-    ? 'templateId' in configuration
-      ? configuration.composition !== 'SINGLE_PAGE' ? 'Hoja repetible' : 'Sticker individual'
-      : 'Menú imprimible'
-    : configuration.target === 'IMAGE' ? 'Imagen' : getSocialProfile((configuration as SocialExportConfiguration).socialProfileId).name
-
-  return <aside className="mt-5 rounded-3xl border border-border p-5"><p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted">Resumen de salida</p><dl className="mt-5 grid grid-cols-2 gap-4 text-sm"><SummaryItem label="Salida" value={output} />{configuration.target === 'PRINT_PDF' && <SummaryItem label="Página" value={page.label} />}<SummaryItem label="Tamaño" value={`${formatMillimeters(page.widthMm)} × ${formatMillimeters(page.heightMm)}`} /></dl></aside>
-}
-
-function SummaryItem({ label, value }: { label: string; value: string }) {
-  return <div><dt className="text-xs text-muted">{label}</dt><dd className="mt-1 font-semibold">{value}</dd></div>
-}
-
-function InlineDesignPreview({ design, products, safeZoneMm = 2, fixedCanvas = false, className }: { design: Design; products: Item[]; safeZoneMm?: number; fixedCanvas?: boolean; className: string }) {
-  const html = buildDesignArtwork(design, { products })
-
-  return <div style={{ padding: `${Math.max(8, safeZoneMm * 3.78)}px` }} className={`flex items-center justify-center overflow-hidden ${fixedCanvas ? 'h-[360px] w-[360px]' : ''} ${className}`} dangerouslySetInnerHTML={{ __html: html }} />
-}
-
-function getPreviewPage(configuration: DesignExportConfiguration): PreviewPage {
-  if ('templateId' in configuration && configuration.composition === 'SINGLE_PAGE') {
-    return { widthMm: configuration.labelWidthMm + configuration.bleedMm * 2, heightMm: configuration.labelHeightMm + configuration.bleedMm * 2, label: 'Un sticker a tamaño real' }
-  }
-  if ('templateId' in configuration && configuration.composition !== 'SINGLE_PAGE') {
-    const grid = getLabelGrid(configuration)
-    return { widthMm: grid.paperWidthMm, heightMm: grid.paperHeightMm, label: 'Hoja completa' }
-  }
-  if ('paperFormat' in configuration) {
-    const size = getMenuPdfSize(configuration as MenuExportConfiguration)
-    return { widthMm: size.pdfWidthMm, heightMm: size.pdfHeightMm, label: configuration.composition === 'PAGINATED' ? 'Contenido paginado' : 'Una página' }
-  }
-  const profile = getSocialProfile((configuration as SocialExportConfiguration).socialProfileId)
-  return { widthMm: profile.widthPx, heightMm: profile.heightPx, label: `${formatPixels(profile.widthPx)} × ${formatPixels(profile.heightPx)}` }
-}
-
-function createFallbackConfiguration(design: Design): DesignExportConfiguration {
-  if (design.categorySlug === 'etiquetas') return { target: 'PRINT_PDF', composition: 'SINGLE_PAGE', templateId: 'AUTO_A4', labelWidthMm: 30, labelHeightMm: 30, shape: 'SQUARE', quantity: 1, bleedMm: 2, safeZoneMm: 2 }
-  return { target: 'PRINT_PDF', composition: 'SINGLE_PAGE', paperFormat: 'A4', orientation: 'PORTRAIT', bleedMm: 3, safeZoneMm: 3 }
+function PreviewLoadingSkeleton() {
+  return <section className="mt-8 grid gap-6" aria-busy="true" aria-label="Cargando vista previa">
+    <div className="h-4 w-72 max-w-full animate-pulse rounded bg-neutral" />
+    <div className="mx-auto aspect-[4/3] w-full max-w-[620px] animate-pulse rounded-2xl bg-neutral" />
+    <div className="h-24 w-full animate-pulse rounded-2xl bg-neutral" />
+  </section>
 }

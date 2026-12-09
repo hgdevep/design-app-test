@@ -189,6 +189,7 @@ test('inventory configuration filters all aliases and supports a single service'
 test('publication uploads local images once, freezes resolved styling, and preserves the editable draft', async () => {
   const image = 'data:image/png;base64,aGVsbG8='
   const input = template({
+    exportConfiguration: { version: 1, print: null, image: null, social: { story: true, post: false } },
     document: parseTemplateDocument(doc([
       { ...text('heading', '{{brand.name}}'), fontFamily: '{{brand.titleFont}}', fill: '{{brand.color0}}' },
       { id: 'left', type: 'image', src: '{{assets.headerLeft}}' },
@@ -221,6 +222,7 @@ test('publication uploads local images once, freezes resolved styling, and prese
 
 test('publication aborts when a local image cannot be uploaded', async () => {
   await assert.rejects(createPublishedTemplatePreview(template({
+    exportConfiguration: { version: 1, print: null, image: null, social: { story: true, post: false } },
     sampleData: { assets: { headerLeft: 'data:image/png;base64,aGVsbG8=' } },
   }), async () => { throw new Error('Storage unavailable') }), /Storage unavailable/)
 })

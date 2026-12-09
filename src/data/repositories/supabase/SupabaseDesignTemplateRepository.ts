@@ -4,12 +4,14 @@ import type { DesignInventoryType, DesignUniqueItemType } from '@/data/entities/
 import { DesignTemplateMapper, type DesignTemplateRow } from '@/data/mappers/supabase/DesignTemplateMapper'
 import type { DesignTemplateRepository } from '@/data/repositories/DesignTemplateRepository'
 
+const templateSelect = '*, exportacion:DisenosPlantillasExportacionConfiguracion(configuracion)'
+
 function persistenceError(error: { message: string; code?: string }): Error {
-  if (error.code === 'PGRST202') {
-    return new Error('Falta aplicar 20261208180000_shared_category_template_inventory.sql para activar el catálogo dummy por categoría.')
+  if (error.code === 'PGRST202' || error.code === 'PGRST200') {
+    return new Error('Revisa las migraciones del editor, incluida 20261208220000_template_export_configuration.sql para guardar las opciones de exportación.')
   }
   if (error.code === '42P01' || error.code === 'PGRST205') {
-    return new Error('Falta aplicar la migración de DisenosPlantillas en Supabase. Puedes seguir trabajando y descargar el JSON.')
+    return new Error('Falta aplicar una migración del catálogo, incluida 20261208220000_template_export_configuration.sql. Puedes seguir trabajando y descargar el JSON.')
   }
   return new Error(`No se pudo acceder al catálogo de plantillas: ${error.message}`)
 }
@@ -37,30 +39,30 @@ export class SupabaseDesignTemplateRepository implements DesignTemplateRepositor
 
   async getAll() {
     const { data, error } = await supabase.from('DisenosPlantillas')
-      .select('*').eq('estado', 'ACTIVE').order('fechaActualizacion', { ascending: false })
+      .select(templateSelect).eq('estado', 'ACTIVE').order('fechaActualizacion', { ascending: false })
     if (error) throw persistenceError(error)
     return ((data ?? []) as DesignTemplateRow[]).map(DesignTemplateMapper.toEntity)
   }
 
   async getPublished() {
     const { data, error } = await supabase.from('DisenosPlantillas')
-      .select('*').eq('estado', 'ACTIVE').eq('publicada', true)
+      .select(templateSelect).eq('estado', 'ACTIVE').eq('publicada', true)
       .not('documentoVistaPrevia', 'is', null).order('fechaActualizacion', { ascending: false })
     if (error) throw persistenceError(error)
     return ((data ?? []) as DesignTemplateRow[]).map((row) => {
       const template = DesignTemplateMapper.toEntity(row)
       const preview = template.previewDocument!
-      return { ...template, ...preview.configuration, document: preview.templateDocument, sampleData: preview.sampleData }
+      return { ...template, ...preview.configuration, exportConfiguration: preview.configuration.exportConfiguration ?? null, document: preview.templateDocument, sampleData: preview.sampleData }
     })
   }
 
   async publish(id: string, preview: PublishedTemplatePreview) {
     const { data, error } = await supabase.from('DisenosPlantillas')
       .update({ publicada: true, documentoVistaPrevia: preview })
-      .eq('id', id).eq('estado', 'ACTIVE').select('*').maybeSingle()
+      .eq('id', id).eq('estado', 'ACTIVE').select(templateSelect).maybeSingle()
     if (error) throw persistenceError(error)
     if (!data) throw new Error('La plantilla no existe o fue eliminada.')
-    return DesignTemplateMapper.toEntity(data as DesignTemplateRow)
+    return DesignTemplateMapper.toEntity(data as unknown as DesignTemplateRow)
   }
 
   async save(input: DesignTemplateInput, current?: { id: string; revision: number }) {
@@ -70,7 +72,9 @@ export class SupabaseDesignTemplateRepository implements DesignTemplateRepositor
     }).single()
     if (error) throw persistenceError(error)
     if (!data) throw new Error('No se pudo guardar: la plantilla no existe o fue eliminada.')
-    return DesignTemplateMapper.toEntity(data as DesignTemplateRow)
+    // The RPC saves both rows atomically; its composite response has no embedded relation.
+    const saved = data as DesignTemplateRow
+    return { ...DesignTemplateMapper.toEntity(saved), exportConfiguration: input.exportConfiguration }
   }
 
   async delete(id: string): Promise<void> {

@@ -144,8 +144,10 @@ locales de preview a Storage y congela configuración y composición en
 `documentoVistaPrevia`, marcando `publicada = true`.
 
 Por solicitud explícita, esta tabla **no tiene RLS** y admite SELECT/INSERT/UPDATE
-anónimos. Es una excepción exclusiva del MVP interno, no un patrón para otras
-tablas ni una configuración apta para producción. `CategoriasDisenos` mantiene
+anónimos. Por decisión explícita se extiende el MVP a su configuración de
+exportación 1:1, con RLS y políticas públicas de lectura/alta/actualización solo
+para plantillas activas. No es un patrón para otras tablas ni una configuración
+apta para producción. `CategoriasDisenos` mantiene
 RLS y añade lectura anónima de categorías activas. El borrador de recuperación
 local del editor no constituye persistencia de negocio. Véase
 [`ADMIN_EDITOR.md`](ADMIN_EDITOR.md) para contrato, riesgos y límites.
@@ -343,20 +345,52 @@ composición define cómo se organiza la salida (`SINGLE_PAGE`,
 referenciar una versión inmutable del diseño y guardar la configuración que
 produjo el resultado.
 
-La pantalla de exportación permite configurar menús con tamaño terminado,
-orientación, sangrado, zona segura y paginación; etiquetas con tamaño final,
-forma, cantidad, repetición o colección; y salidas sociales con lienzo y zona
-segura por plataforma. El tamaño terminado y el tamaño físico del PDF son
-conceptos distintos: el sangrado se calcula al generar la salida. Las hojas de
-etiquetas, sus plantillas de fabricante y sus grillas se modelan como
-catálogos independientes.
+La UI de exportación consulta explícitamente
+`DisenosPlantillasExportacionConfiguracion` por `disenoPlantillaId`, también al
+entrar directamente a la vista previa. Una fila válida tiene prioridad sobre
+`previewDocument.configuration.exportConfiguration`, que sirve como respaldo
+histórico si no hay fila. Nunca se infieren capacidades por `categorySlug`.
+`App.tsx` crea una sola vista enriquecida con `withTemplateExportConfiguration`:
+tarjetas, validación, preview y descarga reciben ese mismo `Design`. No se
+entrega la configuración aparte en props, ni se modifica el documento original.
+La carga, un error de consulta y una respuesta sin salidas son estados distintos.
+El formulario se reinicializa por ID/capacidades al resolver la carga asíncrona;
+no queda con la selección `null` del primer render.
+`TemplateExportConfiguration` versiona las salidas imprimible, imagen e historia/
+publicación. Separa tamaños terminados en mm, hojas de repetición en mm y
+lienzos de imagen en px; permite presets arbitrarios, límites personalizados,
+formas, orientaciones fijas o elegibles y política de marcas de corte.
+La modalidad física/digital es independiente de los formatos de archivo.
+
+`DisenosPlantillasExportacionConfiguracion` guarda el **borrador**, una fila por
+plantilla (`id` UUIDv7 como PK y `disenoPlantillaId` como FK única 1:1).
+`guardarBorradorPlantillaDiseno` persiste
+ambas tablas en una transacción `SECURITY INVOKER`; TypeScript y PostgreSQL
+validan el JSON. Publicar congela la configuración en el snapshot existente.
+`crearDisenoDesdePlantilla` copia únicamente el documento y metadatos publicados,
+no un borrador posterior. No se cambian snapshots históricos ni se adivinan
+capacidades durante la migración.
+
+Para diseños existentes, `RefreshDesignExportConfiguration -> DesignRepository
+-> SupabaseDesignRepository -> actualizarExportacionDisenoDesdePlantilla` permite
+adoptar explícitamente la configuración publicada más reciente con las RLS del
+negocio. Solo cambia esa copia de capacidades, no el contenido ni la marca o
+el inventario. No actualiza archivos/versiones históricos.
+
+`designExport.ts` valida las elecciones incluso si proceden de sessionStorage.
+Este almacenamiento es únicamente una conveniencia de navegación. La fuente
+de verdad de las capacidades está en PostgreSQL; no representa un trabajo de
+exportación persistido. `designExportDocument.ts` comparte geometría entre
+preview y salida (único/repetible), con IDs SVG únicos, dimensiones físicas
+reales y espacio para marcas exteriores. La grilla rechaza piezas que no caben;
+no fuerza una columna/fila ficticia.
 
 La vista web puede usar HTML/CSS, pero el renderer de impresión no debe
 depender de fuentes remotas ni de la pantalla. La generación futura debe
 validar fuentes, imágenes, desbordamientos, cajas PDF, resolución y perfiles
 de color antes de entregar el archivo.
 
-Los perfiles iniciales cubren:
+El catálogo de perfiles existente reserva:
 
 - Menú en una página, menú paginado, imagen y salida social.
 - Etiqueta repetida y colección de etiquetas.
@@ -365,7 +399,24 @@ Los perfiles iniciales cubren:
 - Versiones de diseño, configuraciones reutilizables, solicitudes asíncronas y
   archivos de salida.
 
-La UI puede ofrecer una configuración local mientras se construye el renderer.
-La persistencia definitiva debe utilizar `ConfiguracionesExportacionDisenos` y
-las generaciones deben registrar `SolicitudesExportacionDisenos`; no se debe
-usar `localStorage` como fuente de verdad del negocio.
+La UI actual no implementa colecciones, paginación de imprenta, plantillas de
+fabricante, troquel vectorial ni un worker de producción. La impresión abre el
+diálogo del navegador, sin declarar que cancelar equivale a descargar un PDF.
+No certifica PDF/X, CMYK, cajas PDF, incrustación tipográfica ni resolución
+efectiva. Una plantilla con sangrado > 0 permite configurar/previsualizar,
+pero bloquea la descarga de impresión: añadir un margen sin arte no genera
+sangrado válido. Las imágenes no usan miniaturas como fallback silencioso.
+La marca real del negocio y los overrides se aplican también a exportaciones.
+
+Las configuraciones reutilizables elegidas por un usuario siguen perteneciendo a
+`ConfiguracionesExportacionDisenos` y las generaciones futuras deberán registrar
+`SolicitudesExportacionDisenos`, sin duplicar esos conceptos en la tabla de
+capacidades de plantilla. Detalles, ejemplos y fuentes de imprenta:
+[`TEMPLATE_EXPORT.md`](TEMPLATE_EXPORT.md).
+
+La regresión de respuesta válida pero tarjetas vacías está cubierta con la
+respuesta JSON de prueba en `tests/fixtures/exportConfigurationResponse.json`,
+tests de contrato y una suite React/browser en
+`tests/browser/designExport.html` (con Vite activo). Comprueba carga asíncrona,
+snapshots vacíos antiguos, formularios, preview, reintentos y cambio de diseño,
+sin autenticación ni escrituras de negocio.

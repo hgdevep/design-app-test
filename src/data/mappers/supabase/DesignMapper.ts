@@ -1,5 +1,6 @@
 import type { Design, DesignDocumentMiniatures, DesignStats } from '@/data/entities/Design'
 import type { TemplateDocument } from '@/data/entities/DesignTemplate'
+import { parseTemplateExportConfiguration } from '@/helpers/templateExportConfiguration'
 
 export type DesignCategorySupabaseRow = {
   id: string
@@ -48,6 +49,7 @@ export type DesignSupabaseRow = {
   categoria: DesignCategorySupabaseRow | DesignCategorySupabaseRow[] | null
   estadisticas: DesignStatsSupabaseRow | DesignStatsSupabaseRow[] | null
   inventario?: DesignInventorySupabaseRow[] | null
+  plantilla?: { documentoVistaPrevia: { configuration?: { exportConfiguration?: unknown } } | null } | { documentoVistaPrevia: { configuration?: { exportConfiguration?: unknown } } | null }[] | null
 }
 
 function one<T>(value: T | T[] | null): T | null {
@@ -70,6 +72,14 @@ export class DesignMapper {
   static toEntity(row: DesignSupabaseRow): Design {
     const category = one(row.categoria)
     const stats = one(row.estadisticas)
+    const template = one(row.plantilla ?? null)
+    let publishedTemplateExportConfiguration = null
+    try {
+      const candidate = template?.documentoVistaPrevia?.configuration?.exportConfiguration
+      publishedTemplateExportConfiguration = candidate ? parseTemplateExportConfiguration(candidate) : null
+    } catch {
+      publishedTemplateExportConfiguration = null
+    }
     const mappedStats: DesignStats | null = stats
       ? {
           totalViews: stats.visualizacionesTotal,
@@ -98,6 +108,7 @@ export class DesignMapper {
       modality: row.modalidad,
       status: row.estado,
       templateId: row.disenoPlantillaId,
+      publishedTemplateExportConfiguration,
       document: row.documento,
       previewDocument: row.documentoVistaPrevia,
       showPaymentMethods: row.mostrarMetodosPagos,

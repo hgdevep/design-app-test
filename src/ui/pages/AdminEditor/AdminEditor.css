@@ -191,3 +191,6 @@
   .ae-modal-footer { flex-direction: column; align-items: stretch; }
   .ae-workspace { padding: 30px; }
 }
+.admin-editor .ae-export-group { margin: 12px 0 20px; padding: 12px; border: 1px solid var(--color-border); border-radius: 12px; }
+.admin-editor .ae-export-group h4, .admin-editor .ae-export-sizes h4 { margin: 16px 0 8px; font-weight: 600; font-size: 12px; }
+.admin-editor .ae-export-size { border-bottom: 1px solid var(--color-border); padding: 10px 0; margin-bottom: 10px; }

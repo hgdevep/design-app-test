@@ -63,7 +63,7 @@ import { buildDesignMiniatures } from '@/helpers/designMiniatures'
 import { DesignExportPage } from '@/ui/pages/DesignsPage/DesignExportPage'
 import { DesignExportPreviewPage } from '@/ui/pages/DesignsPage/DesignExportPreviewPage'
 import { DesignExportSuccessPage } from '@/ui/pages/DesignsPage/DesignExportSuccessPage'
-import { loadDesignExportConfiguration, saveDesignExportConfiguration } from '@/helpers/designExport'
+import { loadDesignExportConfiguration, saveDesignExportConfiguration, withTemplateExportConfiguration } from '@/helpers/designExport'
 import { DesignsHubPage } from '@/ui/pages/DesignsPage/DesignsHubPage'
 import { KitDetailPage, KitsPage } from '@/ui/pages/DesignsPage/KitsPage'
 import { DesignsSkeleton } from '@/ui/pages/DesignsPage/DesignsSkeleton'
@@ -140,13 +140,24 @@ function App() {
   useEnsureFocusedInputVisible()
 
   const [path, setPath] = useState(router.currentPath())
+  const [screenKey, setScreenKey] = useState(window.location.pathname)
   const [session, setSession] = useState<Session | null>(null)
   const [isAuthLoading, setIsAuthLoading] = useState(true)
   const isPublicDesignPath = path === RoutePath.PublicDesign
   const isAdminEditorPath = path === RoutePath.AdminEditor
 
   useEffect(() => {
-    const onPopState = () => setPath(router.currentPath())
+    const updateScreen = () => {
+      setPath(router.currentPath())
+      setScreenKey(window.location.pathname)
+    }
+    const onPopState = () => {
+      const viewTransitionDocument = document as Document & {
+        startViewTransition?: (callback: () => void) => unknown
+      }
+      if (viewTransitionDocument.startViewTransition) viewTransitionDocument.startViewTransition(updateScreen)
+      else updateScreen()
+    }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
   }, [])
@@ -175,8 +186,16 @@ function App() {
   }, [])
 
   const navigate = (nextPath: RoutePath) => {
-    router.navigate(nextPath)
-    setPath(router.currentPath())
+    const updateScreen = () => {
+      router.navigate(nextPath)
+      setPath(router.currentPath())
+      setScreenKey(window.location.pathname)
+    }
+    const viewTransitionDocument = document as Document & {
+      startViewTransition?: (callback: () => void) => unknown
+    }
+    if (viewTransitionDocument.startViewTransition) viewTransitionDocument.startViewTransition(updateScreen)
+    else updateScreen()
   }
 
   const shouldFetchBusiness = Boolean(session && (path === RoutePath.Home || businessPaths.has(path) || inventoryPaths.has(path) || designPaths.has(path)))
@@ -316,6 +335,20 @@ function App() {
     },
    )
    const currentDesign = isBasicEditorPath ? viewedDesign : designsFetch.data?.find((design) => design.id === currentDesignId)
+   const exportBranding = businessProfile ? {
+     fonts: businessProfile.availableFonts, typography: businessProfile.visualIdentity.typography,
+     colors: [...businessProfile.visualIdentity.colors].sort((a, b) => a.order - b.order).map((color) => color.value),
+     businessName: businessProfile.name, logoUrl: businessProfile.visualIdentity.logoUrl,
+   } : null
+   const exportConfigurationFetch = useFetch(
+     () => designRepository.getPublishedTemplateExportConfiguration(currentDesign?.templateId ?? ''),
+     {
+       enabled: Boolean(session && businessProfile && (isDesignExportPath || isDesignExportPreviewPath) && currentDesign?.templateId),
+       cacheKey: `${session?.user.id ?? 'anonymous'}:${businessProfile?.id ?? 'business'}:design-export-configuration:${currentDesign?.id ?? 'none'}:${currentDesign?.templateId ?? 'none'}`,
+     },
+   )
+   // Cards, validation, preview and download must all receive the same source.
+   const exportDesign = currentDesign ? withTemplateExportConfiguration(currentDesign, exportConfigurationFetch.data) : null
    const loadedDesignInventory = viewedInventoryFetch.data
    const currentDesignInventoryType = currentDesign?.previewDocument?.configuration.inventoryType ?? currentDesign?.inventoryType
    const currentDesignItems = isBasicEditorPath
@@ -464,7 +497,7 @@ function App() {
   }
 
   return (
-    <div className="min-h-screen bg-paper">
+    <div key={screenKey} className="screen-transition min-h-screen bg-paper">
         {path === RoutePath.Home && businessProfile && <DashboardPage profile={businessProfile} designs={recentDesignsFetch.data ?? []} onDesigns={() => navigate(RoutePath.Designs)} onOpenDesign={(id) => navigate(`/designs/${id}` as RoutePath)} onInventory={() => navigate(RoutePath.Inventory)} onBusiness={() => navigate(RoutePath.BusinessProfile)} onSignOut={handleSignOut} />}
        {path === RoutePath.SignStart && <SignStartPage onSignIn={() => navigate(RoutePath.SignIn)} onSignUp={() => navigate(RoutePath.SignUp)} />}
         {path === RoutePath.SignIn && <SignInPage onBack={() => navigate(RoutePath.SignStart)} onCheckEmail={handleCheckEmail} onSubmit={handleSignIn} />}
@@ -501,8 +534,8 @@ function App() {
               publicDesignFetch.refetch()
               recentDesignsFetch.refetch()
             }} />}
-            {path === RoutePath.DesignExport && currentDesign && businessProfile && <DesignExportPage design={currentDesign} products={currentDesignItems} fonts={businessProfile.availableFonts} typography={businessProfile.visualIdentity.typography} onBack={() => navigate(`/designs/${currentDesign.id}` as RoutePath)} onViewPreview={(configuration) => { saveDesignExportConfiguration(currentDesign.id, configuration); navigate(`/designs/${currentDesign.id}/export/preview` as RoutePath) }} onExportComplete={(configuration) => { saveDesignExportConfiguration(currentDesign.id, configuration); navigate(`/designs/${currentDesign.id}/export/success` as RoutePath) }} />}
-            {path === RoutePath.DesignExportPreview && currentDesign && businessProfile && <DesignExportPreviewPage design={currentDesign} products={currentDesignItems} configuration={loadDesignExportConfiguration(currentDesign.id)} onBack={() => navigate(`/designs/${currentDesign.id}/export?step=2` as RoutePath)} />}
+              {path === RoutePath.DesignExport && currentDesign && exportDesign && businessProfile && exportBranding && <DesignExportPage key={`${currentDesign.id}:${currentDesign.updatedAt}`} design={exportDesign} isLoadingConfiguration={exportConfigurationFetch.isLoading} configurationError={exportConfigurationFetch.error} onRetryConfiguration={exportConfigurationFetch.refetch} products={currentDesignItems} branding={exportBranding} onBack={() => navigate(`/designs/${currentDesign.id}` as RoutePath)} onViewPreview={(configuration) => { saveDesignExportConfiguration(currentDesign.id, configuration); navigate(`/designs/${currentDesign.id}/export/preview` as RoutePath) }} onExportComplete={(configuration) => { saveDesignExportConfiguration(currentDesign.id, configuration); navigate(`/designs/${currentDesign.id}/export/success` as RoutePath) }} />}
+              {path === RoutePath.DesignExportPreview && currentDesign && exportDesign && exportBranding && <DesignExportPreviewPage design={exportDesign} isLoadingConfiguration={exportConfigurationFetch.isLoading} configurationError={exportConfigurationFetch.error} onRetryConfiguration={exportConfigurationFetch.refetch} products={currentDesignItems} branding={exportBranding} configuration={loadDesignExportConfiguration(currentDesign.id)} onBack={() => navigate(`/designs/${currentDesign.id}/export?step=2` as RoutePath)} />}
            {path === RoutePath.DesignExportSuccess && currentDesign && <DesignExportSuccessPage designName={currentDesign.name} isImage={loadDesignExportConfiguration(currentDesign.id)?.target !== 'PRINT_PDF'} onViewDesign={() => navigate(`/designs/${currentDesign.id}` as RoutePath)} />}
         {path === RoutePath.Kits && kitsFetch.data && <KitsPage kits={kitsFetch.data} onBack={() => navigate(RoutePath.Designs)} onOpenKit={(id) => navigate(`/designs/kits/${id}` as RoutePath)} />}
         {path === RoutePath.Kit && currentKit && <KitDetailPage kit={currentKit} onBack={() => navigate(RoutePath.Kits)} />}

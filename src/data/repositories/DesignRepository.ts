@@ -1,6 +1,7 @@
 import type { Design, DesignDocumentMiniatures } from '@/data/entities/Design'
 import type { BusinessFont, BusinessTypography } from '@/data/entities/BusinessFont'
 import type { Item } from '@/data/entities/Item'
+import type { TemplateExportConfiguration } from '@/data/entities/TemplateExportConfiguration'
 
 export type PublicDesignBranding = {
   fonts: BusinessFont[]
@@ -21,6 +22,8 @@ export interface DesignRepository {
   saveDocument(businessId: string, designId: string, document: NonNullable<Design['document']>, documentMiniatures?: DesignDocumentMiniatures): Promise<void>
   getInventory(query: DesignInventoryQuery): Promise<Item[]>
   createFromTemplate(businessId: string, templateId: string): Promise<Design>
+  refreshExportConfiguration(businessId: string, designId: string): Promise<Design>
+  getPublishedTemplateExportConfiguration(templateId: string): Promise<TemplateExportConfiguration | null>
   getAll(businessId: string): Promise<Design[]>
   getRecent(businessId: string, limit: number): Promise<Design[]>
   getById(businessId: string, id: string): Promise<Design | null>

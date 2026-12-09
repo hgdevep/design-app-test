@@ -1,0 +1,43 @@
+[
+  {
+    "configuracion": {
+      "image": {
+        "sizes": {
+          "max": 8192,
+          "min": 16,
+          "presets": [
+            { "id": "IMAGE_1080", "name": "Cuadrada", "width": 1080, "height": 1080 }
+          ],
+          "allowCustom": false
+        },
+        "formats": ["PNG", "JPG", "WEBP"]
+      },
+      "print": {
+        "sheet": {
+          "gapMm": 3,
+          "sizes": [{ "id": "A4", "name": "A4", "width": 210, "height": 297 }],
+          "marginMm": 5
+        },
+        "sizes": {
+          "max": 1500,
+          "min": 10,
+          "presets": [
+            { "id": "A4", "name": "A4", "width": 210, "height": 297 },
+            { "id": "LETTER", "name": "Carta", "width": 215.9, "height": 279.4 },
+            { "id": "TABLOID", "name": "Tabloide", "width": 279.4, "height": 431.8 }
+          ],
+          "allowCustom": false
+        },
+        "shapes": ["RECTANGLE"],
+        "bleedMm": 0,
+        "layouts": ["SINGLE_PAGE"],
+        "cropMarks": "OFF",
+        "rasterDpi": 300,
+        "safeZoneMm": 3,
+        "orientations": ["ORIGINAL", "PORTRAIT"]
+      },
+      "social": { "post": true, "story": true },
+      "version": 1
+    }
+  }
+]

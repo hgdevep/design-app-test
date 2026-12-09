@@ -1,4 +1,5 @@
 import type { DesignTemplate, DesignTemplateInput, PublishedTemplatePreview, TemplateCategory, TemplateData, TemplateDocument } from '@/data/entities/DesignTemplate'
+import { parseTemplateExportConfiguration } from '@/helpers/templateExportConfiguration'
 
 export interface DesignTemplateRow {
   id: string
@@ -17,10 +18,12 @@ export interface DesignTemplateRow {
   revision: number
   fechaCreacion: string
   fechaActualizacion: string
+  exportacion?: { configuracion: unknown } | { configuracion: unknown }[] | null
 }
 
 export class DesignTemplateMapper {
   static toEntity(row: DesignTemplateRow): DesignTemplate {
+    const exportRow = Array.isArray(row.exportacion) ? row.exportacion[0] : row.exportacion
     return {
       id: row.id, name: row.nombre, description: row.descripcion ?? '',
       categoryId: row.categoriaId, hasInventory: row.tieneInventario,
@@ -31,6 +34,7 @@ export class DesignTemplateMapper {
       published: row.publicada ?? false, previewDocument: row.documentoVistaPrevia ?? null,
       sampleData: row.datosPrueba, revision: row.revision,
       createdAt: row.fechaCreacion, updatedAt: row.fechaActualizacion,
+      exportConfiguration: exportRow ? parseTemplateExportConfiguration(exportRow.configuracion) : null,
     }
   }
 
@@ -41,6 +45,7 @@ export class DesignTemplateMapper {
       unicoProductoServicio: input.uniqueProductService,
       modalidad: input.modality, tipoInventario: input.inventoryType, tipoElementoUnico: input.uniqueItemType,
       documento: input.document, datosPrueba: input.sampleData,
+      configuracionExportacion: input.exportConfiguration,
     }
   }
 

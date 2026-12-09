@@ -7,11 +7,35 @@ import { BusinessProfileMapper, type BusinessFontSupabaseRow } from '@/data/mapp
 import type { PublicDesignBranding } from '@/data/repositories/DesignRepository'
 import { loadDesignInventory } from './designInventoryQuery'
 import { buildDesignMiniatures } from '@/helpers/designMiniatures'
+import { parseTemplateExportConfiguration } from '@/helpers/templateExportConfiguration'
+import type { TemplateExportConfiguration } from '@/data/entities/TemplateExportConfiguration'
 
 const designViewSelect = '*, categoria:CategoriasDisenos(id, slug, nombre), estadisticas:EstadisticasDisenos(*)'
 const designSelect = `${designViewSelect}, inventario:DisenosInventario(productoServicioId, orden, estado)`
 
 export class SupabaseDesignRepository implements DesignRepository {
+  async getPublishedTemplateExportConfiguration(templateId: string): Promise<TemplateExportConfiguration | null> {
+    if (!templateId) return null
+    const { data: configurationResult, error: configurationError } = await supabase
+      .from('DisenosPlantillasExportacionConfiguracion')
+      .select('configuracion')
+      .eq('disenoPlantillaId', templateId)
+      .limit(1)
+    if (configurationError) throw new Error('No se pudo consultar la configuración de exportación de la plantilla.', { cause: configurationError })
+    const configuration = configurationResult?.[0]
+    if (!configuration) return null
+    try { return parseTemplateExportConfiguration(configuration.configuracion) }
+    catch (error) { throw new Error('La configuración publicada de la plantilla no es válida.', { cause: error }) }
+  }
+  async refreshExportConfiguration(businessId: string, designId: string): Promise<Design> {
+    const { error } = await supabase.rpc('actualizarExportacionDisenoDesdePlantilla', {
+      p_negocio_id: businessId, p_diseno_id: designId,
+    })
+    if (error) throw new Error('No se pudo actualizar. Publica primero la configuración de exportación en /admin/editor.', { cause: error })
+    const design = await this.getById(businessId, designId)
+    if (!design) throw new Error('El diseño ya no está disponible.')
+    return design
+  }
   async saveDocument(businessId: string, designId: string, document: NonNullable<Design['document']>, documentMiniatures?: DesignDocumentMiniatures): Promise<void> {
     const { error } = await supabase.from('Disenos')
       .update({ documento: document, ...(documentMiniatures ? { documentoMiniaturas: documentMiniatures } : {}), fechaActualizacion: new Date().toISOString() })

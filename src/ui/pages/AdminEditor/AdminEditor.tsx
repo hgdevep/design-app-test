@@ -12,6 +12,9 @@ import { EditorField, JsonField } from './components/EditorFields'
 import { LayerInspector } from './components/LayerInspector'
 import { PreviewDataPanel } from './components/PreviewDataPanel'
 import { useEditorHistory } from './hooks/useEditorHistory'
+import { ExportConfigurationPanel } from './components/ExportConfigurationPanel'
+import { createTemplateExportConfiguration, parseTemplateExportConfiguration } from '@/helpers/templateExportConfiguration'
+import type { TemplateExportConfiguration } from '@/data/entities/TemplateExportConfiguration'
 import { createEditorLayer, exampleDocument, sampleData as exampleData, tagCatalog } from './examples'
 import './AdminEditor.css'
 
@@ -23,6 +26,7 @@ const inputOf = (value: DesignTemplateInput): DesignTemplateInput => ({
   hasInventory: value.hasInventory, uniqueProductService: value.uniqueProductService,
   modality: value.modality, inventoryType: value.inventoryType, uniqueItemType: value.uniqueItemType,
   document: value.document, sampleData: value.sampleData,
+  exportConfiguration: value.exportConfiguration,
 })
 const fingerprint = (input: DesignTemplateInput) => JSON.stringify(inputOf(input))
 
@@ -79,6 +83,7 @@ function readImport(raw: unknown): DesignTemplateInput {
     document: parseTemplateDocument(envelope ? raw.document : raw),
     // Imported JSON must not receive demo account values implicitly.
     sampleData: envelope && raw.sampleData !== undefined ? parseTemplateData(raw.sampleData) : {},
+    exportConfiguration: envelope && raw.exportConfiguration != null ? parseTemplateExportConfiguration(raw.exportConfiguration) : createTemplateExportConfiguration(),
   }
 }
 
@@ -94,6 +99,7 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
   const [inventoryType, setInventoryType] = useState<DesignInventoryType | null>(null)
   const [uniqueItemType, setUniqueItemType] = useState<DesignUniqueItemType | null>(null)
   const [sampleData, setSampleData] = useState<TemplateData>({})
+  const [exportConfiguration, setExportConfiguration] = useState<TemplateExportConfiguration>(createTemplateExportConfiguration)
   const [remote, setRemote] = useState<{ id: string; revision: number } | undefined>()
   const [savedKey, setSavedKey] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -149,8 +155,8 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
     ? configureTemplateInventory(sampleData, { hasInventory, inventoryType, uniqueItemType })
     : applyCategoryInventory(sampleData, [], { hasInventory, inventoryType, uniqueItemType }), [sampleData, hasInventory, inventoryType, uniqueItemType, inventoryReady])
   const input = useMemo<DesignTemplateInput | null>(() => document ? {
-    name, description, categoryId, hasInventory, uniqueProductService, modality, inventoryType, uniqueItemType, document, sampleData: configuredSampleData,
-  } : null, [name, description, categoryId, hasInventory, uniqueProductService, modality, inventoryType, uniqueItemType, document, configuredSampleData])
+    name, description, categoryId, hasInventory, uniqueProductService, modality, inventoryType, uniqueItemType, document, sampleData: configuredSampleData, exportConfiguration,
+  } : null, [name, description, categoryId, hasInventory, uniqueProductService, modality, inventoryType, uniqueItemType, document, configuredSampleData, exportConfiguration])
   const inputKey = useMemo(() => input ? fingerprint(input) : null, [input])
   const dirty = Boolean(inputKey && inputKey !== savedKey)
   const debouncedInput = useDebounce(input, 900)
@@ -279,6 +285,7 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
     setModality(next.modality)
     setInventoryType(next.inventoryType)
     setUniqueItemType(next.uniqueItemType)
+    setExportConfiguration(next.exportConfiguration ?? createTemplateExportConfiguration())
     autoSaveFailedKey.current = null
     setRemote(identity); setSavedKey(saved ?? null); setSelectedId(null); setZoom(null); setPreview(false)
     setImportOpen(false); setImportError(''); setError(''); setNotice('')
@@ -458,7 +465,7 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
             <section className="ae-section"><h2>Configuración</h2>
               <EditorField label="Nombre de plantilla" value={name} onChange={setName} />
               <EditorField label="Descripción" value={description} multiline onChange={setDescription} />
-              <label className="ae-field"><span>Formato</span><select value={modality} onChange={(event) => setModality(event.target.value as DesignModality)}>
+              <label className="ae-field"><span>Modalidad de uso</span><select value={modality} onChange={(event) => setModality(event.target.value as DesignModality)}>
                 <option value="PHYSICAL">Física</option><option value="DIGITAL">Digital</option><option value="BOTH">Física y digital</option>
               </select></label>
               <label className="ae-field"><span>Categoría de diseño</span><select value={categoryId} onChange={(event) => setCategoryId(event.target.value)}><option value="">Selecciona una categoría</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
@@ -490,6 +497,7 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
               <p className="ae-hint">{remote && catalog.find((template) => template.id === remote.id)?.published ? 'Publicada. Los cambios del borrador se muestran al volver a publicar.' : 'Borrador no publicado.'}</p>
               <p className="ae-hint">La categoría clasifica la plantilla. El inventario puede incluir productos y servicios.</p>
             </section>
+            {document && <ExportConfigurationPanel value={exportConfiguration} onChange={setExportConfiguration} />}
             {document && <section className="ae-section"><h3>Lienzo</h3><div className="ae-grid-two">
               <EditorField label="Ancho (px)" type="number" value={document.width} min={1} max={8192} onChange={(value) => { commit({ ...document, width: Number(value) }); setZoom(null) }} />
               <EditorField label="Alto (px)" type="number" value={document.height} min={1} max={8192} onChange={(value) => { commit({ ...document, height: Number(value) }); setZoom(null) }} />

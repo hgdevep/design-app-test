@@ -1,5 +1,6 @@
 import type { DesignTemplateInput, PublishedTemplatePreview, TemplateValue, TemplateData, TemplateDocument, TemplateInventoryItem } from '../data/entities/DesignTemplate.ts'
 import { expandTemplateLayers, isRecord, parseTemplateData, parseTemplateDocument, resolveTemplateString, templateValue } from './templateDocument.ts'
+import { hasExportTargets, parseTemplateExportConfiguration } from './templateExportConfiguration.ts'
 
 /** Copy a category catalog into preview data. Never mutate the shared records. */
 export function applyCategoryInventory(data: TemplateData, items: TemplateInventoryItem[], config: Pick<DesignTemplateInput, 'hasInventory' | 'inventoryType' | 'uniqueItemType'>): TemplateData {
@@ -67,6 +68,7 @@ export function validateTemplateConfiguration(input: DesignTemplateInput): void 
   if (!input.name.trim()) throw new Error('Escribe un nombre para la plantilla.')
   if (!input.categoryId) throw new Error('Selecciona una categoría del catálogo.')
   if (!['PHYSICAL', 'DIGITAL', 'BOTH'].includes(input.modality)) throw new Error('Selecciona Física, Digital o Física y digital.')
+  if (input.exportConfiguration != null) parseTemplateExportConfiguration(input.exportConfiguration)
   if (!input.hasInventory) {
     if (input.inventoryType || input.uniqueItemType || input.uniqueProductService) throw new Error('Activa Usa inventario antes de configurar productos o servicios.')
     return
@@ -83,6 +85,10 @@ export async function createPublishedTemplatePreview(
   upload: (file: File) => Promise<string>,
 ): Promise<PublishedTemplatePreview> {
   validateTemplateConfiguration(input)
+  // Old published snapshots remain readable; new publications need explicit capabilities.
+  if (!input.exportConfiguration || !hasExportTargets(parseTemplateExportConfiguration(input.exportConfiguration))) {
+    throw new Error('Configura al menos una salida de exportación antes de publicar.')
+  }
   const uploads = new Map<string, string>()
   const materialize = async (value: TemplateValue): Promise<TemplateValue> => {
     if (typeof value === 'string' && value.startsWith('data:image/')) {
@@ -126,6 +132,7 @@ export async function createPublishedTemplatePreview(
       name: input.name, description: input.description, categoryId: input.categoryId,
       modality: input.modality, hasInventory: input.hasInventory, inventoryType: input.inventoryType,
       uniqueProductService: input.uniqueProductService, uniqueItemType: input.uniqueItemType,
+      exportConfiguration: parseTemplateExportConfiguration(input.exportConfiguration),
     },
   }
 }

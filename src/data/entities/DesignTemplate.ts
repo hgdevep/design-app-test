@@ -1,4 +1,5 @@
 import type { DesignModality, DesignInventoryType, DesignUniqueItemType } from './Design.ts'
+import type { TemplateExportConfiguration } from './TemplateExportConfiguration.ts'
 
 export type TemplateValue = string | number | boolean | null | TemplateValue[] | { [key: string]: TemplateValue }
 export type TemplateData = { [key: string]: TemplateValue }
@@ -96,6 +97,7 @@ export interface DesignTemplateInput {
   uniqueItemType: DesignUniqueItemType | null
   document: TemplateDocument
   sampleData: TemplateData
+  exportConfiguration: TemplateExportConfiguration | null
 }
 
 export interface TemplateInventoryItem {
@@ -126,5 +128,7 @@ export interface PublishedTemplatePreview {
   templateDocument: TemplateDocument
   document: TemplateDocument
   sampleData: TemplateData
-  configuration: Pick<DesignTemplateInput, 'name' | 'description' | 'categoryId' | 'modality' | 'hasInventory' | 'inventoryType' | 'uniqueProductService' | 'uniqueItemType'>
+  configuration: Pick<DesignTemplateInput, 'name' | 'description' | 'categoryId' | 'modality' | 'hasInventory' | 'inventoryType' | 'uniqueProductService' | 'uniqueItemType'> & {
+    exportConfiguration?: TemplateExportConfiguration | null
+  }
 }

@@ -82,6 +82,7 @@ La UI actual se refleja así:
 | Borrado lógico del editor interno | `DisenosPlantillas.estado` |
 | Inventario dummy de plantillas | `DisenosPlantillasInventario` |
 | Configuración y publicación de plantillas | `DisenosPlantillas`, `Disenos`, RPC `guardarBorradorPlantillaDiseno` |
+| Capacidades de exportación por plantilla | `DisenosPlantillasExportacionConfiguracion`, snapshot publicado, RPC `actualizarExportacionDisenoDesdePlantilla` |
 | Inventario dummy compartido por categoría de diseño | `DisenosPlantillasInventario.disenoCategoriaId`, RPC de borradores sin escrituras de inventario |
 | Datos dummy iniciales de plantillas existentes | `DisenosPlantillasInventario` |
 | Tipografías de marca | `FuentesTipograficas`, `VariantesFuentes`, `IdentidadesVisualesNegocios` |
@@ -144,3 +145,30 @@ Fuentes:
 
 - [Supabase: Deploy database migrations](https://supabase.com/docs/guides/deployment/database-migrations)
 - [Supabase: Local development migrations](https://supabase.com/docs/guides/local-development/database-migrations)
+
+## Exportación declarativa por plantilla
+
+`20261208220000_template_export_configuration.sql` crea una relación 1:1 con
+configuración JSON versionada y validada en PostgreSQL. La migración
+`20261208221000_export_configuration_uuid7_primary_key.sql` añade el `id` UUIDv7
+propio como primary key y conserva `disenoPlantillaId` como FK única. El guardado de plantilla y
+capacidades es atómico; la publicación sigue siendo un snapshot independiente.
+Las filas existentes se inicializan sin salidas habilitadas, sin inferir por
+categoría y sin reescribir diseños existentes.
+
+Por decisión explícita se mantiene el MVP público: la tabla nueva activa RLS,
+permite SELECT/INSERT/UPDATE a `anon`/`authenticated` solo para plantillas activas
+y no concede DELETE. **No es apto para producción.** La RPC de adopción para
+diseños existentes es `SECURITY INVOKER`, solo `authenticated` y conserva RLS
+de negocio. `crearDisenoDesdePlantilla` copia la versión publicada completa.
+
+Prueba aislada (crea tablas/roles y hace rollback; nunca usar en una base real):
+
+```bash
+psql -v ON_ERROR_STOP=1 -f tests/templateExport.integration.sql
+```
+
+Después de desplegar: configurar las salidas en `/admin/editor`, publicar,
+y volver a entrar a la exportación para consultar la configuración publicada
+de la plantilla en las copias
+existentes que deban adoptar esas capacidades. Ninguna edición se propaga sola.

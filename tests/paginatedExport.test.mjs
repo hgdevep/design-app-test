@@ -1,0 +1,284 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { pagination, paginatedDocument, paginatedProducts } from './fixtures/paginatedExport.mjs'
+import { createPrintConfiguration, createImageConfiguration, parseTemplateExportConfiguration } from '../src/helpers/templateExportConfiguration.ts'
+import { createExportConfiguration, validateExportConfiguration } from '../src/helpers/designExport.ts'
+import { buildExportDocument, buildExportPages, selectExportPages, getExportFitWarning, getExportOutputPages } from '../src/helpers/designExportDocument.ts'
+import { getPrintSheetLayout } from '../src/helpers/printImposition.ts'
+import { createPublishedTemplatePreview } from '../src/helpers/templatePublication.ts'
+import { decorativeHeaderDocument, decorativeHeaderSettings } from './fixtures/decorativeHeader.mjs'
+import { renderTemplateDocument } from '../src/helpers/templateRenderer.ts'
+import { paginateTemplate } from '../src/helpers/templatePagination.ts'
+
+const capabilities = () => ({
+  version: 1, print: { ...createPrintConfiguration(), layouts: ['PAGINATED', 'SINGLE_PAGE'] },
+  image: createImageConfiguration(), social: { story: true, post: true }, pagination: structuredClone(pagination),
+})
+const design = (c = capabilities()) => ({
+  id: 'pagination-test', name: 'Menú real', document: structuredClone(paginatedDocument),
+  categoryId: 'any-category', hasInventory: true, inventoryType: 'PRODUCTS', uniqueItemType: null,
+  publishedTemplateExportConfiguration: c, previewDocument: { sampleData: { brand: { name: 'DUMMY' } } },
+})
+const branding = { fonts: [], typography: {}, colors: ['#222222'], businessName: 'Marca real', logoUrl: null }
+const pages = (d, c, products = paginatedProducts) => buildExportPages(d, products, c, [], undefined, branding)
+
+test('pagination is explicitly configured; imports and selections fail closed', () => {
+  const c = capabilities()
+  assert.deepEqual(parseTemplateExportConfiguration(c), c)
+  assert.equal(createExportConfiguration(c, 'IMAGE').composition, 'PAGINATED')
+  assert.equal(createExportConfiguration(c, 'SOCIAL').composition, 'PAGINATED')
+  for (const mutate of [
+    (c) => { delete c.pagination },
+    (c) => { c.pagination.headerLayerIds.push('categories') },
+    (c) => { c.pagination.footerLayerIds = ['title'] },
+    (c) => { c.pagination.marginMm = -1 },
+    (c) => { c.pagination.marginPx = Infinity },
+    (c) => { c.pagination.contentLayerId = '' },
+    (c) => { c.pagination.image = 'true' },
+  ]) { const copy = structuredClone(c); mutate(copy); assert.throws(() => parseTemplateExportConfiguration(copy)) }
+  const selected = createExportConfiguration(c, 'IMAGE')
+  for (const choice of [[], [0, 0], [-1], [100], [NaN], ['1']]) assert.equal(validateExportConfiguration({ ...selected, pages: choice }, c), false)
+  assert.equal(validateExportConfiguration({ ...selected, pages: [0, 1] }, c), true)
+})
+
+test('PDF uses full page width, semantic products, explicit page breaks and no lost rows beyond 20', () => {
+  const d = design(), selected = createExportConfiguration(capabilities(), 'PRINT_PDF')
+  const before = JSON.stringify(d)
+  const composed = pages(d, selected)
+  assert.ok(composed.length > 1)
+  for (const page of composed) {
+    assert.equal(page.width, 210); assert.equal(page.height, 297)
+    assert.match(page.html, /@page\{size:210mm 297mm/)
+    assert.match(page.html, /viewBox="0 0 210 297"/)
+    assert.match(page.html, /Marca real/); assert.match(page.html, /Pie de página/)
+    assert.match(page.html, /#222222/)
+    assert.doesNotMatch(page.html, /DUMMY/)
+    // Source width 800 -> usable 190 mm, independent of the full menu height.
+    assert.match(page.html, /scale\(0.2375 0.2375\)/)
+    for (const category of ['Comidas', 'Bebidas']) if (page.html.includes(category)) assert.match(page.html, /Producto único/)
+  }
+  const all = composed.map((page) => page.html).join('')
+  assert.match(composed.find((page) => page.html.includes('Comidas')).html, /Producto único 01/)
+  assert.match(composed.find((page) => page.html.includes('Bebidas')).html, /Producto único 18/)
+  for (const product of paginatedProducts) assert.equal(all.split(product.name).length - 1, 1, `Missing/duplicated ${product.name}`)
+  assert.equal(JSON.stringify(d), before)
+  const pdf = buildExportDocument(d, paginatedProducts, selected, [], undefined, branding)
+  assert.equal((pdf.match(/class="export-page"/g) ?? []).length, composed.length)
+  assert.match(pdf, /break-after:page/); assert.match(pdf, /last-child\{break-after:auto/)
+})
+
+test('image, post and story are composed to their own dimensions, not resized PDF pages', () => {
+  const c = capabilities(), d = design(c)
+  const selections = ['PRINT_PDF', 'IMAGE', 'SOCIAL'].map((target) => createExportConfiguration(c, target))
+  const post = { ...selections[2], socialProfileId: 'INSTAGRAM_POST' }
+  const story = { ...selections[2], socialProfileId: 'INSTAGRAM_STORY' }
+  const printPages = pages(d, selections[0]), imagePages = pages(d, selections[1])
+  const postPages = pages(d, post), storyPages = pages(d, story)
+  assert.match(postPages[0].html, /@page\{size:1080px 1350px/)
+  assert.match(storyPages[0].html, /@page\{size:1080px 1920px/)
+  assert.notEqual(postPages.length, storyPages.length)
+  assert.ok(imagePages.length >= printPages.length)
+  for (const composed of [imagePages, postPages, storyPages]) {
+    const all = composed.map((page) => page.html).join('')
+    for (const product of paginatedProducts) assert.equal(all.split(product.name).length - 1, 1)
+  }
+})
+
+test('selection preserves original numbering/order for images and PDF; stale pages are rejected', () => {
+  const c = capabilities(), selected = createExportConfiguration(c, 'IMAGE'), composed = pages(design(c), selected)
+  assert.ok(composed.length > 2)
+  assert.deepEqual(selectExportPages(composed, { ...selected, pages: [2, 0] }).map((page) => page.index), [0, 2])
+  assert.equal(selectExportPages(composed, selected).length, composed.length)
+  assert.throws(() => selectExportPages(composed, { ...selected, pages: [99] }), /selección de páginas/)
+  assert.deepEqual(selectExportPages(composed, { ...selected, target: 'PRINT_PDF', pages: [1] }).map((page) => page.index), [1])
+  assert.throws(() => selectExportPages(composed, { ...selected, target: 'PRINT_PDF', pages: [99] }), /selección de páginas/)
+})
+
+test('PDF contains only the chosen original pages; a fresh export selects all by default', () => {
+  const c = capabilities(), d = design(c), selected = createExportConfiguration(c, 'PRINT_PDF')
+  assert.equal(selected.pages, undefined)
+  const composed = pages(d, selected)
+  const subset = buildExportDocument(d, paginatedProducts, { ...selected, pages: [2, 0] }, [], undefined, branding)
+  const expected = selectExportPages(composed, { ...selected, pages: [2, 0] })
+  assert.equal((subset.match(/class="export-page"/g) ?? []).length, 2)
+  assert.ok(subset.indexOf('Menú real · 1') < subset.indexOf('Menú real · 3'))
+  for (const product of paginatedProducts) {
+    const included = expected.some((page) => page.html.includes(product.name))
+    assert.equal(subset.includes(product.name), included, `Incorrect page selection for ${product.name}`)
+  }
+  assert.equal((buildExportDocument(d, paginatedProducts, selected, [], undefined, branding).match(/class="export-page"/g) ?? []).length, composed.length)
+})
+
+test('products never split; oversized blocks, missing roles, clipping and complex layouts fail visibly', () => {
+  for (const mutate of [
+    (d) => { d.document.layers[2].children[1].rowHeight = 9000 },
+    (d) => { d.document.layers[2].rotation = 30 },
+    (d) => { d.document.layers[2].overflow = 'clip' },
+    (d) => { d.document.layers[2].type = 'repeat'; d.document.layers[2].columns = 2 },
+    (d) => { d.document.layers.push({ id: 'unassigned', type: 'text', x: 0, y: 0, text: 'No perder', fontSize: 20 }) },
+    (d) => { d.publishedTemplateExportConfiguration.pagination.contentLayerId = 'missing' },
+  ]) {
+    const d = design(); mutate(d)
+    assert.throws(() => pages(d, createExportConfiguration(capabilities(), 'PRINT_PDF')), /Paginación:/)
+  }
+})
+
+test('long descriptions increase row height and never overlap adjacent products', () => {
+  const products = structuredClone(paginatedProducts)
+  products[0].characteristics[0].text = 'Descripción larga '.repeat(70)
+  const c = createExportConfiguration(capabilities(), 'PRINT_PDF')
+  const normal = pages(design(), c)
+  const long = pages(design(), c, products)
+  assert.ok(long.length >= normal.length)
+  assert.equal(long.map((page) => page.html).join('').split(products[0].name).length - 1, 1)
+})
+
+test('empty inventory has one branded page, not dummy products; header/footer repetition is configurable', () => {
+  const c = capabilities(), selected = createExportConfiguration(c, 'PRINT_PDF')
+  assert.equal(pages(design(c), selected, []).length, 1)
+  c.pagination.repeatHeader = false; c.pagination.repeatFooter = false
+  const composed = pages(design(c), selected)
+  const all = composed.map((page) => page.html).join('')
+  assert.equal(all.split('Marca real').length - 1, 1)
+  assert.equal(all.split('Pie de página').length - 1, 1)
+  assert.match(composed[0].html, /Marca real/)
+  assert.match(composed.at(-1).html, /Pie de página/)
+})
+
+test('pagination is not auto-enabled for long fixed artwork; no mutation of device output', () => {
+  const c = capabilities(); c.print.layouts = ['SINGLE_PAGE']; delete c.pagination
+  const d = design(c), selected = createExportConfiguration(c, 'PRINT_PDF')
+  const single = pages(d, selected)
+  assert.equal(single.length, 1)
+  assert.match(getExportFitWarning(single, selected), /muy reducido/)
+  assert.equal(createExportConfiguration(c, 'SOCIAL').composition, 'SINGLE_PAGE')
+})
+
+test('nested characteristics remain inside an atomic product, not spread over two pages', () => {
+  const d = design(), selected = createExportConfiguration(capabilities(), 'PRINT_PDF')
+  d.document.layers[2].children[1].children.push({
+    id: 'features', type: 'list', source: '{{product.characteristics}}', x: 0, y: 80, height: 'auto', width: 760, gap: 10,
+    children: [{ id: 'feature', type: 'text', x: 0, y: 0, width: 760, text: '{{item}}', fontSize: 20, fill: '#ffffff' }],
+  })
+  const products = structuredClone(paginatedProducts)
+  products[0].characteristics = Array.from({ length: 8 }, (_, i) => ({ text: `Característica exclusiva ${i}` }))
+  const composed = pages(d, selected, products)
+  const productPage = composed.find((page) => page.html.includes('Producto único 01'))
+  for (let i = 0; i < 8; i++) assert.match(productPage.html, new RegExp(`Característica exclusiva ${i}`))
+})
+
+test('publication validates explicit list and header/footer bindings without uploading invalid artwork', async () => {
+  const input = { name: 'Paginated', description: '', categoryId: 'any', hasInventory: true, inventoryType: 'PRODUCTS', uniqueProductService: false,
+    uniqueItemType: null, modality: 'BOTH', document: paginatedDocument, sampleData: {}, exportConfiguration: capabilities() }
+  const valid = await createPublishedTemplatePreview(input, async () => { throw new Error('No uploads') })
+  assert.deepEqual(valid.configuration.exportConfiguration.pagination, pagination)
+  const invalid = structuredClone(input)
+  invalid.exportConfiguration.pagination.contentLayerId = 'deleted-list'
+  await assert.rejects(createPublishedTemplatePreview(invalid, async () => { throw new Error('Should not upload') }), /Paginación:/)
+})
+
+test('decorative header sits at page edge without shifting artwork down for a negative logo; body keeps its margins', () => {
+  const source = structuredClone(decorativeHeaderDocument)
+  const original = JSON.stringify(source)
+  let composed
+  renderTemplateDocument(source, { product: { productWithCategories: [{ title: 'Categoría', products: [{ title: 'Producto' }] }] } }, {
+    pageLayout: (doc) => {
+      composed = paginateTemplate(doc, decorativeHeaderSettings, 1080, 1350, 48)
+      return composed
+    },
+  })
+  const header = composed[0].layers.find((layer) => layer.id === 'page-header')
+  const content = composed[0].layers.find((layer) => layer.id === 'page-content')
+  assert.equal(header.x, 0); assert.equal(header.y, 0); assert.equal(header.scaleX, 1)
+  assert.equal(header.children.find((layer) => layer.id === 'left-art').y, 0)
+  assert.equal(header.children.find((layer) => layer.id === 'logo').y, -26)
+  assert.equal(content.x, 48); assert.equal(content.y, 48)
+  assert.ok(content.y + content.children[0].y * content.scaleY > 320, 'Category overlaps the header')
+  assert.equal(JSON.stringify(source), original)
+})
+
+test('mobile inventory reserves header height after scaling, independent of category id; desktop stays unchanged', () => {
+  const source = structuredClone(decorativeHeaderDocument)
+  source.layers.at(-1).id = 'renamed-inventory'
+  let mobile, desktop
+  const data = { product: { productWithCategories: [{ title: 'Categoría', products: [{ title: 'Producto' }] }] } }
+  const original = JSON.stringify(source)
+  renderTemplateDocument(source, data, { fontScale: 1.5, logoScale: 1.1, mobileResponsive: true,
+    pageLayout: (doc) => { mobile = doc; return [doc] } })
+  renderTemplateDocument(source, data, { pageLayout: (doc) => { desktop = doc; return [doc] } })
+  assert.equal(mobile.layers.find((layer) => layer.id === 'renamed-inventory').y, 344)
+  assert.equal(desktop.layers.find((layer) => layer.id === 'renamed-inventory').y, 285)
+  assert.equal(mobile.layers.find((layer) => layer.id === 'left-art').y, 0)
+  assert.equal(JSON.stringify(source), original)
+})
+
+test('header inside margins remains an explicit alternative for a letterhead', () => {
+  const settings = { ...decorativeHeaderSettings, headerInset: true }
+  let composed
+  renderTemplateDocument(decorativeHeaderDocument, {}, { pageLayout: (doc) => {
+    composed = paginateTemplate(doc, settings, 210, 297, 10)
+    return composed
+  } })
+  const header = composed[0].layers.find((layer) => layer.id === 'page-header')
+  assert.equal(header.x, 10); assert.equal(header.y, 10)
+  assert.equal(header.scaleX, 190 / 1080)
+  const c = capabilities()
+  c.pagination.headerInset = 'true'
+  assert.throws(() => parseTemplateExportConfiguration(c), /encabezado/)
+})
+
+test('PDF 1/2/4 per sheet validates old choices and rejects tampered or digital N-up settings', () => {
+  const c = capabilities(), selected = createExportConfiguration(c, 'PRINT_PDF')
+  for (const count of [undefined, 1, 2, 4]) assert.ok(validateExportConfiguration({ ...selected, pagesPerSheet: count }, c))
+  for (const count of [0, 3, 8, -1, NaN, '2', null]) assert.equal(validateExportConfiguration({ ...selected, pagesPerSheet: count }, c), false)
+  for (const target of ['IMAGE', 'SOCIAL']) assert.equal(validateExportConfiguration({ ...createExportConfiguration(c, target), pagesPerSheet: 2 }, c), false)
+  assert.equal(validateExportConfiguration({ ...selected, composition: 'SINGLE_PAGE', pagesPerSheet: 2 }, c), false)
+})
+
+test('six selected logical pages produce six, three or two physical sheets without duplicating blank slots', () => {
+  const c = capabilities(), d = design(c), selected = createExportConfiguration(c, 'PRINT_PDF')
+  const composed = pages(d, selected)
+  assert.ok(composed.length >= 6)
+  for (const count of [1, 2, 4]) {
+    const choice = { ...selected, pages: [0, 1, 2, 3, 4, 5], pagesPerSheet: count }
+    const output = getExportOutputPages(composed, choice)
+    assert.equal(output.length, Math.ceil(6 / count))
+    if (count > 1) {
+      assert.deepEqual(output.flatMap((sheet) => sheet.sourcePageIndices), [0, 1, 2, 3, 4, 5])
+      assert.equal((output.at(-1).html.match(/class="export-sheet-slot"/g) ?? []).length, 2)
+      const html = buildExportDocument(d, paginatedProducts, choice, [], undefined, branding)
+      assert.equal((html.match(/class="export-sheet"/g) ?? []).length, Math.ceil(6 / count))
+      const source = composed.slice(0, 6).map((page) => page.html).join('')
+      for (const product of paginatedProducts) assert.equal(html.split(product.name).length - 1, source.includes(product.name) ? 1 : 0)
+      const masks = [...html.matchAll(/<clipPath id="([^"]+)"/g)].map((match) => match[1])
+      assert.equal(new Set(masks).size, masks.length)
+    }
+  }
+})
+
+test('selection precedes imposition, preserves source order, and never recomposes or mutates the logical pages', () => {
+  const c = capabilities(), selected = createExportConfiguration(c, 'PRINT_PDF'), composed = pages(design(c), selected)
+  const before = JSON.stringify(composed)
+  const output = getExportOutputPages(composed, { ...selected, pages: [5, 0, 2], pagesPerSheet: 2 })
+  assert.deepEqual(output.map((page) => page.sourcePageIndices), [[0, 2], [5]])
+  assert.equal(output.length, 2)
+  assert.equal(JSON.stringify(composed), before)
+  assert.equal((output[1].html.match(/class="export-sheet-slot"/g) ?? []).length, 1)
+  assert.match(output[0].html, /@page\{size:297mm 210mm/)
+  assert.match(output[0].html, /break-after:auto!important/)
+})
+
+test('sheet geometry fits complete pages without stretching and optimizes orientation', () => {
+  for (const [width, height] of [[210, 297], [297, 210], [215.9, 279.4], [30, 200]]) {
+    for (const count of [1, 2, 4]) {
+      const layout = getPrintSheetLayout(width, height, count)
+      assert.equal(layout.columns * layout.rows, count)
+      assert.ok(width * layout.scale <= layout.cellWidth + 1e-8)
+      assert.ok(height * layout.scale <= layout.cellHeight + 1e-8)
+      assert.ok(layout.scale > 0 && layout.scale <= 1)
+    }
+  }
+  assert.deepEqual([getPrintSheetLayout(210, 297, 2).width, getPrintSheetLayout(210, 297, 2).height], [297, 210])
+  assert.deepEqual([getPrintSheetLayout(297, 210, 2).width, getPrintSheetLayout(297, 210, 2).height], [210, 297])
+  assert.equal(getPrintSheetLayout(210, 297, 4).scale, 0.5)
+})

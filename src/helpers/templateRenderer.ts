@@ -89,9 +89,8 @@ function bottom(layers: TemplateLayer[], width: number): number {
 }
 
 /** Safe, script-free SVG. Shared by device, thumbnails, inline and print previews. */
-export function renderTemplateDocument(input: TemplateDocument, data: TemplateData, { fontScale = 1, logoScale = 1, textScales = {}, textColors = {}, idPrefix = 'design', mobileResponsive = false }: { fontScale?: number; logoScale?: number; textScales?: Partial<Record<'title' | 'subtitle' | 'body', number>>; textColors?: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>; idPrefix?: string; mobileResponsive?: boolean } = {}): string {
+export function renderTemplateDocument(input: TemplateDocument, data: TemplateData, { fontScale = 1, logoScale = 1, textScales = {}, textColors = {}, idPrefix = 'design', mobileResponsive = false, pageLayout }: { fontScale?: number; logoScale?: number; textScales?: Partial<Record<'title' | 'subtitle' | 'body', number>>; textColors?: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>; idPrefix?: string; mobileResponsive?: boolean; pageLayout?: (document: TemplateDocument) => TemplateDocument[] } = {}): string {
   const document = parseTemplateDocument(input)
-  const prefix = `clip-${idPrefix.replace(/[^a-zA-Z0-9_-]/g, '-')}`
   // Work only on the parsed copy, before expansion, so auto-height lists and
   // flow groups reserve space for the larger text instead of merely zooming it.
   const scale = Number.isFinite(fontScale) ? Math.min(1.5, Math.max(1, fontScale)) : 1
@@ -133,16 +132,26 @@ export function renderTemplateDocument(input: TemplateDocument, data: TemplateDa
   const layers = expandTemplateLayers(document.layers, data, {
     preserveLogoBindings: false,
     availableWidth: document.width,
+    strictInventory: Boolean(pageLayout),
     measureTextSize: (layer) => ({
       width: estimateTemplateText(layer).width,
       height: textLines(layer, document.width).length * number(layer.fontSize, 32) * number(layer.lineHeight, 1.2),
     }),
-    ...(scale !== 1 || hasTextScale ? {
+    ...(scale !== 1 || hasTextScale || pageLayout ? {
       measureTextHeight: (layer: TemplateLayer) => textLines(layer, document.width).length
         * number(layer.fontSize, 32) * number(layer.lineHeight, 1.2),
     } : {}),
   })
-  const contentHeight = Math.max(document.height, bottom(layers, document.width))
+  if (mobileResponsive) reserveMobileHeaderSpace(layers, document.width, document.height)
+  const expanded = { ...document, background: resolveTemplateString(document.background, data), layers }
+  const pages = pageLayout ? pageLayout(expanded) : [expanded]
+  return pages.map((page, index) => renderExpandedTemplate(page, `${idPrefix}${pageLayout ? `-page-${index}` : ''}`, textColors, Boolean(pageLayout))).join('')
+}
+
+function renderExpandedTemplate(document: TemplateDocument, idPrefix: string, textColors: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>, fixedHeight: boolean): string {
+  const layers = document.layers
+  const prefix = `clip-${idPrefix.replace(/[^a-zA-Z0-9_-]/g, '-')}`
+  const contentHeight = fixedHeight ? document.height : Math.max(document.height, bottom(layers, document.width))
   let serial = 0
   const render = (layer: TemplateLayer, parentWidth: number): string => {
     if (layer.visible === false) return ''
@@ -208,7 +217,7 @@ export function renderTemplateDocument(input: TemplateDocument, data: TemplateDa
     if (layer.id === 'background' && layer.type === 'rect') content = `<rect width="${document.width}" height="${contentHeight}" fill="${fill}"/>`
     return `<g transform="${transform}" opacity="${number(layer.opacity, 1)}">${content}</g>`
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${document.width} ${contentHeight}" width="${document.width}" height="${contentHeight}" role="img" aria-label="Diseño" style="display:block;width:100%;height:auto"><rect width="${document.width}" height="${contentHeight}" fill="${paint(resolveTemplateString(document.background, data), '#FFFFFF')}"/>${layers.map((layer) => render(layer, document.width)).join('')}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${document.width} ${contentHeight}" width="${document.width}" height="${contentHeight}" role="img" aria-label="Diseño" style="display:block;width:100%;height:auto"><rect width="${document.width}" height="${contentHeight}" fill="${paint(document.background, '#FFFFFF')}"/>${layers.map((layer) => render(layer, document.width)).join('')}</svg>`
 }
 
 function expandMobileProductLayout(layers: TemplateLayer[], documentWidth: number): void {
@@ -220,6 +229,23 @@ function expandMobileProductLayout(layers: TemplateLayer[], documentWidth: numbe
   categories.x = targetMargin
   categories.width = documentWidth - targetMargin * 2
   scaleHorizontalGeometry(categories.children ?? [], ratio)
+}
+
+/** Mobile typography changes cannot make the inventory overlap preceding header artwork. */
+function reserveMobileHeaderSpace(layers: TemplateLayer[], documentWidth: number, documentHeight: number): void {
+  for (let index = 0; index < layers.length; index++) {
+    const content = layers[index]
+    if (!content.source || content.visible === false) continue
+    const left = content.x, right = left + number(content.width, documentWidth) * number(content.scaleX, 1)
+    const headers = layers.slice(0, index).filter((layer) => {
+      if (layer.id === 'background' || layer.source || layer.visible === false) return false
+      const width = number(layer.width, documentWidth) * number(layer.scaleX, 1)
+      // A full-canvas backdrop is not a header.
+      if (layer.y <= 0 && layer.x <= 0 && width >= documentWidth && height(layer, documentWidth) * number(layer.scaleY, 1) >= documentHeight) return false
+      return layer.y <= content.y && layer.x < right && layer.x + width > left
+    })
+    if (headers.length) content.y = Math.max(content.y, bottom(headers, documentWidth) + 24)
+  }
 }
 
 function scaleHorizontalGeometry(layers: TemplateLayer[], ratio: number): void {

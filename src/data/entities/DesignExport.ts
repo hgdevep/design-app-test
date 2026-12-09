@@ -26,6 +26,10 @@ export interface DesignExportConfiguration {
   sheetSizeId: string
   imageFormat: ImageExportFormat
   socialProfileId: SocialProfileId
+  /** Zero-based source page indices. Omitted = all; never silently clamp stale selections. */
+  pages?: number[]
+  /** PDF-only N-up placement, applied after logical page selection. Omitted = 1. */
+  pagesPerSheet?: 1 | 2 | 4
 }
 
 export interface DesignExportOption {

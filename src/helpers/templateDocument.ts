@@ -249,12 +249,17 @@ function inventoryContext(data: TemplateData): TemplateData {
 }
 
 /** Bounds expansion so a large inventory cannot freeze the editor. */
-export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData, options: { preserveLogoBindings?: boolean; preserveTextBindings?: boolean; preserveImageBindings?: boolean; measureTextHeight?: (layer: TemplateLayer) => number; measureTextSize?: MeasureTemplateText; availableWidth?: number } = {}): RenderTemplateLayer[] {
-  let budget = 2000
+export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData, options: { preserveLogoBindings?: boolean; preserveTextBindings?: boolean; preserveImageBindings?: boolean; measureTextHeight?: (layer: TemplateLayer) => number; measureTextSize?: MeasureTemplateText; availableWidth?: number; strictInventory?: boolean } = {}): RenderTemplateLayer[] {
+  let budget = options.strictInventory ? 20000 : 2000
+  const spend = () => {
+    if (--budget >= 0) return true
+    if (options.strictInventory) throw new Error('Paginación: el inventario supera el límite de complejidad. Divide la exportación.')
+    return false
+  }
   const expand = (entries: TemplateLayer[], context: TemplateData, prefix: string, availableWidth: number): RenderTemplateLayer[] => {
     const result: RenderTemplateLayer[] = []
     for (const entry of entries) {
-      if (--budget < 0) break
+      if (!spend()) break
       const layer = { ...entry, id: prefix + entry.id, sourceId: entry.id } as RenderTemplateLayer
       for (const [key, value] of Object.entries(entry)) {
         // Keep logo bindings visible in the authoring canvas. A customer logo
@@ -272,7 +277,9 @@ export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData
         layer.height = Math.max(typeof entry.height === 'number' ? entry.height : 0, options.measureTextHeight(layer))
       }
       if (entry.type === 'repeat' || entry.type === 'list') {
-        const items = repeatItems(entry.source ?? '', context).slice(0, Math.min(entry.limit ?? 20, 100))
+        const sourceItems = repeatItems(entry.source ?? '', context)
+        if (options.strictInventory && sourceItems.length > 1000) throw new Error('Paginación: máximo de 1.000 filas por lista.')
+        const items = options.strictInventory ? sourceItems : sourceItems.slice(0, Math.min(entry.limit ?? 20, 100))
         const columns = entry.type === 'list' ? 1 : Math.max(1, entry.columns ?? 1)
         const gap = entry.gap ?? 16
         const listWidth = typeof entry.width === 'number' ? entry.width : 800
@@ -283,7 +290,7 @@ export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData
         let rowY = 0
         let currentRowHeight = 0
         for (const [index, item] of items.entries()) {
-          if (--budget < 0) break
+          if (!spend()) break
           const scoped: TemplateData = {
             ...Object.fromEntries(Object.entries(context).filter(([key]) => !/^(item|product|service)\./.test(key))), item, index,
             product: item, service: item,
@@ -299,6 +306,7 @@ export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData
           currentRowHeight = Math.max(currentRowHeight, rowHeight)
           layer.children.push({
             id: `${layer.id}:row:${index}`, type: 'group',
+            ...(options.strictInventory ? { paginationRole: isRecord(item) && Array.isArray(item.products) ? 'section' : 'item' } : {}),
             x: (index % columns) * (cellWidth + gap),
             y: rowY,
             width: cellWidth, height: rowHeight,

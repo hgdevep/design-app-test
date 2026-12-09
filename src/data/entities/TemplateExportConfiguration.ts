@@ -1,4 +1,4 @@
-export type ExportLayout = 'SINGLE_PAGE' | 'REPEATED_GRID'
+export type ExportLayout = 'SINGLE_PAGE' | 'REPEATED_GRID' | 'PAGINATED'
 export type ExportOrientation = 'ORIGINAL' | 'PORTRAIT' | 'LANDSCAPE'
 export type ExportShape = 'RECTANGLE' | 'SQUARE' | 'CIRCLE' | 'ROUNDED'
 export type ImageExportFormat = 'PNG' | 'JPG' | 'WEBP'
@@ -41,4 +41,18 @@ export interface TemplateExportConfiguration {
   print: TemplatePrintConfiguration | null
   image: { formats: ImageExportFormat[]; sizes: ExportSizeOptions } | null
   social: { story: boolean; post: boolean }
+  /** Explicit authoring contract, shared across output formats. Not inferred by category or aspect ratio. */
+  pagination?: {
+    contentLayerId: string
+    headerLayerIds: string[]
+    footerLayerIds: string[]
+    repeatHeader: boolean
+    /** Default: artwork at the page edge. Opt in for a letterhead inside the content margin. */
+    headerInset?: boolean
+    repeatFooter: boolean
+    marginMm: number
+    marginPx: number
+    image: boolean
+    social: boolean
+  }
 }

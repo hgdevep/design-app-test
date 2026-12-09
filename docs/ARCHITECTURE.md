@@ -175,10 +175,11 @@ dummy se usan solo cuando no se entrega inventario real (miniaturas). Una lista
 real vacía nunca recupera productos dummy. `helpers/templateRenderer.ts` convierte
 las capas declarativas en SVG sin scripts, con texto/atributos escapados,
 fuentes de imagen restringidas, grupos, listas, formas, recortes y transformaciones.
-Dispositivo, enlace público y vistas de exportación comparten este renderer:
-el SVG se ajusta al ancho y su altura crece para no cortar el inventario.
-La pantalla permite desplazamiento vertical; no implementa la paginación de
-imprenta declarada en `pagination`. El ajuste de líneas sigue la estimación del
+Dispositivo, enlace público y vistas de exportación comparten este renderer.
+En dispositivo el SVG crece verticalmente; las exportaciones pueden usar
+`pagination` de las capacidades de plantilla para componer páginas independientes.
+La paginación se aplica después de resolver marca, overrides y listas, sin
+modificar el documento web. El ajuste de líneas sigue la estimación del
 contrato de plantillas; no garantiza paridad tipográfica exacta con Konva.
 
 Las vistas de dispositivo activan `mobileTypography`: `buildDesignDocument`
@@ -381,7 +382,7 @@ el inventario. No actualiza archivos/versiones históricos.
 Este almacenamiento es únicamente una conveniencia de navegación. La fuente
 de verdad de las capacidades está en PostgreSQL; no representa un trabajo de
 exportación persistido. `designExportDocument.ts` comparte geometría entre
-preview y salida (único/repetible), con IDs SVG únicos, dimensiones físicas
+preview y salida (único/repetible/paginado), con IDs SVG únicos, dimensiones físicas
 reales y espacio para marcas exteriores. La grilla rechaza piezas que no caben;
 no fuerza una columna/fila ficticia.
 
@@ -399,9 +400,39 @@ El catálogo de perfiles existente reserva:
 - Versiones de diseño, configuraciones reutilizables, solicitudes asíncronas y
   archivos de salida.
 
-La UI actual no implementa colecciones, paginación de imprenta, plantillas de
+`templatePagination.ts` compone filas semánticas completas con escala por ancho,
+encabezado/pie configurables y márgenes por destino. Se elige una lista de primer
+nivel. El encabezado usa el ancho de página y su borde superior por defecto,
+conservando los recortes negativos del arte; `headerInset` permite incluirlo en
+el margen del contenido. En móvil, el renderer reserva la altura real de las
+capas de encabezado que preceden a una lista, después de aplicar escala y logo,
+para que el inventario no las invada. No modifica coordenadas guardadas ni la
+vista de referencia de escritorio.
+El resto del arte se asigna explícitamente. Las categorías mantienen su
+título con el primer producto; los productos (incluidas características) son
+atómicos. Un bloque que no cabe se rechaza, no se corta ni se encoge.
+`expandTemplateLayers` utiliza inventario estricto en este modo: no trunca
+silenciosamente al límite visual histórico. Se aplican límites de complejidad y
+100 páginas. `buildExportPages` es la fuente compartida para miniaturas,
+vista previa, PDF y raster; `selectExportPages` preserva orden y numeración.
+PDF incluye las páginas seleccionadas en un único documento; varias imágenes generan un ZIP
+con `fflate`, secuencialmente y con límites de memoria. No hay reglas por categoría
+ni activación automática por proporciones; pieza única solo muestra advertencia.
+
+`printImposition.ts` acomoda páginas lógicas seleccionadas en hojas físicas,
+sin remaquetar sus productos. La elección efímera `pagesPerSheet` acepta 1/2/4
+solo para PDF paginado; es independiente de `REPEATED_GRID`. El papel conserva
+el tamaño elegido y la orientación/grilla se optimiza para encajar páginas
+completas sin deformación. No se duplican páginas para rellenar la última hoja.
+`getExportOutputPages` aplica selección y distribución tanto al preview como al
+PDF; los metadatos `sourcePageIndices` mantienen la numeración original.
+La selección trabaja con páginas lógicas; preview muestra las hojas físicas y
+el resumen informa reducción/tamaño final. No requiere migraciones ni cambia
+el documento o los snapshots persistidos.
+
+La UI actual no implementa colecciones, imposición industrial, plantillas de
 fabricante, troquel vectorial ni un worker de producción. La impresión abre el
-diálogo del navegador, sin declarar que cancelar equivale a descargar un PDF.
+diálogo del navegador; la pantalla de éxito no prueba si se guardó o se canceló.
 No certifica PDF/X, CMYK, cajas PDF, incrustación tipográfica ni resolución
 efectiva. Una plantilla con sangrado > 0 permite configurar/previsualizar,
 pero bloquea la descarga de impresión: añadir un margen sin arte no genera

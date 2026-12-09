@@ -1,6 +1,7 @@
 import type { DesignTemplateInput, PublishedTemplatePreview, TemplateValue, TemplateData, TemplateDocument, TemplateInventoryItem } from '../data/entities/DesignTemplate.ts'
 import { expandTemplateLayers, isRecord, parseTemplateData, parseTemplateDocument, resolveTemplateString, templateValue } from './templateDocument.ts'
 import { hasExportTargets, parseTemplateExportConfiguration } from './templateExportConfiguration.ts'
+import { validatePaginationLayers } from './templatePagination.ts'
 
 /** Copy a category catalog into preview data. Never mutate the shared records. */
 export function applyCategoryInventory(data: TemplateData, items: TemplateInventoryItem[], config: Pick<DesignTemplateInput, 'hasInventory' | 'inventoryType' | 'uniqueItemType'>): TemplateData {
@@ -69,6 +70,7 @@ export function validateTemplateConfiguration(input: DesignTemplateInput): void 
   if (!input.categoryId) throw new Error('Selecciona una categoría del catálogo.')
   if (!['PHYSICAL', 'DIGITAL', 'BOTH'].includes(input.modality)) throw new Error('Selecciona Física, Digital o Física y digital.')
   if (input.exportConfiguration != null) parseTemplateExportConfiguration(input.exportConfiguration)
+  if (input.exportConfiguration?.pagination) validatePaginationLayers(input.document, input.exportConfiguration.pagination)
   if (!input.hasInventory) {
     if (input.inventoryType || input.uniqueItemType || input.uniqueProductService) throw new Error('Activa Usa inventario antes de configurar productos o servicios.')
     return

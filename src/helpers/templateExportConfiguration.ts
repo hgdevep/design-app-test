@@ -69,10 +69,11 @@ export function parseTemplateExportConfiguration(value: unknown): TemplateExport
   requireValue(record(value.social) && typeof value.social.story === 'boolean' && typeof value.social.post === 'boolean', 'selecciona historia y/o publicación.')
   if (value.print) {
     const print = value.print
-    requireValue(choices(print.layouts, ['SINGLE_PAGE', 'REPEATED_GRID']), 'selecciona Único y/o Repetible.')
+    requireValue(choices(print.layouts, ['SINGLE_PAGE', 'REPEATED_GRID', 'PAGINATED']), 'selecciona una composición de impresión.')
     sizeOptions(print.sizes, 1, 2000)
     requireValue(choices(print.orientations, ['ORIGINAL', 'PORTRAIT', 'LANDSCAPE']), 'selecciona al menos una orientación.')
     requireValue(choices(print.shapes, ['RECTANGLE', 'SQUARE', 'CIRCLE', 'ROUNDED']), 'selecciona al menos una forma.')
+    requireValue(!(print.layouts as string[]).includes('PAGINATED') || (print.shapes as string[]).includes('RECTANGLE'), 'el documento paginado requiere forma rectangular.')
     requireValue(['OFF', 'OPTIONAL', 'REQUIRED'].includes(String(print.cropMarks)), 'política de marcas de corte inválida.')
     requireValue(numeric(print.bleedMm, 0, 20) && numeric(print.safeZoneMm, 0, 50), 'sangrado o zona segura fuera de rango.')
     requireValue(numeric(print.rasterDpi, 72, 1200) && Number.isInteger(print.rasterDpi), 'resolución entre 72 y 1200 ppp.')
@@ -88,6 +89,22 @@ export function parseTemplateExportConfiguration(value: unknown): TemplateExport
     requireValue(choices(value.image.formats, ['PNG', 'JPG', 'WEBP']), 'selecciona al menos un tipo de imagen.')
     sizeOptions(value.image.sizes, 1, 8192, true)
   }
+  if (value.pagination !== undefined) {
+    const p = value.pagination
+    requireValue(record(p), 'configuración paginada inválida.')
+    const id = (v: unknown) => typeof v === 'string' && v.length > 0 && v.length <= 160
+    requireValue(id(p.contentLayerId), 'selecciona la lista de contenido paginado.')
+    for (const key of ['headerLayerIds', 'footerLayerIds']) {
+      const ids = p[key]
+      requireValue(Array.isArray(ids) && ids.length <= 100 && ids.every(id) && new Set(ids).size === ids.length, 'capas repetidas inválidas.')
+    }
+    const assigned = [p.contentLayerId, ...(p.headerLayerIds as string[]), ...(p.footerLayerIds as string[])]
+    requireValue(new Set(assigned).size === assigned.length, 'una capa no puede ser contenido, encabezado y pie a la vez.')
+    requireValue(['repeatHeader', 'repeatFooter', 'image', 'social'].every((key) => typeof p[key] === 'boolean'), 'opciones paginadas inválidas.')
+    requireValue(p.headerInset === undefined || typeof p.headerInset === 'boolean', 'margen del encabezado inválido.')
+    requireValue(numeric(p.marginMm, 0, 100) && numeric(p.marginPx, 0, 1000), 'márgenes paginados fuera de rango.')
+  }
+  requireValue(!value.print || !(value.print.layouts as string[]).includes('PAGINATED') || value.pagination, 'define el contenido del documento paginado.')
   return structuredClone(value) as unknown as TemplateExportConfiguration
 }
 

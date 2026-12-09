@@ -10,7 +10,7 @@ una imagen para compartir sin cambiar su modalidad.
 | Concepto | Configuración |
 |---|---|
 | Imprimible | Habilitado o no; PDF mediante impresión del navegador actualmente |
-| Composición | Único (una pieza en una página) y/o Repetible (llenar una hoja) |
+| Composición | Pieza única, Documento paginado y/o Hoja repetible |
 | Tamaño terminado | Presets arbitrarios con nombre, ancho y alto en **mm** |
 | Personalizado | Permiso explícito y límites mínimo/máximo por dimensión |
 | Hoja de repetición | Otros presets en mm, margen y separación |
@@ -53,11 +53,10 @@ autoguardado después. El borrador, la publicación y el diseño son independien
 Importar/exportar JSON y copiar plantillas conserva la configuración.
 
 Las plantillas antiguas no reciben reglas inventadas durante la migración.
-Se deben configurar y publicar. Para el diseño
-`01a25776-e83f-7a29-b623-4855427b7dab`, abrir su exportación y pulsar
-volver a entrar a la exportación después de publicar
-su plantilla. La acción solo actualiza esas capacidades; no borra personalización,
-contenido ni inventario. Su RPC respeta RLS de negocio y no es anónima.
+Se deben configurar y publicar, y volver a entrar a la exportación. La consulta
+actualiza la vista de capacidades sin borrar personalización, contenido ni
+inventario. La RPC histórica de actualización de snapshots permanece separada y
+respeta RLS de negocio; no es anónima.
 
 La pantalla de exportación también consulta directamente la fila actual de
 `DisenosPlantillasExportacionConfiguracion`. Esa fila tiene prioridad en la vista
@@ -107,21 +106,112 @@ reservada para el renderer profesional.
 ## Alcance del motor actual
 
 - Preview e impresión comparten geometría y SVG seguro del JSON. El diseño se
-  ajusta completo, manteniendo proporción; no hay remaquetación inteligente para
-  cada lienzo social ni paginación de inventario. Puede quedar espacio libre.
+  ajusta completo en pieza única o se compone por filas semánticas en modo
+  paginado. No se cortan capturas verticales ni se estira el arte.
 - Usa identidad real del negocio y overrides del diseño, no marca dummy.
-- Imágenes generan un archivo al tamaño configurado; un fallo no entrega una
+- Imágenes generan uno o varios archivos al tamaño configurado; un fallo no entrega una
   miniatura antigua ni marca éxito sin archivo. Los recursos raster deben ser
   accesibles con CORS. Las fuentes siguen dependiendo del navegador/proveedor:
   no se garantiza paridad tipográfica exacta con Konva.
-- PDF abre el diálogo de impresión. Elegir tamaño correspondiente y escala 100 %,
-  sin encabezados/pies. Cancelar no se declara «PDF descargado».
+- PDF abre el diálogo de impresión con todas las páginas. Elegir tamaño
+  correspondiente y escala 100 %, sin encabezados/pies. La pantalla de éxito
+  solicitada por producto no constituye confirmación de guardado: el navegador
+  no permite distinguir entre guardar y cancelar.
 - **Sangrado > 0 bloquea la descarga de impresión** hasta implementar arte de
   sangrado y un renderer adecuado. Se permite configurar y previsualizar.
   No se certifica CMYK, PDF/X, cajas PDF, fuentes incrustadas o resolución real.
 - Las formas recortan visualmente el arte; no generan una capa técnica de troquel.
 - Colecciones, hojas de fabricante (pitch exacto), impresión dúplex, cantidades,
-  imposición/paginación, preflight y worker de PDF profesional quedan pendientes.
+  imposición industrial, preflight y worker de PDF profesional quedan pendientes.
+
+## Documento paginado
+
+Aplicar `20261209090000_paginated_template_exports.sql` antes de guardar estas
+capacidades. Es aditiva: amplía la validación JSON, no cambia RLS ni activa modos
+en plantillas o diseños existentes.
+
+En `/admin/editor`, habilitar **Distribución por páginas** y definir:
+
+- Una lista vertical **de primer nivel** como contenido (`contentLayerId`).
+- Las otras capas visibles como encabezado o pie (excepto el fondo reservado
+  `background`, que cubre cada página). Se rechazan capas sin asignar para no
+  perder arte silenciosamente.
+- Encabezado en primera/todas las páginas y pie en última/todas; márgenes
+  interiores en mm para PDF y px para imágenes/redes.
+- El encabezado decorativo se ancla al borde superior a ancho de página, fuera
+  del margen del contenido. Se conservan los recortes/coordenadas negativas del
+  logo; no se desplaza todo el arte para acomodarlos. Para un membrete con margen,
+  activar **Aplicar margen interior también al encabezado** (`headerInset: true`).
+  La migración aditiva `20261209120000_paginated_header_inset.sql` valida el tipo de
+  esta opción sin reescribir configuraciones existentes.
+- Destinos digitales paginables y `PAGINATED` entre las composiciones PDF.
+  El primer modo PDF sigue siendo el predeterminado; activar la distribución
+  lo coloca primero. En imagen/redes se puede elegir también imagen completa.
+
+La lista de categorías puede contener listas de productos: las filas de producto
+son atómicas, incluso con sublistas de características. Los títulos de categoría
+acompañan al primer producto. No se cambia el contenido del diseño ni su versión
+web. Los overrides y la identidad real se resuelven antes de componer.
+
+La escala depende del **ancho disponible**, nunca de la altura total del menú.
+Cada formato (A4, Carta, 1080×1350, 1080×1920…) calcula sus propios saltos. No se
+promete idéntico número de páginas entre formatos. Las alturas de texto usan las
+estimaciones del renderer compartido, no un motor tipográfico profesional.
+Un producto/encabezado demasiado alto, listas multicolumna, rotación/recorte de
+los contenedores de flujo o márgenes que no dejan área útil producen un error
+visible: nunca se recorta un bloque ni se reduce toda la composición a una hoja.
+El pie reserva su altura en todas las páginas aunque solo se pinte en la última.
+
+En exportación se conservan cards, pasos y barra inferior. Se agregan miniaturas:
+
+- PDF, imagen y redes permiten seleccionar una, varias o todas (por defecto,
+  todas al iniciar una exportación nueva). La selección se conserva mientras se
+  avanza, retrocede o vuelve de vista previa.
+- PDF incluye solo las páginas seleccionadas, en un único documento.
+- Cada miniatura completa es seleccionable, con borde negro y check para indicar
+  selección y contador. Debe quedar al menos una.
+- Una seleccionada → PNG/JPG/WebP directo; varias → ZIP con nombres
+  `nombre-01.png`, `nombre-02.png`, etc. Se conservan número y orden originales,
+  aunque se seleccione solo un subconjunto.
+- Cambiar tamaño/formato/composición limpia la selección; una selección
+  almacenada que ya no existe se rechaza. La vista previa usa exactamente
+  `buildExportPages`, igual que la descarga.
+
+### Páginas por hoja en la app
+
+Los documentos PDF paginados ofrecen cards **1, 2 o 4 páginas por hoja**.
+Es una elección temporal de exportación (`pagesPerSheet`, ausente = 1), no una
+capacidad nueva de plantilla ni un cambio SQL. No se ofrece en imagen/redes,
+pieza única o hoja repetible.
+
+El orden es: componer páginas lógicas → seleccionar páginas → acomodar en hojas
+físicas. Cambiar 1/2/4 conserva la selección y no repagina productos. El tamaño
+de papel es el elegido para las páginas; para 2 por hoja se calcula la mejor
+orientación/grilla sin deformación. Para 4 se usa una grilla 2×2. Se centra cada
+página, se conserva su proporción y solo se reduce su escala. Los espacios no
+utilizados de la última hoja quedan vacíos, sin copias ficticias.
+
+`getExportOutputPages` comparte selección/imposición entre vista previa y PDF.
+Las miniaturas de selección siguen representando páginas lógicas. La vista
+previa muestra **hojas** con las páginas originales que contienen. El resumen
+indica dimensiones finales, cantidad de hojas y porcentaje de reducción.
+Las fuentes, SVG, máscaras y marcas permanecen en el contenido original;
+no se rasteriza el PDF para realizar la imposición.
+
+Ejemplo: seis páginas seleccionadas generan seis, tres o dos hojas con 1/2/4.
+En el diálogo del navegador dejar **1 página por hoja** y escala 100 %, ya que
+la app realiza la distribución. No es imposición industrial, folleto ni dúplex;
+el texto y las marcas también se reducen, por lo que debe revisarse la legibilidad.
+
+Límites: 100 páginas, 1.000 filas por lista y 20.000 instancias expandidas (se
+rechaza el exceso; no se aplica el límite visual histórico de 20 filas).
+Raster: 128 millones de píxeles por selección y 256 MB de archivos acumulados.
+Se rasteriza secuencialmente y se elimina cada iframe al terminar. ZIP utiliza
+`fflate`; ninguna descarga comienza hasta completar todos los archivos.
+Las imágenes digitales siguen en RGB; este cambio no implementa CMYK/PDF-X.
+
+En pieza única se advierte si el ajuste de proporciones reduce demasiado el
+área aprovechada, pero **no** se activa paginación automáticamente.
 
 ## Verificación
 
@@ -138,9 +228,13 @@ npm run lint
 publicación independiente, copia de documentos publicados, actualización explícita
 y RLS en una base descartable, con rollback.
 
-Con Vite activo, abrir `/tests/browser/designExport.html` ejecuta diez regresiones
+Con Vite activo, abrir `/tests/browser/designExport.html` ejecuta dieciséis regresiones
 de UI con React y el hook real de carga. Usa una respuesta local con la estructura
 de Supabase y no inicia sesión ni toca registros remotos. Verifica que una
 respuesta asíncrona válida muestre las tres tarjetas aun cuando el snapshot del
 diseño esté vacío; comprueba Carta/Tabloide, imagen, redes, preview directo,
 retorno al formulario, errores/reintentos y respuestas tardías de otro diseño.
+También comprueba paginación/selección y ejecuta rasterización real: abre el ZIP,
+verifica nombres de archivo y dimensiones de las imágenes resultantes.
+`tests/paginatedExport.test.mjs` cubre integridad de inventario, títulos,
+descripciones largas, formatos independientes, selección y errores de composición.

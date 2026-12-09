@@ -11,6 +11,10 @@ import { createExportConfiguration, formatMillimeters, getDesignExportOptions, g
 import { exportDesignInBrowser } from '@/helpers/browserDesignExport'
 import { getExportRenderBlocker } from '@/helpers/designExportDocument'
 import { LoadingBackdrop } from '@/ui/components/LoadingBackdrop'
+import { useExportPages } from '@/ui/hooks/useExportPages'
+import { ExportPagePreview } from './ExportPagePreview'
+import { selectExportPages, getExportFitWarning } from '@/helpers/designExportDocument'
+import { getPrintSheetLayout } from '@/helpers/printImposition'
 
 type Props = {
   design: Design
@@ -52,7 +56,14 @@ function DesignExportContent({ design, products, branding, onBack, onViewPreview
     else setStep(nextStep)
   }
   const valid = Boolean(configuration && capabilities && validateExportConfiguration(configuration, capabilities))
-  const blocker = configuration && valid ? getExportRenderBlocker(design, configuration) : null
+  const composition = useExportPages(design, products, configuration, branding, valid && !isLoadingConfiguration && !configurationError)
+  let selectionError: string | null = null
+  if (configuration && composition.pages.length) {
+    try { selectExportPages(composition.pages, configuration) }
+    catch (error) { selectionError = error instanceof Error ? error.message : 'Selecciona las páginas de nuevo.' }
+  }
+  const blocker = composition.error ?? selectionError ?? (configuration && valid ? getExportRenderBlocker(design, configuration) : null)
+  const fitWarning = configuration ? getExportFitWarning(composition.pages, configuration) : null
   const selectedOption = options.find((option) => option.target === configuration?.target)
 
   const download = async () => {
@@ -89,9 +100,33 @@ function DesignExportContent({ design, products, branding, onBack, onViewPreview
         <span className="flex-1"><strong className="block">{option.title}</strong><span className="mt-2 block text-xs leading-5 text-muted">{option.description}</span></span><ArrowRight size={20} aria-hidden />
       </button>)}</div> : configuration && capabilities && <>
         {step === 2 && <ConfigurationFields configuration={configuration} capabilities={capabilities} onChange={setConfiguration} />}
-        {step === 3 && <ExportSummary configuration={configuration} capabilities={capabilities} />}
+         {step === 3 && <ExportSummary configuration={configuration} capabilities={capabilities} pageCount={configuration.pages?.length ?? composition.pages.length} />}
+          {configuration.composition === 'PAGINATED' && composition.pages.length > 0 && <section className="mt-6">
+            <h3 className="text-sm font-semibold">{composition.pages.length} {composition.pages.length === 1 ? 'página' : 'páginas'}</h3>
+            <p className="mt-2 text-sm text-muted">{configuration.target === 'PRINT_PDF' ? 'Selecciona las páginas que quieres incluir en el PDF.' : 'Selecciona las páginas. Una se descarga como imagen; varias, en un ZIP numerado.'}</p>
+            <div className="mt-3 text-sm">
+              <span aria-live="polite">{configuration.pages?.length ?? composition.pages.length} de {composition.pages.length} seleccionadas</span>
+            </div>
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">{composition.pages.map((page) => {
+              const selected = !configuration.pages || configuration.pages.includes(page.index)
+              const isLastSelected = selected && (configuration.pages?.length ?? composition.pages.length) === 1
+              return <div key={page.index} className={`relative overflow-hidden rounded-xl border p-3 ${selected ? 'border-ink' : 'border-border'}`}>
+                <ExportPagePreview page={page} isPrint={configuration.target === 'PRINT_PDF'} title={`Miniatura de página ${page.index + 1}`} />
+                <span className="mt-3 flex min-h-6 w-full items-center justify-between gap-2 text-sm">
+                  Página {page.index + 1}
+                  {selected ? <CheckCircle size={21} weight="Filled" aria-hidden /> : <span className="h-5 w-5 rounded-full border border-border" aria-hidden />}
+                </span>
+                <button type="button" aria-pressed={selected} aria-label={`Página ${page.index + 1}`} disabled={busy || isLastSelected} title={isLastSelected ? 'Debe quedar al menos una página seleccionada' : undefined} className="absolute inset-0 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-creative-purple" onClick={() => {
+                  const current = configuration.pages ?? composition.pages.map((entry) => entry.index)
+                  const pages = selected ? current.filter((index) => index !== page.index) : [...current, page.index].sort((a, b) => a - b)
+                  if (pages.length) setConfiguration({ ...configuration, pages })
+                }} />
+              </div>
+           })}</div>
+         </section>}
         {!valid && <p role="alert" className="mt-4 text-sm">Las medidas, forma o composición no son válidas. En una hoja repetible debe caber al menos una pieza (máximo 1.000).</p>}
-        {blocker && <p className="mt-5 rounded-xl bg-neutral p-4 text-sm leading-6">{blocker}</p>}
+         {blocker && <p className="mt-5 rounded-xl bg-neutral p-4 text-sm leading-6">{blocker}</p>}
+         {fitWarning && <p className="mt-5 rounded-xl bg-neutral p-4 text-sm leading-6">{fitWarning}</p>}
       </>}
       </div>
       {!isLoadingConfiguration && !configurationError && step > 1 && configuration && <div className="fixed inset-x-0 bottom-0 z-20 bg-paper p-0 shadow-[0_-4px_16px_rgba(17,17,17,0.08)]" style={{ bottom: 'calc(var(--keyboard-offset, 0px) + env(safe-area-inset-bottom, 0px))' }}>
@@ -99,7 +134,7 @@ function DesignExportContent({ design, products, branding, onBack, onViewPreview
           <button type="button" disabled={!valid || busy || (step === 3 && Boolean(blocker))} onClick={() => step === 2 ? transitionToStep(3) : void download()} className="flex h-14 min-w-0 flex-1 items-center justify-center gap-2 bg-ink px-3 text-sm font-bold text-paper transition hover:bg-ink/85 disabled:opacity-40 sm:px-5">
             {step === 2 ? 'Continuar' : <><span className="flex h-6 w-6 items-center justify-center rounded-full bg-acid-green text-ink"><Download size={16} aria-hidden /></span>Descargar</>}
           </button>
-          <button type="button" disabled={!valid || busy} onClick={() => onViewPreview(configuration)} className="flex h-14 w-28 shrink-0 items-center justify-center gap-1.5 border-0 bg-paper px-2 text-sm font-medium text-ink underline underline-offset-4 transition hover:bg-neutral disabled:opacity-40 sm:w-32"><span>Ver</span><ArrowRight size={17} aria-hidden /></button>
+          <button type="button" disabled={!valid || busy || Boolean(composition.error || selectionError)} onClick={() => onViewPreview(configuration)} className="flex h-14 w-28 shrink-0 items-center justify-center gap-1.5 border-0 bg-paper px-2 text-sm font-medium text-ink underline underline-offset-4 transition hover:bg-neutral disabled:opacity-40 sm:w-32"><span>Ver</span><ArrowRight size={17} aria-hidden /></button>
         </div>
       </div>}
       {busy && <LoadingBackdrop label="Preparando exportación" />}
@@ -119,9 +154,13 @@ function ExportLoadingSkeleton() {
 }
 
 function ConfigurationFields({ configuration: config, capabilities, onChange }: { configuration: DesignExportConfiguration; capabilities: TemplateExportConfiguration; onChange: (value: DesignExportConfiguration) => void }) {
-  const update = (change: Partial<DesignExportConfiguration>) => onChange({ ...config, ...change })
+  const update = (change: Partial<DesignExportConfiguration>) => onChange({ ...config, ...change,
+    pages: change.pagesPerSheet !== undefined ? config.pages : undefined,
+    ...(change.composition ? { pagesPerSheet: change.composition === 'PAGINATED' ? config.pagesPerSheet : 1 as const } : {}),
+    ...(change.composition === 'PAGINATED' ? { shape: 'RECTANGLE' as const } : {}) })
   const print = capabilities.print
   if (config.target === 'SOCIAL') return <section className="mt-8">
+    {capabilities.pagination?.social && <DigitalLayout value={config.composition} onChange={(composition) => update({ composition })} />}
     <h3 className="mb-3 font-semibold">Red y formato</h3>
     <div className="grid gap-3 sm:grid-cols-2">{SOCIAL_PROFILES.filter((profile) => profile.id !== 'TIKTOK_STORY' && capabilities.social[profile.placement]).map((profile) => {
       const selected = config.socialProfileId === profile.id
@@ -135,11 +174,15 @@ function ConfigurationFields({ configuration: config, capabilities, onChange }: 
   const sizes = config.target === 'PRINT_PDF' ? print!.sizes : capabilities.image!.sizes
   return <section className="mt-8 grid gap-6">
     {config.target === 'PRINT_PDF' && print && <>
-      {print.layouts.length > 1 && <OptionCards label="Composición" value={config.composition} onChange={(composition) => update({ composition: composition as typeof config.composition })} options={print.layouts.map((layout) => [layout, layout === 'SINGLE_PAGE' ? 'Único · un diseño en el PDF' : 'Repetible · llenar una hoja'])} />}
+      {print.layouts.length > 1 && <OptionCards label="Composición" value={config.composition} onChange={(composition) => update({ composition: composition as typeof config.composition })} options={print.layouts.map((layout) => [layout, layout === 'SINGLE_PAGE' ? 'Pieza única · un diseño en el PDF' : layout === 'PAGINATED' ? 'Documento paginado' : 'Repetible · llenar una hoja'])} />}
+      {config.composition === 'PAGINATED' && <OptionCards label="Páginas por hoja" value={String(config.pagesPerSheet ?? 1)} onChange={(count) => update({ pagesPerSheet: Number(count) as 1 | 2 | 4 })} options={[['1', '1 página por hoja'], ['2', '2 páginas por hoja'], ['4', '4 páginas por hoja']]} />}
       {print.orientations.length > 1 && config.width !== config.height && <OptionCards label="Orientación" value={config.orientation} onChange={(orientation) => update({ orientation: orientation as typeof config.orientation })} options={print.orientations.map((orientation) => [orientation, { ORIGINAL: 'Conservar medidas', PORTRAIT: 'Vertical', LANDSCAPE: 'Horizontal' }[orientation]])} />}
-      {print.shapes.length > 1 && <OptionCards label="Forma" value={config.shape} onChange={(shape) => update({ shape: shape as typeof config.shape })} options={print.shapes.map((shape) => [shape, { RECTANGLE: 'Rectangular', SQUARE: 'Cuadrada', CIRCLE: 'Circular', ROUNDED: 'Redondeada' }[shape]])} />}
+      {config.composition !== 'PAGINATED' && print.shapes.length > 1 && <OptionCards label="Forma" value={config.shape} onChange={(shape) => update({ shape: shape as typeof config.shape })} options={print.shapes.map((shape) => [shape, { RECTANGLE: 'Rectangular', SQUARE: 'Cuadrada', CIRCLE: 'Circular', ROUNDED: 'Redondeada' }[shape]])} />}
     </>}
-    {config.target === 'IMAGE' && <OptionCards label="Tipo de imagen" value={config.imageFormat} onChange={(imageFormat) => update({ imageFormat: imageFormat as typeof config.imageFormat })} options={capabilities.image!.formats.map((format) => [format, format])} />}
+    {config.target === 'IMAGE' && <>
+      {capabilities.pagination?.image && <DigitalLayout value={config.composition} onChange={(composition) => update({ composition })} />}
+      <OptionCards label="Tipo de imagen" value={config.imageFormat} onChange={(imageFormat) => update({ imageFormat: imageFormat as typeof config.imageFormat })} options={capabilities.image!.formats.map((format) => [format, format])} />
+    </>}
     <SizeFields configuration={config} sizes={sizes} unit={config.target === 'PRINT_PDF' ? 'mm' : 'px'} onChange={onChange} />
     {config.target === 'PRINT_PDF' && print && <>
       {print.cropMarks === 'OPTIONAL' && <label className="flex items-center gap-3 text-sm"><input type="checkbox" checked={config.cropMarks} onChange={(event) => update({ cropMarks: event.target.checked })} />Incluir marcas exteriores de corte</label>}
@@ -156,14 +199,18 @@ function SizeFields({ configuration: config, sizes, unit, onChange }: { configur
   return <div className="grid gap-3">
     <OptionCards label={unit === 'mm' ? 'Tamaño terminado de la pieza' : 'Tamaño del lienzo'} value={config.sizeId} options={[...sizes.presets.map((size): [string, string] => [size.id, `${size.name} · ${size.width} × ${size.height} ${unit}`]), ...(sizes.allowCustom ? [['CUSTOM', 'Personalizado'] as [string, string]] : [])]} onChange={(sizeId) => {
       const size = sizes.presets.find((entry) => entry.id === sizeId)
-      onChange({ ...config, sizeId, width: size?.width ?? config.width, height: size?.height ?? config.height })
+      onChange({ ...config, sizeId, width: size?.width ?? config.width, height: size?.height ?? config.height, pages: undefined })
     }} />
     {config.sizeId === 'CUSTOM' && <div className="grid grid-cols-2 gap-3">
       {(['width', 'height'] as const).map((key) => <label key={key} className="grid gap-2 text-sm font-semibold">{key === 'width' ? 'Ancho' : 'Alto'} ({unit})
-        <input className={fieldClass} type="number" step={unit === 'px' ? 1 : 0.1} min={sizes.min} max={sizes.max} value={config[key] || ''} onChange={(event) => onChange({ ...config, [key]: Number(event.target.value) })} />
+        <input className={fieldClass} type="number" step={unit === 'px' ? 1 : 0.1} min={sizes.min} max={sizes.max} value={config[key] || ''} onChange={(event) => onChange({ ...config, [key]: Number(event.target.value), pages: undefined })} />
       </label>)}
     </div>}
   </div>
+}
+
+function DigitalLayout({ value, onChange }: { value: string; onChange: (value: 'PAGINATED' | 'SINGLE_PAGE') => void }) {
+  return <div className="mb-6"><OptionCards label="Composición" value={value} options={[['PAGINATED', 'Por páginas'], ['SINGLE_PAGE', 'Imagen completa · ajustar al lienzo']]} onChange={(next) => onChange(next as 'PAGINATED' | 'SINGLE_PAGE')} /></div>
 }
 
 function OptionCards({ label, value, options, onChange }: { label: string; value: string; options: [string, string][]; onChange: (value: string) => void }) {
@@ -188,11 +235,19 @@ function SocialIcon({ profileId }: { profileId: string }) {
   return null
 }
 
-export function ExportSummary({ configuration: config, capabilities }: { configuration: DesignExportConfiguration; capabilities: TemplateExportConfiguration }) {
+export function ExportSummary({ configuration: config, capabilities, pageCount }: { configuration: DesignExportConfiguration; capabilities: TemplateExportConfiguration; pageCount?: number }) {
   const size = getExportDimensions(config)
+  const count = config.target === 'PRINT_PDF' ? config.pagesPerSheet ?? 1 : 1
+  const padding = config.target === 'PRINT_PDF' ? capabilities.print!.bleedMm + (config.cropMarks ? 5 : 0) : 0
+  const sheet = count > 1 ? getPrintSheetLayout(size.width + 2 * padding, size.height + 2 * padding, count) : null
   return <section className="mt-8 rounded-2xl border border-border p-5">
     <h3 className="font-semibold">Resumen de salida</h3>
-    <p className="mt-3 text-sm">{size.width} × {size.height} {config.target === 'PRINT_PDF' ? 'mm terminados' : 'px'} · {config.target === 'PRINT_PDF' ? 'PDF mediante impresión del navegador' : config.imageFormat}</p>
-    {config.target === 'PRINT_PDF' && <p className="mt-2 text-sm text-muted">{config.composition === 'REPEATED_GRID' ? `${getExportGrid(config, capabilities).count} piezas en una hoja` : 'Una pieza en una página'} · {config.cropMarks ? 'Con marcas de corte' : 'Sin marcas de corte'}</p>}
+    <p className="mt-3 text-sm">{sheet ? `${sheet.width} × ${sheet.height} mm por hoja` : `${size.width} × ${size.height} ${config.target === 'PRINT_PDF' ? 'mm terminados' : 'px'}`} · {config.target === 'PRINT_PDF' ? 'PDF mediante impresión del navegador' : config.imageFormat}</p>
+    {config.target === 'PRINT_PDF' && <p className="mt-2 text-sm text-muted">{config.composition === 'REPEATED_GRID' ? `${getExportGrid(config, capabilities).count} piezas en una hoja` : config.composition === 'PAGINATED' ? 'Documento multipágina' : 'Una pieza en una página'} · {config.cropMarks ? 'Con marcas de corte' : 'Sin marcas de corte'}</p>}
+    {sheet && <>
+      <p className="mt-2 text-sm">{pageCount !== undefined ? `${pageCount} ${pageCount === 1 ? 'página seleccionada' : 'páginas seleccionadas'} · ${Math.ceil(pageCount / count)} ${Math.ceil(pageCount / count) === 1 ? 'hoja' : 'hojas'} · ` : ''}{count} páginas por hoja</p>
+      <p className="mt-2 text-sm text-muted">Cada página se reduce al {Number((sheet.scale * 100).toFixed(1))} % de su tamaño de referencia, sin deformarse.</p>
+      <p className="mt-2 text-sm text-muted">La app ya organiza las hojas. En la impresión del navegador deja 1 página por hoja y escala 100 %.</p>
+    </>}
   </section>
 }

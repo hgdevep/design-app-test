@@ -40,6 +40,8 @@ using ("negocioId" = current_setting('test.business_id')::uuid)
 with check ("negocioId" = current_setting('test.business_id')::uuid);
 
 \ir ../supabase/migrations/20261208220000_template_export_configuration.sql
+\ir ../supabase/migrations/20261209090000_paginated_template_exports.sql
+\ir ../supabase/migrations/20261209120000_paginated_header_inset.sql
 
 do $$
 declare c jsonb := '{"version":1,"print":{"layouts":["SINGLE_PAGE","REPEATED_GRID"],"sizes":{"presets":[{"id":"s30","name":"3 cm","width":30,"height":30}],"allowCustom":true,"min":10,"max":1000},"orientations":["ORIGINAL"],"shapes":["CIRCLE"],"cropMarks":"OPTIONAL","bleedMm":2,"safeZoneMm":2,"rasterDpi":300,"sheet":{"sizes":[{"id":"A4","name":"A4","width":210,"height":297}],"marginMm":5,"gapMm":3}},"image":{"formats":["PNG"],"sizes":{"presets":[{"id":"x","name":"Cuadrada","width":1080,"height":1080}],"allowCustom":false,"min":16,"max":8192}},"social":{"story":true,"post":false}}';
@@ -55,6 +57,28 @@ begin
   assert not public."validarConfiguracionExportacionPlantilla"(c #- '{image,formats}'), 'Missing formats accepted';
   assert not has_function_privilege('anon','public."actualizarExportacionDisenoDesdePlantilla"(uuid,uuid)','EXECUTE'), 'Anon can refresh business designs';
   assert not has_function_privilege('anon','public."crearDisenoDesdePlantilla"(uuid,uuid)','EXECUTE'), 'Anon can create business designs';
+end;
+$$;
+
+do $$
+declare c jsonb := '{"version":1,"print":{"layouts":["PAGINATED"],"sizes":{"presets":[{"id":"A4","name":"A4","width":210,"height":297}],"allowCustom":false,"min":10,"max":1000},"orientations":["ORIGINAL"],"shapes":["RECTANGLE"],"cropMarks":"OFF","bleedMm":0,"safeZoneMm":3,"rasterDpi":300,"sheet":{"sizes":[{"id":"A4","name":"A4","width":210,"height":297}],"marginMm":5,"gapMm":3}},"image":null,"social":{"story":true,"post":true},"pagination":{"contentLayerId":"categories","headerLayerIds":["title"],"footerLayerIds":["footer"],"repeatHeader":true,"repeatFooter":true,"marginMm":10,"marginPx":48,"image":true,"social":true}}';
+begin
+  assert public."validarConfiguracionExportacionPlantilla"(c), 'Paginated configuration rejected';
+  assert not public."validarConfiguracionExportacionPlantilla"(c - 'pagination'), 'Pagination without content accepted';
+  assert not public."validarConfiguracionExportacionPlantilla"(jsonb_set(c,'{pagination,marginPx}','-1')), 'Negative margin accepted';
+  assert not public."validarConfiguracionExportacionPlantilla"(jsonb_set(c,'{pagination,headerLayerIds}','["categories"]')), 'Duplicate layer roles accepted';
+  assert not public."validarConfiguracionExportacionPlantilla"(jsonb_set(c,'{pagination,repeatHeader}','null')), 'Missing boolean accepted';
+  assert not public."validarConfiguracionExportacionPlantilla"(jsonb_set(c,'{pagination}','null')), 'Null pagination accepted';
+  assert public."validarMargenEncabezadoPaginado"(c), 'Legacy header configuration rejected';
+  assert public."validarMargenEncabezadoPaginado"(jsonb_set(c,'{pagination,headerInset}','true')), 'Inset header rejected';
+  assert not public."validarMargenEncabezadoPaginado"(jsonb_set(c,'{pagination,headerInset}','"true"')), 'Invalid inset header accepted';
+  begin
+    update public."DisenosPlantillasExportacionConfiguracion" set configuracion = jsonb_set(c,'{pagination,headerInset}','"true"');
+    raise exception 'Invalid inset header persisted';
+  exception when check_violation then null;
+  end;
+  update public."DisenosPlantillasExportacionConfiguracion" set configuracion = c;
+  assert (select configuracion#>>'{pagination,contentLayerId}' = 'categories' from public."DisenosPlantillasExportacionConfiguracion"), 'New validator not wired to existing constraint';
 end;
 $$;
 

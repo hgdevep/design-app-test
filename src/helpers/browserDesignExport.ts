@@ -1,17 +1,17 @@
 import html2canvas from 'html2canvas'
+import { zip } from 'fflate'
 import type { Design } from '../data/entities/Design.ts'
 import type { DesignExportConfiguration } from '../data/entities/DesignExport.ts'
 import type { Item } from '../data/entities/Item.ts'
-import { buildExportDocument, getExportRenderBlocker } from './designExportDocument.ts'
-import { getExportDimensions } from './designExport.ts'
+import { buildExportDocument, buildExportPages, selectExportPages, getExportRenderBlocker } from './designExportDocument.ts'
 import type { PublicDesignBranding } from '../data/repositories/DesignRepository.ts'
 
 /** Does not claim that closing/cancelling a print dialog means a PDF was saved. */
 export async function exportDesignInBrowser(design: Design, products: Item[], configuration: DesignExportConfiguration, branding: PublicDesignBranding): Promise<'PRINT_DIALOG' | 'DOWNLOADED'> {
   const blocker = getExportRenderBlocker(design, configuration)
   if (blocker) throw new Error(blocker)
-  const html = buildExportDocument(design, products, configuration, branding.fonts, branding.typography, branding)
   if (configuration.target === 'PRINT_PDF') {
+    const html = buildExportDocument(design, products, configuration, branding.fonts, branding.typography, branding)
     const popup = window.open('', '_blank')
     if (!popup) throw new Error('Permite las ventanas emergentes para abrir la impresión.')
     popup.opener = null
@@ -29,8 +29,36 @@ export async function exportDesignInBrowser(design: Design, products: Item[], co
     }
     return 'PRINT_DIALOG'
   }
+  const pages = selectExportPages(buildExportPages(design, products, configuration, branding.fonts, branding.typography, branding), configuration)
+  if (pages.reduce((sum, page) => sum + page.width * page.height, 0) > 128_000_000) {
+    throw new Error('La selección es demasiado grande para exportarla en este dispositivo. Descarga menos páginas o reduce el tamaño.')
+  }
+  const files: Record<string, Uint8Array> = {}
+  const name = Array.from(design.name).map((character) => character.charCodeAt(0) < 32 || '/\\'.includes(character) ? '_' : character).join('').replace(/^\.+/, '') || 'diseno'
+  let bytes = 0
+  let single: Blob | null = null
+  for (const page of pages) {
+    const blob = await rasterize(page.html, page, configuration.imageFormat)
+    bytes += blob.size
+    if (bytes > 256_000_000) throw new Error('La descarga supera el límite de memoria. Selecciona menos páginas.')
+    if (pages.length === 1) single = blob
+    else files[`${name}-${String(page.index + 1).padStart(2, '0')}.${configuration.imageFormat.toLowerCase()}`] = new Uint8Array(await blob.arrayBuffer())
+  }
+  const blob = single ?? await new Promise<Blob>((resolve, reject) => zip(files, { level: 0 }, (error, data) => {
+    if (error) reject(error)
+    else resolve(new Blob([new Uint8Array(data).buffer], { type: 'application/zip' }))
+  }))
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = `${name}${single && pages.length === 1 && configuration.composition === 'PAGINATED' ? `-${String(pages[0].index + 1).padStart(2, '0')}` : ''}.${single ? configuration.imageFormat.toLowerCase() : 'zip'}`
+  anchor.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  return 'DOWNLOADED'
+}
+
+async function rasterize(html: string, size: { width: number; height: number }, format: DesignExportConfiguration['imageFormat']): Promise<Blob> {
   const frame = document.createElement('iframe')
-  const size = getExportDimensions(configuration)
   frame.style.cssText = `position:fixed;left:-100000px;top:0;width:${size.width}px;height:${size.height}px;border:0;`
   frame.title = 'Preparando exportación'
   frame.setAttribute('aria-hidden', 'true')
@@ -50,17 +78,10 @@ export async function exportDesignInBrowser(design: Design, products: Item[], co
       width: size.width, height: size.height, windowWidth: size.width, windowHeight: size.height,
       scale: 1, backgroundColor: '#ffffff', useCORS: true, logging: false,
     })
-    const mime = configuration.imageFormat === 'JPG' ? 'image/jpeg' : configuration.imageFormat === 'WEBP' ? 'image/webp' : 'image/png'
+    const mime = format === 'JPG' ? 'image/jpeg' : format === 'WEBP' ? 'image/webp' : 'image/png'
     const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new Error('No se pudo generar la imagen.')), mime, 0.95))
     if (blob.type !== mime) throw new Error('Tu navegador no soporta el tipo de imagen seleccionado. Prueba PNG.')
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    const name = Array.from(design.name).map((character) => character.charCodeAt(0) < 32 || '/\\'.includes(character) ? '_' : character).join('')
-    anchor.download = `${name}.${configuration.imageFormat.toLowerCase()}`
-    anchor.click()
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-    return 'DOWNLOADED'
+    return blob
   } finally { frame.remove() }
 }
 

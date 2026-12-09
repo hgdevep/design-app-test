@@ -68,6 +68,11 @@ before expanding lists so flow and automatic heights are recalculated. Preserve
 the original canvas width, image crops, palette and document data; do not zoom
 the whole sheet or introduce horizontal scrolling. Desktop, thumbnails, AdminEditor
 and exports retain reference sizes. Print media uses the reference artwork.
+After mobile scaling, inventory starts below the visible header artwork with a
+24-reference-pixel gap; it must not overlap decorative images or the enlarged
+logo. This is computed on a copy and does not move the stored layers.
+Paginated decorative headers stay anchored to the page's top edge; body margins
+do not inset them unless `headerInset` is explicitly enabled.
 
 ## BasicEditor mobile workspace
 

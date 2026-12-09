@@ -172,3 +172,17 @@ Después de desplegar: configurar las salidas en `/admin/editor`, publicar,
 y volver a entrar a la exportación para consultar la configuración publicada
 de la plantilla en las copias
 existentes que deban adoptar esas capacidades. Ninguna edición se propaga sola.
+## Exportación paginada (2026-12-09)
+
+`20261209090000_paginated_template_exports.sql` amplía
+`validarConfiguracionExportacionPlantilla` para aceptar `PAGINATED` y la
+configuración `pagination` (capas, márgenes, repetición y permisos digitales).
+Conserva el JSON anterior, tabla 1:1 y sus RLS; no modifica snapshots ni activa
+paginación automáticamente. Aplicar en entorno administrativo antes de guardar
+capacidades nuevas desde el editor. La suite SQL descartable aplica este cambio
+y comprueba la constraint, validación y atomicidad con rollback.
+
+`20261209120000_paginated_header_inset.sql` añade validación para la opción
+booleana `pagination.headerInset` en borradores y snapshots publicados. Es
+opcional y aditiva: no cambia coordenadas ni datos existentes. El encabezado al
+borde funciona por defecto sin reescribir la plantilla.

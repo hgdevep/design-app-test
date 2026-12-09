@@ -51,9 +51,10 @@ export function createExportConfiguration(capabilities: TemplateExportConfigurat
   const size = sizes?.presets[0]
   const profile = SOCIAL_PROFILES.find((item) => capabilities.social[item.placement]) ?? SOCIAL_PROFILES[0]
   return {
-    version: 1, target, composition: target === 'PRINT_PDF' ? capabilities.print?.layouts[0] ?? 'SINGLE_PAGE' : 'SINGLE_PAGE',
+    version: 1, target, composition: target === 'PRINT_PDF' ? capabilities.print?.layouts[0] ?? 'SINGLE_PAGE'
+      : capabilities.pagination?.[target === 'IMAGE' ? 'image' : 'social'] ? 'PAGINATED' : 'SINGLE_PAGE',
     sizeId: size?.id ?? 'CUSTOM', width: size?.width ?? sizes?.min ?? 1, height: size?.height ?? sizes?.min ?? 1,
-    orientation: capabilities.print?.orientations[0] ?? 'ORIGINAL', shape: target === 'PRINT_PDF' ? capabilities.print?.shapes[0] ?? 'RECTANGLE' : 'RECTANGLE',
+    orientation: capabilities.print?.orientations[0] ?? 'ORIGINAL', shape: target === 'PRINT_PDF' && capabilities.print?.layouts[0] !== 'PAGINATED' ? capabilities.print?.shapes[0] ?? 'RECTANGLE' : 'RECTANGLE',
     cropMarks: capabilities.print?.cropMarks === 'REQUIRED', sheetSizeId: capabilities.print?.sheet.sizes[0]?.id ?? '',
     imageFormat: capabilities.image?.formats[0] ?? 'PNG', socialProfileId: profile.id,
   }
@@ -91,20 +92,31 @@ export function validateExportConfiguration(value: unknown, capabilities: Templa
   if (!value || typeof value !== 'object') return false
   const config = value as DesignExportConfiguration
   if (config.version !== 1 || !['PRINT_PDF', 'IMAGE', 'SOCIAL'].includes(config.target)) return false
+  if (config.pagesPerSheet !== undefined && (![1, 2, 4].includes(config.pagesPerSheet)
+    || (config.pagesPerSheet !== 1 && (config.target !== 'PRINT_PDF' || config.composition !== 'PAGINATED')))) return false
+  if (config.pages !== undefined && (!Array.isArray(config.pages) || config.pages.length < 1 || config.pages.length > 100
+    || new Set(config.pages).size !== config.pages.length || !config.pages.every((page) => Number.isInteger(page) && page >= 0 && page < 100))) return false
+  const digitalLayout = config.composition === 'SINGLE_PAGE'
+    || (config.composition === 'PAGINATED' && Boolean(capabilities.pagination?.[config.target === 'IMAGE' ? 'image' : 'social']))
   if (config.target === 'SOCIAL') {
     const profile = SOCIAL_PROFILES.find((item) => item.id === config.socialProfileId)
-    return config.composition === 'SINGLE_PAGE' && ['PNG', 'JPG', 'WEBP'].includes(config.imageFormat) && Boolean(profile && capabilities.social[profile.placement])
+    return digitalLayout && ['PNG', 'JPG', 'WEBP'].includes(config.imageFormat) && Boolean(profile && capabilities.social[profile.placement])
   }
   const sizes = config.target === 'PRINT_PDF' ? capabilities.print?.sizes : capabilities.image?.sizes
   if (!sizes || ![config.width, config.height].every((number) => Number.isFinite(number) && number >= sizes.min && number <= sizes.max)) return false
   if (config.sizeId === 'CUSTOM') { if (!sizes.allowCustom) return false }
   else if (!sizes.presets.some((size) => size.id === config.sizeId && size.width === config.width && size.height === config.height)) return false
-  if (config.target === 'IMAGE') return config.composition === 'SINGLE_PAGE' && Number.isInteger(config.width) && Number.isInteger(config.height) && Boolean(capabilities.image?.formats.includes(config.imageFormat))
+  if (config.target === 'IMAGE') return digitalLayout && Number.isInteger(config.width) && Number.isInteger(config.height) && Boolean(capabilities.image?.formats.includes(config.imageFormat))
   const print = capabilities.print!
   if (!print.layouts.includes(config.composition) || !print.orientations.includes(config.orientation) || !print.shapes.includes(config.shape) || typeof config.cropMarks !== 'boolean') return false
   if ((print.cropMarks === 'OFF' && config.cropMarks) || (print.cropMarks === 'REQUIRED' && !config.cropMarks)) return false
   if (['CIRCLE', 'SQUARE'].includes(config.shape) && config.width !== config.height) return false
   if (print.safeZoneMm * 2 >= Math.min(config.width, config.height)) return false
+  if (config.composition === 'PAGINATED') {
+    const page = getExportDimensions(config)
+    return Boolean(capabilities.pagination && config.shape === 'RECTANGLE'
+      && Math.min(page.width, page.height) > 2 * capabilities.pagination.marginMm)
+  }
   if (config.composition === 'REPEATED_GRID') {
     const grid = getExportGrid(config, capabilities)
     return grid.count > 0 && grid.count <= 1000

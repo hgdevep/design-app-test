@@ -435,3 +435,15 @@ que el autoguardado/borrado de plantillas no modifica el catálogo. Ejecutar
 únicamente en PostgreSQL desechable con `psql -v ON_ERROR_STOP=1 -f ...`.
 
 Las pruebas unitarias de documentos requieren Node con type stripping (22.6+).
+## Documento paginado en exportación
+
+La sección de exportación permite activar **Distribución por páginas** sin
+cambiar el lienzo web. Selecciona una lista vertical de primer nivel y asigna
+las demás capas visibles al encabezado/pie; el fondo `background` se repite.
+Configura sus repeticiones, márgenes en mm/px y salidas imagen/redes. PDF permite
+`PAGINATED` junto a pieza única y hoja repetible. No se activa automáticamente
+por altura ni categoría. Requiere la migración
+`20261209090000_paginated_template_exports.sql`.
+Publicar valida las referencias de capa para evitar omitir arte. Bloques muy
+altos o flujos complejos incompatibles se rechazan al componer con el inventario
+real. Véase `TEMPLATE_EXPORT.md` para alcance y límites.

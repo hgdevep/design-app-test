@@ -25,6 +25,7 @@ type DesignDocumentOptions = {
   textScales?: Partial<Record<'title' | 'subtitle' | 'body', number>>
   textColors?: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>
   svgIdPrefix?: string
+  pageLayout?: (document: TemplateDocument) => TemplateDocument[]
 }
 
 export function buildDesignArtwork(design: Design, options: DesignDocumentOptions = {}): string {
@@ -121,9 +122,13 @@ export function buildDesignArtwork(design: Design, options: DesignDocumentOption
       textColors: overrides?.textColors ?? options.textColors,
     idPrefix: options.svgIdPrefix,
     mobileResponsive: options.mobileResponsive,
+    pageLayout: options.pageLayout,
     })
   }
-  catch { return '<p role="status">El documento del diseño no es válido.</p>' }
+  catch (error) {
+    if (options.pageLayout) throw error
+    return '<p role="status">El documento del diseño no es válido.</p>'
+  }
 }
 
 export function buildDesignDocument(design: Design, options: DesignDocumentOptions = {}): string {

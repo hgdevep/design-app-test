@@ -497,7 +497,7 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
               <p className="ae-hint">{remote && catalog.find((template) => template.id === remote.id)?.published ? 'Publicada. Los cambios del borrador se muestran al volver a publicar.' : 'Borrador no publicado.'}</p>
               <p className="ae-hint">La categoría clasifica la plantilla. El inventario puede incluir productos y servicios.</p>
             </section>
-            {document && <ExportConfigurationPanel value={exportConfiguration} onChange={setExportConfiguration} />}
+            {document && <ExportConfigurationPanel value={exportConfiguration} document={document} onChange={setExportConfiguration} />}
             {document && <section className="ae-section"><h3>Lienzo</h3><div className="ae-grid-two">
               <EditorField label="Ancho (px)" type="number" value={document.width} min={1} max={8192} onChange={(value) => { commit({ ...document, width: Number(value) }); setZoom(null) }} />
               <EditorField label="Alto (px)" type="number" value={document.height} min={1} max={8192} onChange={(value) => { commit({ ...document, height: Number(value) }); setZoom(null) }} />

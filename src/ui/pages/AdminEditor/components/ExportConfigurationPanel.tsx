@@ -1,10 +1,12 @@
 import type { ExportSize, ExportSizeOptions, TemplateExportConfiguration } from '@/data/entities/TemplateExportConfiguration'
+import type { TemplateDocument } from '@/data/entities/DesignTemplate'
 import { createImageConfiguration, createPrintConfiguration, PAPER_SIZES } from '@/helpers/templateExportConfiguration'
 import { EditorField } from './EditorFields'
 
-export function ExportConfigurationPanel({ value, onChange }: {
+export function ExportConfigurationPanel({ value, onChange, document }: {
   value: TemplateExportConfiguration
   onChange: (value: TemplateExportConfiguration) => void
+  document: TemplateDocument
 }) {
   const print = value.print
   const image = value.image
@@ -15,7 +17,7 @@ export function ExportConfigurationPanel({ value, onChange }: {
     <label className="ae-check"><input type="checkbox" checked={Boolean(print)} onChange={(event) => onChange({ ...value, print: event.target.checked ? createPrintConfiguration() : null })} />Imprimible (PDF)</label>
     {print && <div className="ae-export-group">
       <h4>Composición permitida</h4>
-      <Checks values={print.layouts} choices={[['SINGLE_PAGE', 'Único · una pieza por PDF'], ['REPEATED_GRID', 'Repetible · varias copias en una hoja']]} onChange={(layouts) => patchPrint({ layouts })} />
+      <Checks values={print.layouts} choices={[['SINGLE_PAGE', 'Pieza única · un diseño completo'], ['REPEATED_GRID', 'Hoja repetible · varias copias'], ...(value.pagination ? [['PAGINATED', 'Documento paginado'] as ['PAGINATED', string]] : [])]} onChange={(layouts) => patchPrint({ layouts })} />
       <SizeOptions label="Tamaños terminados de la pieza" unit="mm" value={print.sizes} onChange={(sizes) => patchPrint({ sizes })} paper />
       <h4>Orientaciones permitidas</h4>
       <Checks values={print.orientations} choices={[['ORIGINAL', 'Conservar medidas · sin orientación'], ['PORTRAIT', 'Vertical'], ['LANDSCAPE', 'Horizontal']]} onChange={(orientations) => patchPrint({ orientations })} />
@@ -51,7 +53,53 @@ export function ExportConfigurationPanel({ value, onChange }: {
     <label className="ae-check"><input type="checkbox" checked={value.social.story} onChange={(event) => onChange({ ...value, social: { ...value.social, story: event.target.checked } })} />Historias / estados</label>
     <label className="ae-check"><input type="checkbox" checked={value.social.post} onChange={(event) => onChange({ ...value, social: { ...value.social, post: event.target.checked } })} />Publicaciones para redes</label>
     <p className="ae-hint">Las redes usan tamaños centrales predefinidos, sin medidas por plantilla. La modalidad física/digital describe su uso y es independiente de los formatos de archivo.</p>
+    <PaginationPanel value={value} document={document} onChange={onChange} />
   </section>
+}
+
+function PaginationPanel({ value, document, onChange }: { value: TemplateExportConfiguration; document: TemplateDocument; onChange: (value: TemplateExportConfiguration) => void }) {
+  const p = value.pagination
+  const lists = document.layers.filter((layer) => ['list', 'repeat'].includes(layer.type))
+  const assign = (id: string) => {
+    const content = lists.find((layer) => layer.id === id)
+    const rest = document.layers.filter((layer) => layer.id !== 'background' && layer.id !== id)
+    return { contentLayerId: id, headerLayerIds: rest.filter((layer) => layer.y < (content?.y ?? 0)).map((layer) => layer.id),
+      footerLayerIds: rest.filter((layer) => layer.y >= (content?.y ?? 0)).map((layer) => layer.id) }
+  }
+  const patch = (changes: Partial<NonNullable<typeof p>>) => { if (p) onChange({ ...value, pagination: { ...p, ...changes } }) }
+  return <div className="ae-export-group">
+    <h4>Documento paginado</h4>
+    <label className="ae-check"><input type="checkbox" checked={Boolean(p)} disabled={!p && !lists.length} onChange={(event) => {
+      if (event.target.checked) onChange({ ...value,
+        pagination: { ...assign(lists[0]?.id ?? ''), repeatHeader: true, repeatFooter: true, marginMm: 10, marginPx: 48, image: true, social: true },
+        print: value.print ? { ...value.print, layouts: ['PAGINATED', ...value.print.layouts], shapes: value.print.shapes.includes('RECTANGLE') ? value.print.shapes : ['RECTANGLE', ...value.print.shapes] } : null })
+      else {
+        const { pagination: _removed, ...rest } = value
+        onChange({ ...rest, print: value.print ? { ...value.print, layouts: value.print.layouts.filter((layout) => layout !== 'PAGINATED').length ? value.print.layouts.filter((layout) => layout !== 'PAGINATED') : ['SINGLE_PAGE'] } : null })
+      }
+    }} />Habilitar distribución por páginas</label>
+    <p className="ae-hint">No se activa por longitud ni por categoría. Distribuye filas completas de una lista vertical, conservando marca, tipografía y arte. Un bloque demasiado alto se rechaza, no se recorta.</p>
+    {!lists.length && <p className="ae-hint">Añade una lista de primer nivel para definir el contenido paginado.</p>}
+    {p && <>
+      <label className="ae-field"><span>Lista de contenido</span><select value={p.contentLayerId} onChange={(event) => patch(assign(event.target.value))}>
+        <option value="">Selecciona la lista…</option>{lists.map((layer) => <option key={layer.id} value={layer.id}>{layer.name ?? layer.id}</option>)}
+      </select></label>
+      {document.layers.filter((layer) => layer.id !== 'background' && layer.id !== p.contentLayerId).map((layer) => <label key={layer.id} className="ae-field"><span>{layer.name ?? layer.id}</span><select value={p.headerLayerIds.includes(layer.id) ? 'header' : p.footerLayerIds.includes(layer.id) ? 'footer' : ''} onChange={(event) => patch({
+        headerLayerIds: [...p.headerLayerIds.filter((id) => id !== layer.id), ...(event.target.value === 'header' ? [layer.id] : [])],
+        footerLayerIds: [...p.footerLayerIds.filter((id) => id !== layer.id), ...(event.target.value === 'footer' ? [layer.id] : [])],
+      })}><option value="">Sin asignar</option><option value="header">Encabezado</option><option value="footer">Pie</option></select></label>)}
+      <label className="ae-check"><input type="checkbox" checked={p.repeatHeader} onChange={(event) => patch({ repeatHeader: event.target.checked })} />Repetir encabezado (si no, solo primera página)</label>
+      <label className="ae-check"><input type="checkbox" checked={p.headerInset ?? false} onChange={(event) => patch({ headerInset: event.target.checked })} />Aplicar margen interior también al encabezado</label>
+      <label className="ae-check"><input type="checkbox" checked={p.repeatFooter} onChange={(event) => patch({ repeatFooter: event.target.checked })} />Repetir pie (si no, solo última página)</label>
+      <div className="ae-grid-two">
+        <EditorField label="Margen interior PDF (mm)" type="number" min={0} max={100} value={p.marginMm} onChange={(v) => patch({ marginMm: Number(v) })} />
+        <EditorField label="Margen interior imagen/redes (px)" type="number" min={0} max={1000} value={p.marginPx} onChange={(v) => patch({ marginPx: Number(v) })} />
+      </div>
+      <label className="ae-check"><input type="checkbox" checked={p.image} onChange={(event) => patch({ image: event.target.checked })} />Permitir imágenes por páginas</label>
+      <label className="ae-check"><input type="checkbox" checked={p.social} onChange={(event) => patch({ social: event.target.checked })} />Permitir historias/publicaciones por páginas</label>
+      <p className="ae-hint">Cada formato se compone a su tamaño. El primer modo imprimible es el predeterminado; imagen/redes usan páginas por defecto cuando están habilitadas. La web no cambia. Asigna todas las capas para evitar perder contenido.</p>
+    </>}
+  </div>
 }
 
 function Checks<T extends string>({ values, choices, onChange }: { values: T[]; choices: [T, string][]; onChange: (values: T[]) => void }) {

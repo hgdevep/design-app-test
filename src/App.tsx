@@ -317,11 +317,12 @@ function App() {
    )
    const currentDesign = isBasicEditorPath ? viewedDesign : designsFetch.data?.find((design) => design.id === currentDesignId)
    const loadedDesignInventory = viewedInventoryFetch.data
+   const currentDesignInventoryType = currentDesign?.previewDocument?.configuration.inventoryType ?? currentDesign?.inventoryType
    const currentDesignItems = isBasicEditorPath
       ? loadedDesignInventory && loadedDesignInventory.designId === currentDesign?.id
         ? loadedDesignInventory.items
         : currentDesign?.previewDocument?.configuration.hasInventory && itemsFetch.data
-          ? itemsFetch.data.filter((item) => currentDesign.inventoryType === 'SERVICES' ? item.tipo === 'SERVICE' : currentDesign.inventoryType === 'PRODUCTS' ? item.tipo === 'PRODUCT' : true)
+          ? itemsFetch.data.filter((item) => currentDesignInventoryType === 'SERVICES' ? item.tipo === 'SERVICE' : currentDesignInventoryType === 'PRODUCTS' ? item.tipo === 'PRODUCT' : true)
           : []
      : currentDesign ? getDesignItems(currentDesign, itemsFetch.data ?? []) : []
   const currentDesignSingleItem = currentDesign?.uniqueProductService

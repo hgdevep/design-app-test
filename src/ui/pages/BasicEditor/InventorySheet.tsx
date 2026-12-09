@@ -3,38 +3,32 @@ import { ArrowLeft2, Box, ChevronDown, ChevronUp, Sparkles, X } from 'reicon-rea
 import type { Design } from '@/data/entities/Design'
 import type { Item } from '@/data/entities/Item'
 import { Input } from '@/ui/components/Input'
-import { useDebounce } from '@/ui/hooks/useDebounce'
 
-type Props = { design: Design; items: Item[]; onSave: (items: Item[]) => Promise<void>; onBack: () => void; onClose: () => void }
+type Props = { design: Design; items: Item[]; selectedItemIds: string[]; onSave: (items: Item[]) => Promise<void>; onBack: () => void; onClose: () => void }
 
-export function InventorySheet({ design, items, onSave, onBack, onClose }: Props) {
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set(design.inventoryProductIds))
-  const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<'PRODUCT' | 'SERVICE'>(design.inventoryType === 'SERVICES' ? 'SERVICE' : 'PRODUCT')
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
-  const [error, setError] = useState('')
-  const saveRef = useRef(onSave)
-  const changed = useRef(false)
-  const changeVersion = useRef(0)
-  const debouncedSelectedIds = useDebounce(selectedIds, 650)
-  const inventoryType = design.inventoryType ?? design.previewDocument?.configuration.inventoryType
+export function InventorySheet({ design, items, selectedItemIds, onSave, onBack, onClose }: Props) {
+  const inventoryType = design.previewDocument?.configuration.inventoryType ?? design.inventoryType
   const uniqueItemType = design.uniqueItemType ?? design.previewDocument?.configuration.uniqueItemType
   const mixed = inventoryType === 'BOTH'
   const allowedType = design.uniqueProductService
     ? uniqueItemType ?? (inventoryType === 'SERVICES' ? 'SERVICE' : 'PRODUCT')
     : inventoryType === 'SERVICES' ? 'SERVICE' : 'PRODUCT'
+  const initialSelectedIds = selectedItemIds.length > 0 ? selectedItemIds : design.inventoryProductIds
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set(initialSelectedIds))
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<'PRODUCT' | 'SERVICE'>(inventoryType === 'SERVICES' ? 'SERVICE' : 'PRODUCT')
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
+  const [error, setError] = useState('')
+  const saveRef = useRef(onSave)
+  const saveQueue = useRef(Promise.resolve())
+  const initialized = useRef(initialSelectedIds.length > 0)
 
   useEffect(() => { saveRef.current = onSave }, [onSave])
   useEffect(() => {
-    if (!changed.current || items.length === 0) return
-    const version = changeVersion.current
-    changed.current = false
-    void saveRef.current(items.filter((item) => debouncedSelectedIds.has(item.id))).catch((cause) => {
-      if (changeVersion.current === version) changed.current = true
-      setError(cause instanceof Error ? cause.message : 'No se pudo actualizar el inventario.')
-    })
-  }, [debouncedSelectedIds, items])
-
+    if (initialized.current || items.length === 0) return
+    setSelectedIds(new Set(items.filter((item) => item.tipo === (mixed ? filter : allowedType)).map((item) => item.id)))
+    initialized.current = true
+  }, [allowedType, filter, items, mixed])
   const visibleItems = useMemo(() => {
     const term = query.toLocaleLowerCase()
     return items.filter((item) => (mixed ? item.tipo === filter : item.tipo === allowedType) && `${item.name} ${item.categoria}`.toLocaleLowerCase().includes(term))
@@ -43,8 +37,13 @@ export function InventorySheet({ design, items, onSave, onBack, onClose }: Props
   const toggle = (id: string) => setSelectedIds((current) => {
     const next = new Set(current)
     if (next.has(id)) next.delete(id); else next.add(id)
-    changed.current = true
-    changeVersion.current += 1
+    if (items.length > 0) {
+      const selection = items.filter((item) => next.has(item.id))
+      saveQueue.current = saveQueue.current
+        .catch(() => undefined)
+        .then(() => saveRef.current(selection))
+        .catch((cause) => setError(cause instanceof Error ? cause.message : 'No se pudo actualizar el inventario.'))
+    }
     return next
   })
 

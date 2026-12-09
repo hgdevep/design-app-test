@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { ArrowLeft2, Eye, Image, Maximize7, MoreH, Package, Palette, Settings2, Share, Text, X } from 'reicon-react'
+import { ArrowLeft2, Eye, Image, Maximize7, MoreH, Package, Palette, Qr, Settings2, Share, Text, X } from 'reicon-react'
 import type { BusinessProfile } from '@/data/entities/BusinessProfile'
 import type { Design } from '@/data/entities/Design'
 import type { Item } from '@/data/entities/Item'
@@ -16,6 +16,7 @@ import { PositionSheet } from './PositionSheet'
 import { InventorySheet } from './InventorySheet'
 import { ShareSheet } from './ShareSheet'
 import { SettingsSheet } from './SettingsSheet'
+import { QrSheet } from './QrSheet'
 import { EditorCanvas } from '@/ui/pages/AdminEditor/components/EditorCanvas'
 import type Konva from 'konva'
 import './BasicEditor.css'
@@ -34,7 +35,7 @@ type Props = {
 
 export function BasicEditor({ design, business, products, inventoryItems, onSave, onSaveInventory, onSavePaymentMethodsVisibility, onBack, onPreview }: Props) {
   const editor = useBasicEditorDocument(design.document, onSave)
-  const [panel, setPanel] = useState<'brand' | 'text' | 'images' | 'position' | 'inventory' | 'more' | 'share' | 'settings' | null>(null)
+  const [panel, setPanel] = useState<'brand' | 'text' | 'images' | 'position' | 'inventory' | 'more' | 'share' | 'settings' | 'qr' | null>(null)
   const [leaving, setLeaving] = useState(false)
   const [controlsVisible, setControlsVisible] = useState(true)
   const [selectedPositionId, setSelectedPositionId] = useState<string | null>(null)
@@ -79,7 +80,7 @@ export function BasicEditor({ design, business, products, inventoryItems, onSave
     }
     return {
       reference: buildDesignArtwork(current, { ...options, svgIdPrefix: 'basic-reference' }),
-      mobile: buildDesignArtwork(current, { ...options, fontScale: 1.5, logoScale: 1.1, svgIdPrefix: 'basic-mobile' }),
+       mobile: buildDesignArtwork(current, { ...options, fontScale: 1.5, logoScale: 1.1, mobileResponsive: true, svgIdPrefix: 'basic-mobile' }),
     }
   }, [design, editor.document, products, business, businessColors])
   const positionDocument = useMemo(() => applyImageOverrides(editor.document), [editor.document])
@@ -168,8 +169,9 @@ export function BasicEditor({ design, business, products, inventoryItems, onSave
         onClose={() => setPanel(null)}
       />}
       {panel === 'position' && <PositionSheet onReset={() => editor.change(resetPositions(editor.document, design.previewDocument?.templateDocument ?? design.document))} onClose={() => { setSelectedPositionId(null); setPanel(null) }} />}
-      {panel === 'inventory' && <InventorySheet design={design} items={inventoryItems} onSave={onSaveInventory} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
+      {panel === 'inventory' && <InventorySheet design={design} items={inventoryItems} selectedItemIds={products.map((item) => item.id)} onSave={onSaveInventory} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
       {panel === 'share' && isDigital && design.publicCode && <ShareSheet url={`${window.location.origin}/v/${design.publicCode}?shared=true`} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
+      {panel === 'qr' && isDigital && design.publicCode && <QrSheet url={`${window.location.origin}/v/${design.publicCode}?shared=true`} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
       {panel === 'settings' && <SettingsSheet showPaymentMethods={design.showPaymentMethods === true} onPaymentMethods={(visible) => void onSavePaymentMethodsVisibility(visible)} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
       {panel === 'more' && (
         <section role="dialog" aria-modal="false" aria-labelledby="basic-more-title" className="be-sheet be-more-sheet">
@@ -178,6 +180,7 @@ export function BasicEditor({ design, business, products, inventoryItems, onSave
              {showInventory && <button type="button" onClick={() => setPanel('inventory')} className="be-more-option">Inventario <Package size={18} weight="Outline" /></button>}
              <button type="button" disabled={leaving || !design.publicCode} onClick={() => void leave(onPreview)} className="be-more-option">Vista previa <Eye size={18} weight="Outline" /></button>
              {isDigital && <button type="button" disabled={leaving || !design.publicCode} onClick={() => setPanel('share')} className="be-more-option">Compartir <Share size={18} weight="Outline" /></button>}
+             {isDigital && <button type="button" disabled={leaving || !design.publicCode} onClick={() => setPanel('qr')} className="be-more-option">QR <Qr size={18} weight="Outline" /></button>}
              <button type="button" onClick={() => setPanel('settings')} className="be-more-option">Configuración <Settings2 size={18} weight="Outline" /></button>
           </div>
         </section>

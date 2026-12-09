@@ -89,7 +89,7 @@ function bottom(layers: TemplateLayer[], width: number): number {
 }
 
 /** Safe, script-free SVG. Shared by device, thumbnails, inline and print previews. */
-export function renderTemplateDocument(input: TemplateDocument, data: TemplateData, { fontScale = 1, logoScale = 1, textScales = {}, textColors = {}, idPrefix = 'design' }: { fontScale?: number; logoScale?: number; textScales?: Partial<Record<'title' | 'subtitle' | 'body', number>>; textColors?: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>; idPrefix?: string } = {}): string {
+export function renderTemplateDocument(input: TemplateDocument, data: TemplateData, { fontScale = 1, logoScale = 1, textScales = {}, textColors = {}, idPrefix = 'design', mobileResponsive = false }: { fontScale?: number; logoScale?: number; textScales?: Partial<Record<'title' | 'subtitle' | 'body', number>>; textColors?: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>; idPrefix?: string; mobileResponsive?: boolean } = {}): string {
   const document = parseTemplateDocument(input)
   const prefix = `clip-${idPrefix.replace(/[^a-zA-Z0-9_-]/g, '-')}`
   // Work only on the parsed copy, before expansion, so auto-height lists and
@@ -129,6 +129,7 @@ export function renderTemplateDocument(input: TemplateDocument, data: TemplateDa
     }
   }
   if (scale !== 1 || mediaScale !== 1 || hasTextScale) enlarge(document.layers)
+  if (mobileResponsive) expandMobileProductLayout(document.layers, document.width)
   const layers = expandTemplateLayers(document.layers, data, {
     preserveLogoBindings: false,
     availableWidth: document.width,
@@ -208,4 +209,26 @@ export function renderTemplateDocument(input: TemplateDocument, data: TemplateDa
     return `<g transform="${transform}" opacity="${number(layer.opacity, 1)}">${content}</g>`
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${document.width} ${contentHeight}" width="${document.width}" height="${contentHeight}" role="img" aria-label="Diseño" style="display:block;width:100%;height:auto"><rect width="${document.width}" height="${contentHeight}" fill="${paint(resolveTemplateString(document.background, data), '#FFFFFF')}"/>${layers.map((layer) => render(layer, document.width)).join('')}</svg>`
+}
+
+function expandMobileProductLayout(layers: TemplateLayer[], documentWidth: number): void {
+  const categories = layers.find((layer) => layer.id === 'product-categories' && typeof layer.width === 'number')
+  if (!categories || typeof categories.width !== 'number' || categories.width >= documentWidth) return
+  const targetMargin = Math.max(24, documentWidth * 0.045)
+  const ratio = (documentWidth - targetMargin * 2) / categories.width
+  if (ratio <= 1) return
+  categories.x = targetMargin
+  categories.width = documentWidth - targetMargin * 2
+  scaleHorizontalGeometry(categories.children ?? [], ratio)
+}
+
+function scaleHorizontalGeometry(layers: TemplateLayer[], ratio: number): void {
+  for (const layer of layers) {
+    layer.x *= ratio
+    if (typeof layer.width === 'number') layer.width *= ratio
+    if (Array.isArray(layer.points)) {
+      layer.points = layer.points.map((point) => Array.isArray(point) ? [point[0] * ratio, ...point.slice(1)] : point * ratio) as number[][] | number[]
+    }
+    if (layer.children) scaleHorizontalGeometry(layer.children, ratio)
+  }
 }

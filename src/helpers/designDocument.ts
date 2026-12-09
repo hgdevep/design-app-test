@@ -19,6 +19,7 @@ type DesignDocumentOptions = {
   preview?: boolean
   useBusinessBranding?: boolean
   mobileTypography?: boolean
+  mobileResponsive?: boolean
   fontScale?: number
   logoScale?: number
   textScales?: Partial<Record<'title' | 'subtitle' | 'body', number>>
@@ -113,12 +114,13 @@ export function buildDesignArtwork(design: Design, options: DesignDocumentOption
   }
   const overrides = !options.preview ? parseTemplateBrandOverrides(document.brandOverrides ?? {}) : null
   try {
-    return renderTemplateDocument(document, data, {
+  return renderTemplateDocument(document, data, {
       fontScale: options.fontScale,
       logoScale: (overrides?.logoScale ?? 1) * (options.logoScale ?? 1),
       textScales: overrides?.textScales ?? options.textScales,
       textColors: overrides?.textColors ?? options.textColors,
-      idPrefix: options.svgIdPrefix,
+    idPrefix: options.svgIdPrefix,
+    mobileResponsive: options.mobileResponsive,
     })
   }
   catch { return '<p role="status">El documento del diseño no es válido.</p>' }
@@ -138,7 +140,7 @@ export function buildDesignDocument(design: Design, options: DesignDocumentOptio
     : '#FFFFFF'
   const html = buildDesignArtwork(design, { ...options, svgIdPrefix: `${prefix}-reference` })
   const responsive = options.mobileTypography && !options.preview
-  const mobileHtml = responsive ? buildDesignArtwork(design, { ...options, fontScale: 1.5, logoScale: 1.1, svgIdPrefix: `${prefix}-mobile` }) : ''
+  const mobileHtml = responsive ? buildDesignArtwork(design, { ...options, fontScale: 1.5, logoScale: 1.1, mobileResponsive: true, svgIdPrefix: `${prefix}-mobile` }) : ''
   const artwork = responsive
     ? `<div class="design-artwork-default">${html}</div><div class="design-artwork-mobile">${mobileHtml}</div>`
     : html

@@ -66,47 +66,37 @@ async function main() {
     return body
   }
 
-  const businessRows = JSON.parse(await runQuery('select "id" from public."Negocios";'))
-  const businessIds = businessRows.map((row) => row.id)
-  if (businessIds.length === 0) {
-    console.log('No hay negocios para sincronizar.')
-    return
-  }
+  for (let offset = 0; offset < families.length; offset += batchSize) {
+    const batch = families.slice(offset, offset + batchSize)
+    const familyValues = batch
+      .map((font) => `('GOOGLE', ${sqlString(font.family)}, ${sqlString(font.family)}, ${sqlString(font.family)})`)
+      .join(',\n')
+    await runQuery(`
+      insert into public."FuentesTipograficas" (
+        "proveedor", "claveProveedor", "nombre", "familiaCss"
+      )
+      values ${familyValues}
+      on conflict ("proveedor", "claveProveedor") do update
+        set "nombre" = excluded."nombre",
+            "familiaCss" = excluded."familiaCss",
+            "fechaActualizacion" = now();
+    `)
 
-  for (const businessId of businessIds) {
-    for (let offset = 0; offset < families.length; offset += batchSize) {
-      const batch = families.slice(offset, offset + batchSize)
-      const familyValues = batch
-        .map((font) => `(${sqlString(businessId)}, 'GOOGLE', ${sqlString(font.family)}, ${sqlString(font.family)}, ${sqlString(font.family)})`)
-        .join(',\n')
+    const variantValues = batch
+      .flatMap((font) => font.variants.map((variant) => `(${sqlString(font.family)}, ${variant.weight}, ${sqlString(variant.style)})`))
+      .join(',\n')
+    if (variantValues.length > 0) {
       await runQuery(`
-        insert into public."FuentesTipograficas" (
-          "negocioId", "proveedor", "claveProveedor", "nombre", "familiaCss"
-        )
-        values ${familyValues}
-        on conflict ("negocioId", "proveedor", "claveProveedor") do update
-          set "nombre" = excluded."nombre",
-              "familiaCss" = excluded."familiaCss",
-              "fechaActualizacion" = now();
+        insert into public."VariantesFuentes" ("fuenteId", "peso", "estilo")
+        select fuente."id", catalogo."peso", catalogo."estilo"
+        from (values ${variantValues}) as catalogo("familia", "peso", "estilo")
+        join public."FuentesTipograficas" fuente
+          on fuente."proveedor" = 'GOOGLE'
+          and fuente."claveProveedor" = catalogo."familia"
+        on conflict ("fuenteId", "peso", "estilo") do nothing;
       `)
-
-      const variantValues = batch
-        .flatMap((font) => font.variants.map((variant) => `(${sqlString(businessId)}, ${sqlString(font.family)}, ${variant.weight}, ${sqlString(variant.style)})`))
-        .join(',\n')
-      if (variantValues.length > 0) {
-        await runQuery(`
-          insert into public."VariantesFuentes" ("fuenteId", "peso", "estilo")
-          select fuente."id", catalogo."peso", catalogo."estilo"
-          from (values ${variantValues}) as catalogo("negocioId", "familia", "peso", "estilo")
-          join public."FuentesTipograficas" fuente
-            on fuente."negocioId" = catalogo."negocioId"::uuid
-           and fuente."proveedor" = 'GOOGLE'
-           and fuente."claveProveedor" = catalogo."familia"
-          on conflict ("fuenteId", "peso", "estilo") do nothing;
-        `)
-      }
-      console.log(`${businessId}: ${Math.min(offset + batchSize, families.length)}/${families.length} familias`)
     }
+    console.log(`Catálogo global: ${Math.min(offset + batchSize, families.length)}/${families.length} familias`)
   }
 }
 

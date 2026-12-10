@@ -85,13 +85,22 @@ No se deben crear llamadas a Supabase dentro de `src/ui`.
 
 ### Fuentes de diseños
 
-Las fuentes tipográficas del negocio se modelan como recursos independientes
-del proveedor. `FuentesTipograficas` representa la familia, `VariantesFuentes`
-sus pesos y estilos, y `IdentidadesVisualesNegocios` guarda la selección para
+Las fuentes tipográficas forman un **catálogo global compartido**, independiente
+del negocio y del proveedor. `FuentesTipograficas` representa la familia (sin
+`negocioId`), `VariantesFuentes` sus pesos y estilos, e
+`IdentidadesVisualesNegocios` guarda la selección para
 `Títulos`, `Subtítulos` y `Textos`. Los diseños no seleccionan tipografías:
 reciben la identidad tipográfica del negocio al renderizarse. `DisenosFuentes`
 se conserva como relación histórica del catálogo anterior y no participa en el
 renderizado actual.
+
+Familias y variantes solo se escriben desde un entorno administrativo; los
+clientes únicamente leen fuentes activas. Un negocio nuevo referencia `Space
+Grotesk` e `Inter` del catálogo existente, sin duplicar fuentes ni variantes.
+Las validaciones de identidad y `DisenosFuentes` verifican fuentes globales
+activas, no pertenencia al negocio. El borrado de un negocio no elimina fuentes.
+El parámetro de negocio de `FontRepository.getPage` se conserva por compatibilidad
+del contrato, pero el proveedor ya no filtra el catálogo por negocio.
 
 El proveedor se guarda como un valor estable (`GOOGLE` o `STORAGE`). El
 renderizador recibe un manifiesto común y cada proveedor resuelve su fuente:
@@ -173,10 +182,10 @@ existentes de negocio; no se amplía el acceso anónimo a `Disenos`.
 
 El flujo reutilizable es `CreateDesignFromTemplate -> DesignRepository ->
 SupabaseDesignRepository`. Los documentos son copias independientes: editar una
-plantilla después no cambia diseños existentes. La migración guarda el último
-HTML/CSS anterior en `VersionesDisenos` antes de retirar las columnas, sin
-inventar una conversión automática de HTML a capas JSON. Los diseños históricos
-sin documento conservan un estado de vista previa no disponible.
+plantilla después no cambia diseños existentes. La inicial consolidada crea
+directamente el esquema JSON, sin convertir HTML/CSS ni importar diseños
+históricos. `VersionesDisenos` conserva las columnas históricas para
+compatibilidad del contrato de versiones.
 
 `helpers/designDocument.ts` adapta identidad e inventario a metatags; los datos
 dummy se usan solo cuando no se entrega inventario real (miniaturas). Una lista
@@ -338,6 +347,12 @@ produzca rollback de toda la operación.
 - Todas las tablas de aplicación usan el schema `public`.
 - Los nombres de tablas y columnas se escriben en CamelCase y se citan en SQL
   para conservar las mayúsculas: `public."ProductosServicios"`.
+- El 2026-12-10 se consolidaron explícitamente las 45 migraciones anteriores en
+  `20261210000000_initial_schema.sql`, con datos seleccionados de desarrollo y
+  catálogo global de fuentes. Es una **baseline para un esquema vacío**, no una
+  actualización de una base existente. La inicial rechaza un `public` con tablas.
+  Las bases con historial anterior necesitan un corte controlado y reconciliación
+  administrativa; nunca ejecutar `db push` directamente contra ellas.
 - Las migraciones son archivos SQL inmutables una vez aplicados en remoto.
 - Para cada cambio se crea una migración nueva con timestamp.
 - No se deben modificar ni borrar migraciones que ya estén aplicadas en el
@@ -486,6 +501,17 @@ vista previa, PDF y raster; `selectExportPages` preserva orden y numeración.
 PDF incluye las páginas seleccionadas en un único documento; imagen/redes preparan
 archivos individuales (nunca ZIP), secuencialmente y con límites de memoria. No hay reglas por categoría
 ni activación automática por proporciones; pieza única solo muestra advertencia.
+
+El PDF paginado admite la elección efímera `printTextLayout` (`COMPACT` por
+defecto, también si falta en una selección antigua; `ORIGINAL` conserva el
+formato de plantilla). El modo compacto actúa antes de medir/expandir el texto:
+solo dentro de la lista de contenido seleccionada, los bindings semánticos
+`product`/`service`/`item` de características/descripción se componen en párrafo,
+con interlineado máximo de 1,2 y altura recalculada. No cambia tamaño de letra,
+fuentes, títulos, precios, imágenes ni datos; no se modifican los documentos
+guardados. No afecta imágenes/redes, pieza única ni filas de características
+implementadas como sublistas independientes. Cambiar este modo limpia la
+selección de páginas; miniaturas, preview y descarga comparten la misma salida.
 
 Para imagen/redes, `exportDesignInBrowser` devuelve `IMAGES_READY` con `File[]`,
 sin iniciar descargas ni compartir después del render asíncrono. Un segundo toque

@@ -140,9 +140,10 @@ reservada para el renderer profesional.
 
 ## Documento paginado
 
-Aplicar `20261209090000_paginated_template_exports.sql` antes de guardar estas
-capacidades. Es aditiva: amplía la validación JSON, no cambia RLS ni activa modos
-en plantillas o diseños existentes.
+La validación de estas capacidades está incluida en la inicial consolidada
+`20261210000000_initial_schema.sql`. No activa paginación por categoría ni cambia
+automáticamente los snapshots de los diseños. Para bases existentes, seguir el
+procedimiento de corte de `SUPABASE_MIGRATIONS.md`, no aplicar la inicial encima.
 
 En `/admin/editor`, habilitar **Distribución por páginas** y definir:
 
@@ -156,8 +157,7 @@ En `/admin/editor`, habilitar **Distribución por páginas** y definir:
   del margen del contenido. Se conservan los recortes/coordenadas negativas del
   logo; no se desplaza todo el arte para acomodarlos. Para un membrete con margen,
   activar **Aplicar margen interior también al encabezado** (`headerInset: true`).
-  La migración aditiva `20261209120000_paginated_header_inset.sql` valida el tipo de
-  esta opción sin reescribir configuraciones existentes.
+  La inicial consolidada valida el tipo de esta opción en borradores y snapshots.
 - Destinos digitales paginables y `PAGINATED` entre las composiciones PDF.
   El primer modo PDF sigue siendo el predeterminado; activar la distribución
   lo coloca primero. En imagen/redes se puede elegir también imagen completa.
@@ -175,6 +175,31 @@ Un producto/encabezado demasiado alto, listas multicolumna, rotación/recorte de
 los contenedores de flujo o márgenes que no dejan área útil producen un error
 visible: nunca se recorta un bloque ni se reduce toda la composición a una hoja.
 El pie reserva su altura en todas las páginas aunque solo se pinte en la última.
+
+### Distribución del texto para imprimir
+
+El PDF paginado ofrece dos opciones, independientes de **Páginas por hoja**:
+
+- **Compacto · ahorrar papel** (predeterminado): las características en texto
+  se unen en un párrafo, con interlineado máximo de 1,2. Se conserva el tamaño
+  de letra, la fuente y todos los detalles; se recalculan las alturas **antes**
+  de paginar. Por ejemplo, el menú de seis productos usado en la regresión pasa
+  de cuatro a dos hojas Carta y «Clase 2» acompaña a «Clase 1» en la primera.
+- **Original · conservar espacios**: conserva los saltos de línea y el
+  interlineado de la plantilla, aunque necesite más hojas.
+
+Solo se reformatean los bindings de características/descripción dentro de la
+lista de contenido; no se reescriben encabezado, inventario, documento web,
+personalización ni snapshot. Las sublistas de características conservan su
+geometría. No se promete una cantidad fija de hojas para cualquier plantilla.
+Los productos siguen siendo atómicos: nunca se corta un producto entre páginas
+ni se encoge la letra para hacerlo caber.
+
+La selección temporal `printTextLayout` admite `COMPACT`/`ORIGINAL`, solo en PDF
+paginado; ausente equivale a compacto para selecciones antiguas. Cambiarla vuelve
+a seleccionar todas las páginas para no reutilizar índices obsoletos. Se
+conserva al volver desde preview y aparece en el resumen. No necesita migración
+ni modifica capacidades de plantillas; imagen, redes y pieza única no cambian.
 
 En exportación se conservan cards, pasos y barra inferior. Se agregan miniaturas:
 
@@ -270,12 +295,15 @@ npm run lint
 publicación independiente, copia de documentos publicados, actualización explícita
 y RLS en una base descartable, con rollback.
 
-Con Vite activo, abrir `/tests/browser/designExport.html` ejecuta veintisiete regresiones
+Con Vite activo, abrir `/tests/browser/designExport.html` ejecuta veintinueve regresiones
 de UI con React y el hook real de carga. Usa una respuesta local con la estructura
 de Supabase y no inicia sesión ni toca registros remotos. Verifica que una
 respuesta asíncrona válida muestre las tres tarjetas aun cuando el snapshot del
 diseño esté vacío; comprueba Carta/Tabloide, imagen, redes, preview directo,
 retorno al formulario, errores/reintentos y respuestas tardías de otro diseño.
+El menú de seis productos reproduce las cuatro páginas originales y comprueba
+las dos compactas en Carta, la selección al cambiar de modo y un PDF real de
+dos hojas de 612 × 792 pt, con imágenes de 2550 × 3300 px (300 ppp).
 También comprueba paginación/selección y ejecuta rasterización real: verifica
 archivos de imagen independientes, sus nombres, tipos MIME y dimensiones.
 Con Web Share simulado verifica preparación sin entrega automática, segundo

@@ -1,35 +1,30 @@
--- Disposable database only.
+\set ON_ERROR_STOP on
 begin;
-create role anon;
-create table public."Disenos" ("negocioId" uuid, estado text, modalidad text);
-create table public."RecursosVisualesNegocios" (
-  id integer, "negocioId" uuid, tipo text, estado text
+\ir sql/initialFixture.sql
+\ir sql/businessFixture.sql
+select id from public."crearDisenoDesdePlantilla"(
+  current_setting('test.business1')::uuid, '01a25699-75a0-7592-b78e-970f28857b7f'
 );
-alter table public."Disenos" enable row level security;
-create policy published on public."Disenos" for select to anon
-using (estado = 'ACTIVE' and modalidad in ('DIGITAL', 'BOTH'));
-grant usage on schema public to anon;
-grant select on public."Disenos" to anon;
-alter table public."RecursosVisualesNegocios" enable row level security;
-insert into public."Disenos" values
- ('10000000-0000-0000-0000-000000000001', 'ACTIVE', 'BOTH'),
- ('10000000-0000-0000-0000-000000000002', 'DRAFT', 'DIGITAL'),
- ('10000000-0000-0000-0000-000000000003', 'ACTIVE', 'PHYSICAL');
-insert into public."RecursosVisualesNegocios" values
- (1, '10000000-0000-0000-0000-000000000001', 'LOGO', 'ACTIVE'),
- (2, '10000000-0000-0000-0000-000000000001', 'LOGO', 'DELETED'),
- (3, '10000000-0000-0000-0000-000000000001', 'FOTOGRAFIA', 'ACTIVE'),
- (4, '10000000-0000-0000-0000-000000000002', 'LOGO', 'ACTIVE'),
- (5, '10000000-0000-0000-0000-000000000003', 'LOGO', 'ACTIVE');
-\ir ../supabase/migrations/20261208200000_public_design_brand_logos.sql
+insert into public."RecursosVisualesNegocios" ("negocioId",tipo,estado,url) values
+  (current_setting('test.business1')::uuid,'LOGO','ACTIVE','https://example.test/logo.png'),
+  (current_setting('test.business1')::uuid,'LOGO','DELETED','https://example.test/deleted.png'),
+  (current_setting('test.business1')::uuid,'FOTOGRAFIA','ACTIVE','https://example.test/photo.png'),
+  (current_setting('test.business2')::uuid,'LOGO','ACTIVE','https://example.test/private.png');
 set local role anon;
 do $$
 begin
-  assert (select count(*) = 1 and min(id) = 1 from public."RecursosVisualesNegocios"),
-    'Only active logos of published digital designs must be visible';
-  assert not has_table_privilege('anon', 'public."RecursosVisualesNegocios"', 'INSERT')
-    and not has_table_privilege('anon', 'public."RecursosVisualesNegocios"', 'UPDATE'),
-    'Public logo rendering must not grant write access';
+  assert (select count(*)=1 from public."RecursosVisualesNegocios"), 'Non-public logos/photos leaked';
+  assert (select url='https://example.test/logo.png' from public."RecursosVisualesNegocios");
+  assert (select count(*)=1 from public."Negocios"), 'Public business access is incorrect';
+  assert (select count(*)=1 from public."IdentidadesVisualesNegocios"), 'Public typography access is incorrect';
+  assert (select count(*)=1 from public."DisenosInventario"), 'Public real inventory access is incorrect';
+  assert (select count(*)=28 from public."Bancos"), 'Public payment catalog is inaccessible';
+  begin
+    insert into public."RecursosVisualesNegocios" ("negocioId",tipo,url)
+    values (current_setting('test.business1')::uuid,'LOGO','https://example.test/bad.png');
+    raise exception 'Anonymous resource write succeeded';
+  exception when insufficient_privilege then null;
+  end;
 end;
 $$;
 reset role;

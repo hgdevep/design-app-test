@@ -166,8 +166,7 @@ export class SupabaseDesignRepository implements DesignRepository {
 
     const { data: fonts, error: fontsError } = await supabase
       .from('FuentesTipograficas')
-      .select('id, negocioId, proveedor, claveProveedor, nombre, familiaCss, variantes:VariantesFuentes(id, peso, estilo, formato, rutaStorage)')
-      .eq('negocioId', businessId)
+      .select('id, proveedor, claveProveedor, nombre, familiaCss, variantes:VariantesFuentes(id, peso, estilo, formato, rutaStorage)')
       .eq('estado', 'ACTIVE')
       .in('id', fontIds)
 

@@ -29,6 +29,8 @@ type DesignDocumentOptions = {
   pageLayout?: (document: TemplateDocument) => TemplateDocument[]
   fitInventoryToContainer?: boolean
   canvasSize?: { width: number; height: number }
+  /** Render-only: compact inventory descriptions inside this list for print. */
+  compactInventoryText?: string
 }
 
 /** One mobile composition for BasicEditor, public devices and single-page digital output. */
@@ -126,6 +128,7 @@ export function buildDesignArtwork(design: Design, options: DesignDocumentOption
       pageLayout: options.pageLayout,
       fitInventoryToContainer: options.fitInventoryToContainer,
       canvasSize: options.canvasSize,
+      compactInventoryText: options.compactInventoryText,
     })
   }
   catch (error) {

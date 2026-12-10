@@ -275,18 +275,19 @@ function inventoryContext(data: TemplateData): TemplateData {
 }
 
 /** Bounds expansion so a large inventory cannot freeze the editor. */
-export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData, options: { preserveLogoBindings?: boolean; preserveTextBindings?: boolean; preserveImageBindings?: boolean; measureTextHeight?: (layer: TemplateLayer, availableWidth: number) => number; measureTextSize?: MeasureTemplateText; availableWidth?: number; strictInventory?: boolean; fitInventoryToContainer?: boolean } = {}): RenderTemplateLayer[] {
+export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData, options: { preserveLogoBindings?: boolean; preserveTextBindings?: boolean; preserveImageBindings?: boolean; measureTextHeight?: (layer: TemplateLayer, availableWidth: number) => number; measureTextSize?: MeasureTemplateText; availableWidth?: number; strictInventory?: boolean; fitInventoryToContainer?: boolean; compactInventoryText?: string } = {}): RenderTemplateLayer[] {
   let budget = options.strictInventory ? 20000 : 2000
   const spend = () => {
     if (--budget >= 0) return true
     if (options.strictInventory) throw new Error('Paginación: el inventario supera el límite de complejidad. Divide la exportación.')
     return false
   }
-  const expand = (entries: TemplateLayer[], context: TemplateData, prefix: string, availableWidth: number): RenderTemplateLayer[] => {
+  const expand = (entries: TemplateLayer[], context: TemplateData, prefix: string, availableWidth: number, compactText = false): RenderTemplateLayer[] => {
     const result: RenderTemplateLayer[] = []
     for (const entry of entries) {
       if (!spend()) break
       const layer = { ...entry, id: prefix + entry.id, sourceId: entry.id } as RenderTemplateLayer
+      const compact = compactText || entry.id === options.compactInventoryText
       if (options.fitInventoryToContainer && entry.children && typeof entry.height === 'number') layer.containerHeight = entry.height
       for (const [key, value] of Object.entries(entry)) {
         // Keep logo bindings visible in the authoring canvas. A customer logo
@@ -300,8 +301,17 @@ export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData
       if (entry.fontRole && entry.fontRole !== 'custom') {
         layer.fontFamily = String(templateValue(context, `brand.${entry.fontRole}Font`) ?? entry.fontFamily ?? 'Inter')
       }
+      // Print-only reflow, before measuring: keep all details and the chosen
+      // font size, but do not reserve a widely spaced line per characteristic.
+      // Match semantic bindings, never template IDs, names or business/category.
+      if (compact && entry.type === 'text' && !options.preserveTextBindings
+        && /\{\{\s*(?:product|service|item)\.(?:features|description|characteristics|caracteristicas)\s*\}\}/.test(entry.text ?? '')) {
+        layer.text = (layer.text ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean).join('; ')
+        layer.lineHeight = Math.min(layer.lineHeight ?? 1.2, 1.2)
+        layer.height = 'auto'
+      }
       if (entry.type === 'text' && options.measureTextHeight) {
-        layer.height = Math.max(typeof entry.height === 'number' ? entry.height : 0, options.measureTextHeight(layer, availableWidth))
+        layer.height = Math.max(typeof layer.height === 'number' ? layer.height : 0, options.measureTextHeight(layer, availableWidth))
       }
       if (entry.type === 'repeat' || entry.type === 'list') {
         const sourceItems = repeatItems(entry.source ?? '', context)
@@ -323,7 +333,7 @@ export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData
             product: item, service: item,
             category: isRecord(item) && Array.isArray(item.products) ? item : context.category ?? null,
           }
-          const children = expand(entry.children ?? [], scoped, `${layer.id}:${index}:`, cellWidth)
+          const children = expand(entry.children ?? [], scoped, `${layer.id}:${index}:`, cellWidth, compact)
           if (entry.layout === 'flow') layoutFlow(children, entry.direction ?? 'vertical', Number(entry.itemTemplateGap ?? 8))
           // A saved row height is a minimum, never permission to overlap the
           // following item when real text, nested groups or lists grow.
@@ -344,7 +354,7 @@ export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData
         }
         if (entry.height === 'auto') layer.height = items.length ? rowY + currentRowHeight : 0
       } else if (entry.children) {
-        layer.children = expand(entry.children, context, `${layer.id}:`, typeof entry.width === 'number' ? entry.width : availableWidth)
+        layer.children = expand(entry.children, context, `${layer.id}:`, typeof entry.width === 'number' ? entry.width : availableWidth, compact)
         // Detect against the original blueprint (whose category tag is intact).
         if (isAdaptiveTextGroup(entry)) {
           layer.fitText = true

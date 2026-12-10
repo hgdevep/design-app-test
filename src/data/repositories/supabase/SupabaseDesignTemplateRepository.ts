@@ -8,10 +8,10 @@ const templateSelect = '*, exportacion:DisenosPlantillasExportacionConfiguracion
 
 function persistenceError(error: { message: string; code?: string }): Error {
   if (error.code === 'PGRST202' || error.code === 'PGRST200') {
-    return new Error('Revisa las migraciones del editor, incluida 20261208220000_template_export_configuration.sql para guardar las opciones de exportación.')
+    return new Error('Revisa el esquema de plantillas y exportación siguiendo docs/SUPABASE_MIGRATIONS.md. No apliques la inicial sobre una base existente.')
   }
   if (error.code === '42P01' || error.code === 'PGRST205') {
-    return new Error('Falta aplicar una migración del catálogo, incluida 20261208220000_template_export_configuration.sql. Puedes seguir trabajando y descargar el JSON.')
+    return new Error('El esquema del catálogo no está preparado. Revisa docs/SUPABASE_MIGRATIONS.md. Puedes seguir trabajando y descargar el JSON.')
   }
   return new Error(`No se pudo acceder al catálogo de plantillas: ${error.message}`)
 }

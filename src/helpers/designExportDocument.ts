@@ -33,6 +33,7 @@ export function buildExportPages(design: Design, products: Item[], configuration
   const margin = Math.max(isPrint ? settings.marginMm : settings.marginPx, print?.safeZoneMm ?? 0)
   const options = { ...branding, products, fonts, typography, useBusinessBranding: true }
   const artwork = buildDesignArtwork(design, { ...options, svgIdPrefix: 'export-pages',
+    compactInventoryText: isPrint && configuration.printTextLayout !== 'ORIGINAL' ? settings.contentLayerId : undefined,
     pageLayout: (document) => paginateTemplate(document, settings, piece.width, piece.height, margin) })
   const svgs = artwork.match(/<svg\b[\s\S]*?<\/svg>/g)
   if (!svgs?.length) throw new Error('No se pudo componer el documento paginado.')

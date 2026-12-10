@@ -30,6 +30,8 @@ export interface DesignExportConfiguration {
   pages?: number[]
   /** PDF-only N-up placement, applied after logical page selection. Omitted = 1. */
   pagesPerSheet?: 1 | 2 | 4
+  /** Paginated PDF only. Compact paragraphs save paper without shrinking fonts. Omitted = COMPACT. */
+  printTextLayout?: 'COMPACT' | 'ORIGINAL'
 }
 
 export interface DesignExportOption {

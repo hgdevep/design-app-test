@@ -9,6 +9,7 @@ import { createPublishedTemplatePreview } from '../src/helpers/templatePublicati
 import { decorativeHeaderDocument, decorativeHeaderSettings } from './fixtures/decorativeHeader.mjs'
 import { renderTemplateDocument } from '../src/helpers/templateRenderer.ts'
 import { paginateTemplate } from '../src/helpers/templatePagination.ts'
+import { compactPrintDocument, compactPrintPagination, compactPrintProducts } from './fixtures/compactPrint.mjs'
 
 const capabilities = () => ({
   version: 1, print: { ...createPrintConfiguration(), layouts: ['PAGINATED', 'SINGLE_PAGE'] },
@@ -21,6 +22,72 @@ const design = (c = capabilities()) => ({
 })
 const branding = { fonts: [], typography: {}, colors: ['#222222'], businessName: 'Marca real', logoUrl: null }
 const pages = (d, c, products = paginatedProducts) => buildExportPages(d, products, c, [], undefined, branding)
+const pageText = (page) => [...page.html.matchAll(/<tspan[^>]*>([\s\S]*?)<\/tspan>/g)].map((match) => match[1]).join(' ').replace(/\s+/g, ' ')
+
+test('Letter menu compacts four pages into two, with Clase 2 on the first and no missing details or font shrinking', () => {
+  const c = capabilities()
+  c.pagination = compactPrintPagination
+  c.print.sizes.presets.push({ id: 'LETTER', name: 'Carta', width: 215.9, height: 279.4 })
+  const d = { ...design(c), document: structuredClone(compactPrintDocument) }
+  const before = structuredClone({ d, products: compactPrintProducts })
+  const selected = { ...createExportConfiguration(c, 'PRINT_PDF'), sizeId: 'LETTER', width: 215.9, height: 279.4 }
+  const original = pages(d, { ...selected, printTextLayout: 'ORIGINAL' }, compactPrintProducts)
+  const compact = pages(d, selected, compactPrintProducts)
+  assert.equal(original.length, 4)
+  assert.equal(compact.length, 2)
+  assert.match(pageText(compact[0]), /Clase 1/)
+  assert.match(pageText(compact[0]), /Clase 2/)
+  assert.doesNotMatch(pageText(original[0]), /Clase 2/)
+  for (const product of compactPrintProducts) {
+    const matchingPages = compact.filter((page) => pageText(page).includes(product.name))
+    assert.equal(matchingPages.length, 1, product.name)
+    for (const feature of product.characteristics) assert.ok(pageText(matchingPages[0]).includes(feature.text), feature.text)
+  }
+  for (const composed of [compact, original]) {
+    assert.ok(composed.every((page) => page.width === 215.9 && page.height === 279.4))
+    assert.match(composed[0].html, /font-size="25"/)
+    assert.match(composed[0].html, /font-size="43.4"/)
+  }
+  assert.deepEqual({ d, products: compactPrintProducts }, before)
+  // Old sessionStorage selections benefit from the corrected default too.
+  assert.equal(pages(d, { ...selected, printTextLayout: undefined }, compactPrintProducts).length, 2)
+})
+
+test('compact print is validated and never leaks into single-piece, image or social output', () => {
+  const c = capabilities()
+  const selected = createExportConfiguration(c, 'PRINT_PDF')
+  assert.equal(selected.printTextLayout, 'COMPACT')
+  for (const value of [undefined, 'COMPACT', 'ORIGINAL']) assert.ok(validateExportConfiguration({ ...selected, printTextLayout: value }, c))
+  for (const value of ['anything', null, true, 1]) assert.equal(validateExportConfiguration({ ...selected, printTextLayout: value }, c), false)
+  for (const target of ['IMAGE', 'SOCIAL']) {
+    const digital = createExportConfiguration(c, target)
+    assert.equal(digital.printTextLayout, undefined)
+    assert.equal(validateExportConfiguration({ ...digital, printTextLayout: 'COMPACT' }, c), false)
+  }
+  assert.equal(validateExportConfiguration({ ...selected, composition: 'SINGLE_PAGE' }, c), false)
+  assert.equal(validateExportConfiguration({ ...selected, composition: 'SINGLE_PAGE', printTextLayout: undefined }, c), true)
+})
+
+test('compact text reflows only bound inventory details inside the content list, before height measurement', () => {
+  const document = structuredClone(compactPrintDocument)
+  document.layers[1] = { ...document.layers[1], type: 'text', text: '{{product.features}}', fontSize: 20, lineHeight: 2 }
+  let expanded
+  renderTemplateDocument(document, {
+    product: { features: 'Encabezado\nNo cambiar', productWithCategories: [{ title: 'Categoría', products: [{ title: 'Producto', features: 'Uno\nDos\nTres' }] }] },
+  }, {
+    compactInventoryText: 'product-categories',
+    pageLayout: (doc) => { expanded = doc; return [doc] },
+  })
+  const all = (layers) => layers.flatMap((layer) => [layer, ...all(layer.children ?? [])])
+  const features = all(expanded.layers).find((layer) => layer.sourceId === 'product-features')
+  assert.equal(features.text, 'Uno; Dos; Tres')
+  assert.equal(features.lineHeight, 1.2)
+  assert.equal(features.fontSize, 25)
+  assert.ok(features.height < 3 * 25 * 2)
+  assert.equal(expanded.layers[1].text, 'Encabezado\nNo cambiar')
+  assert.equal(expanded.layers[1].lineHeight, 2)
+  assert.equal(document.layers[4].children[1].children[0].children[0].children[1].text, '{{product.features}}')
+})
 
 test('paginated exports apply the template product maximum before composing pages', () => {
   const d = design()

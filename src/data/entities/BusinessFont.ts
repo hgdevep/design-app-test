@@ -11,7 +11,6 @@ export interface BusinessFontVariant {
 
 export interface BusinessFont {
   id: string
-  businessId: string
   provider: BusinessFontProvider
   providerKey: string
   name: string

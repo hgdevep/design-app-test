@@ -215,7 +215,8 @@ function ExportLoadingSkeleton() {
 function ConfigurationFields({ configuration: config, capabilities, onChange }: { configuration: DesignExportConfiguration; capabilities: TemplateExportConfiguration; onChange: (value: DesignExportConfiguration) => void }) {
   const update = (change: Partial<DesignExportConfiguration>) => onChange({ ...config, ...change,
     pages: change.pagesPerSheet !== undefined ? config.pages : undefined,
-    ...(change.composition ? { pagesPerSheet: change.composition === 'PAGINATED' ? config.pagesPerSheet : 1 as const } : {}),
+    ...(change.composition ? { pagesPerSheet: change.composition === 'PAGINATED' ? config.pagesPerSheet : 1 as const,
+      printTextLayout: config.target === 'PRINT_PDF' && change.composition === 'PAGINATED' ? config.printTextLayout ?? 'COMPACT' : undefined } : {}),
     ...(change.composition === 'PAGINATED' ? { shape: 'RECTANGLE' as const } : {}) })
   const print = capabilities.print
   if (config.target === 'SOCIAL') return <section className="mt-8">
@@ -234,6 +235,10 @@ function ConfigurationFields({ configuration: config, capabilities, onChange }: 
   return <section className="mt-8 grid gap-6">
     {config.target === 'PRINT_PDF' && print && <>
       {print.layouts.length > 1 && <OptionCards label="Composición" value={config.composition} onChange={(composition) => update({ composition: composition as typeof config.composition })} options={print.layouts.map((layout) => [layout, layout === 'SINGLE_PAGE' ? 'Pieza única · un diseño en el PDF' : layout === 'PAGINATED' ? 'Documento paginado' : 'Repetible · llenar una hoja'])} />}
+      {config.composition === 'PAGINATED' && <div className="grid gap-3">
+        <OptionCards label="Distribución del texto" value={config.printTextLayout ?? 'COMPACT'} onChange={(printTextLayout) => update({ printTextLayout: printTextLayout as 'COMPACT' | 'ORIGINAL' })} options={[['COMPACT', 'Compacto · ahorrar papel'], ['ORIGINAL', 'Original · conservar espacios']]} />
+        <p className="text-sm leading-6 text-muted">Compacto reúne las características en un párrafo y reduce el interlineado, sin cambiar el tamaño de letra. Cada producto se mantiene completo en una página. Original conserva los saltos de línea y espacios de la plantilla.</p>
+      </div>}
       {config.composition === 'PAGINATED' && <OptionCards label="Páginas por hoja" value={String(config.pagesPerSheet ?? 1)} onChange={(count) => update({ pagesPerSheet: Number(count) as 1 | 2 | 4 })} options={[['1', '1 página por hoja'], ['2', '2 páginas por hoja'], ['4', '4 páginas por hoja']]} />}
       {print.orientations.length > 1 && config.width !== config.height && <OptionCards label="Orientación" value={config.orientation} onChange={(orientation) => update({ orientation: orientation as typeof config.orientation })} options={print.orientations.map((orientation) => [orientation, { ORIGINAL: 'Conservar medidas', PORTRAIT: 'Vertical', LANDSCAPE: 'Horizontal' }[orientation]])} />}
       {config.composition !== 'PAGINATED' && print.shapes.length > 1 && <OptionCards label="Forma" value={config.shape} onChange={(shape) => update({ shape: shape as typeof config.shape })} options={print.shapes.map((shape) => [shape, { RECTANGLE: 'Rectangular', SQUARE: 'Cuadrada', CIRCLE: 'Circular', ROUNDED: 'Redondeada' }[shape]])} />}
@@ -303,6 +308,7 @@ export function ExportSummary({ configuration: config, capabilities, pageCount }
     <h3 className="font-semibold">Resumen de salida</h3>
     <p className="mt-3 text-sm">{sheet ? `${sheet.width} × ${sheet.height} mm por hoja` : `${size.width} × ${size.height} ${config.target === 'PRINT_PDF' ? 'mm terminados' : 'px'}`} · {config.target === 'PRINT_PDF' ? 'Descarga directa de PDF' : config.imageFormat}</p>
     {config.target === 'PRINT_PDF' && <p className="mt-2 text-sm text-muted">{config.composition === 'REPEATED_GRID' ? `${getExportGrid(config, capabilities).count} piezas en una hoja` : config.composition === 'PAGINATED' ? 'Documento multipágina' : 'Una pieza en una página'} · {config.cropMarks ? 'Con marcas de corte' : 'Sin marcas de corte'}</p>}
+    {config.target === 'PRINT_PDF' && config.composition === 'PAGINATED' && <p className="mt-2 text-sm text-muted">Texto: {config.printTextLayout === 'ORIGINAL' ? 'original · conservar espacios' : 'compacto · ahorrar papel'}</p>}
     {config.target === 'PRINT_PDF' && <p className="mt-2 text-sm text-muted">Hojas fijadas dentro del archivo, sin diálogo de impresión. PDF de imágenes a {capabilities.print!.rasterDpi} ppp en RGB; el texto no es seleccionable.</p>}
     {sheet && <>
       <p className="mt-2 text-sm">{pageCount !== undefined ? `${pageCount} ${pageCount === 1 ? 'página seleccionada' : 'páginas seleccionadas'} · ${Math.ceil(pageCount / count)} ${Math.ceil(pageCount / count) === 1 ? 'hoja' : 'hojas'} · ` : ''}{count} páginas por hoja</p>

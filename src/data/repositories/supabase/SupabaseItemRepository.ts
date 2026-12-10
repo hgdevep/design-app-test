@@ -122,26 +122,27 @@ export class SupabaseItemRepository implements ItemRepository {
     const current = await this.getById(input.negocioId, input.id)
     if (!current) throw new Error('No se encontró el producto o servicio')
 
-    const categoryId = input.categoria === undefined
-      ? current.categoriaId
-      : await this.ensureCategory(input.negocioId, current.tipo, input.categoria)
-    const { error } = await supabase
-      .from('ProductosServicios')
-      .update({
-        categoriaId: categoryId,
-        nombre: normalize(input.name ?? current.name),
-        precio: input.price ?? current.price,
-        moneda: input.currency ?? current.currency,
-      })
-      .eq('id', input.id)
-      .eq('negocioId', input.negocioId)
-      .eq('estado', 'ACTIVE')
-    if (error) throw error
+    const changes: Partial<Pick<ItemSupabaseRow, 'categoriaId' | 'nombre' | 'precio' | 'moneda'>> = {}
+    if (input.categoria !== undefined) {
+      changes.categoriaId = await this.ensureCategory(input.negocioId, current.tipo, input.categoria)
+    }
+    if (input.name !== undefined) changes.nombre = normalize(input.name)
+    if (input.price !== undefined) changes.precio = input.price
+    if (input.currency !== undefined) changes.moneda = input.currency
 
-    await this.replaceCharacteristics(
-      input.id,
-      input.characteristics ?? current.characteristics.map((characteristic) => characteristic.text),
-    )
+    if (Object.keys(changes).length > 0) {
+      const { error } = await supabase
+        .from('ProductosServicios')
+        .update(changes)
+        .eq('id', input.id)
+        .eq('negocioId', input.negocioId)
+        .eq('estado', 'ACTIVE')
+      if (error) throw error
+    }
+
+    if (input.characteristics !== undefined) {
+      await this.replaceCharacteristics(input.id, input.characteristics)
+    }
 
     const updated = await this.getById(input.negocioId, input.id)
     if (!updated) throw new Error('No se pudo recuperar el producto actualizado')

@@ -57,6 +57,7 @@ export function createExportConfiguration(capabilities: TemplateExportConfigurat
     orientation: capabilities.print?.orientations[0] ?? 'ORIGINAL', shape: target === 'PRINT_PDF' && capabilities.print?.layouts[0] !== 'PAGINATED' ? capabilities.print?.shapes[0] ?? 'RECTANGLE' : 'RECTANGLE',
     cropMarks: capabilities.print?.cropMarks === 'REQUIRED', sheetSizeId: capabilities.print?.sheet.sizes[0]?.id ?? '',
     imageFormat: capabilities.image?.formats[0] ?? 'PNG', socialProfileId: profile.id,
+    ...(target === 'PRINT_PDF' && capabilities.print?.layouts[0] === 'PAGINATED' ? { printTextLayout: 'COMPACT' as const } : {}),
   }
 }
 
@@ -92,6 +93,8 @@ export function validateExportConfiguration(value: unknown, capabilities: Templa
   if (!value || typeof value !== 'object') return false
   const config = value as DesignExportConfiguration
   if (config.version !== 1 || !['PRINT_PDF', 'IMAGE', 'SOCIAL'].includes(config.target)) return false
+  if (config.printTextLayout !== undefined && (!['COMPACT', 'ORIGINAL'].includes(config.printTextLayout)
+    || config.target !== 'PRINT_PDF' || config.composition !== 'PAGINATED')) return false
   if (config.pagesPerSheet !== undefined && (![1, 2, 4].includes(config.pagesPerSheet)
     || (config.pagesPerSheet !== 1 && (config.target !== 'PRINT_PDF' || config.composition !== 'PAGINATED')))) return false
   if (config.pages !== undefined && (!Array.isArray(config.pages) || config.pages.length < 1 || config.pages.length > 100

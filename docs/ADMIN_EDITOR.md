@@ -8,7 +8,7 @@ independientes de ese editor para poder reutilizarlos en futuros editores.
 ## Activación
 
 Aplicar las migraciones del editor hasta
-`supabase/migrations/20261208220000_template_export_configuration.sql` siguiendo
+`supabase/migrations/20261210000000_initial_schema.sql` (solo en una base vacía) siguiendo
 `SUPABASE_MIGRATIONS.md`. El frontend no ejecuta SQL ni usa claves administrativas.
 Mientras falta la migración se puede editar, importar/exportar JSON y descargar PNG.
 
@@ -69,8 +69,8 @@ vínculo a los colores de marca y restauración del color original. Se aplica al
 alfa de la imagen sin modificar el SVG remoto, conservando transparencias y
 opacidad, tanto en Konva/PNG como en el SVG final/exportaciones.
 
-`20261209130000_add_cinzel_decorative_font.sql` agrega **Cinzel Decorative** al
-catálogo de negocios actuales y futuros, con sus pesos Google Fonts 400/700/900.
+La inicial consolidada incluye **Cinzel Decorative** en el catálogo global,
+con sus pesos Google Fonts 400/700/900.
 El editor pide los pesos disponibles de cada familia, no variantes inexistentes.
 
 Regresión local sin Supabase: `npm run test:editor` y, con Vite activo,
@@ -85,8 +85,8 @@ completo ni se cargan las fuentes de los resultados: solo las elegidas.
 Permiten usar flechas, Enter y Escape y muestran errores de consulta.
 
 En **edición**, «Subir imagen fija a Storage» carga el archivo al bucket público
-`design-template-assets` y guarda su URL en `src`. Requiere la migración
-`20261208150000_design_template_assets_storage.sql`. El bucket acepta PNG,
+`design-template-assets` y guarda su URL en `src`. El bucket y sus políticas
+forman parte de la inicial consolidada. El bucket acepta PNG,
 JPEG, WebP y SVG hasta 5 MB; por tratarse de un editor sin autenticación,
 permite inserciones anónimas únicamente en ese bucket. No concede borrado ni
 sobrescritura. En **vista previa** las imágenes siguen siendo data URLs locales
@@ -94,9 +94,9 @@ en `sampleData`, sin subir archivos a Storage.
 
 ## Configuración y publicación
 
-Aplicar `20261208170000_template_configuration_and_publication.sql` y
-`20261208180000_shared_category_template_inventory.sql` además de
-las migraciones previas del editor y su bucket de imágenes.
+El esquema de configuración, publicación, catálogo compartido y Storage está
+incluido en `20261210000000_initial_schema.sql`. Es una baseline para una base
+vacía: para un desarrollo existente, seguir `SUPABASE_MIGRATIONS.md`.
 
 - `DisenosPlantillas.modalidad` y `Disenos.modalidad`: `PHYSICAL`, `DIGITAL`, `BOTH`.
   `Disenos` ya tenía esta columna; se reutiliza.
@@ -207,20 +207,15 @@ Ya no existe `plantillaId`. La columna `categoria` sigue siendo la agrupación
 comercial del producto/servicio (por ejemplo, Hamburguesas o Perros calientes),
 no la categoría de diseño.
 
-La migración `20261208180000_shared_category_template_inventory.sql`:
+La inicial consolidada crea directamente la relación e índices por categoría.
+Por selección explícita de los datos a conservar, este catálogo compartido
+inicia **vacío**: no genera productos dummy nuevos ni importa los históricos.
+Los datos de prueba y el snapshot de la plantilla conservada permanecen dentro
+de esa plantilla. Cargar ejemplos al catálogo compartido es una operación
+administrativa posterior, no parte del autoguardado.
 
-- Migra filas existentes a la categoría de su antigua plantilla.
-- Conserva las filas históricas; si varias plantillas tenían el mismo artículo,
-  deja activo el más reciente y archiva los duplicados.
-- Elimina la relación con plantillas y crea índices por categoría.
-- Crea productos y servicios con precios y características para todas las
-  categorías activas, incluso si aún no tienen plantillas. Usa ejemplos de
-  comida para menús/listas/habladores, de catálogo para catálogos/etiquetas,
-  corporativos para presentaciones/tarjetas/folletos, promociones para
-  flyers/banners/redes y ejemplos generales para otras categorías.
-- No duplica ni sobrescribe artículos existentes al volver a ejecutarse.
-- Deja acceso de lectura al editor, sin permitir que los cambios de preview
-  alteren el catálogo compartido.
+El editor mantiene acceso de lectura al catálogo, sin permitir que los cambios
+de preview lo alteren.
 
 El editor consulta automáticamente al abrir una plantilla, cambiar categoría o
 modificar el tipo de inventario/elemento único. Filtra productos, servicios o
@@ -501,8 +496,7 @@ cambiar el lienzo web. Selecciona una lista vertical de primer nivel y asigna
 las demás capas visibles al encabezado/pie; el fondo `background` se repite.
 Configura sus repeticiones, márgenes en mm/px y salidas imagen/redes. PDF permite
 `PAGINATED` junto a pieza única y hoja repetible. No se activa automáticamente
-por altura ni categoría. Requiere la migración
-`20261209090000_paginated_template_exports.sql`.
+por altura ni categoría. Su validación está incluida en la inicial consolidada.
 Publicar valida las referencias de capa para evitar omitir arte. Bloques muy
 altos o flujos complejos incompatibles se rechazan al componer con el inventario
 real. Véase `TEMPLATE_EXPORT.md` para alcance y límites.

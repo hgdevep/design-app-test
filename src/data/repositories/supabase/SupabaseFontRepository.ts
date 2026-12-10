@@ -3,17 +3,17 @@ import { BusinessProfileMapper, type BusinessFontSupabaseRow } from '@/data/mapp
 import type { BusinessFont } from '@/data/entities/BusinessFont'
 import type { FontPage, FontRepository } from '@/data/repositories/FontRepository'
 
-const fontSelect = 'id, negocioId, proveedor, claveProveedor, nombre, familiaCss, variantes:VariantesFuentes(id, peso, estilo, formato, rutaStorage)'
+const fontSelect = 'id, proveedor, claveProveedor, nombre, familiaCss, variantes:VariantesFuentes(id, peso, estilo, formato, rutaStorage)'
 
 export class SupabaseFontRepository implements FontRepository {
-  async getPage(businessId: string, search: string, page: number, pageSize: number): Promise<FontPage> {
+  // Keep the repository contract compatible; the catalog no longer belongs to a business.
+  async getPage(_businessId: string, search: string, page: number, pageSize: number): Promise<FontPage> {
     const normalizedSearch = search.trim()
     const from = page * pageSize
     const to = from + pageSize - 1
     let query = supabase
       .from('FuentesTipograficas')
       .select(fontSelect, { count: 'exact' })
-      .eq('negocioId', businessId)
       .eq('estado', 'ACTIVE')
       .eq('proveedor', 'GOOGLE')
       .order('nombre')

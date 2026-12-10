@@ -131,6 +131,14 @@ The list and detail scroll independently below the persistent sheet header.
 
 ## Export progress
 
+Paginated PDF settings include **Distribución del texto**, with the existing
+option-card style: **Compacto · ahorrar papel** (default) and **Original ·
+conservar espacios**. Explain that compact joins inventory characteristics into
+a paragraph and reduces line spacing without changing font size; products stay
+complete on a page. This is separate from **Páginas por hoja**, which reduces
+whole pages. Do not describe compact as “one page” or promise a fixed page count.
+Show the selected text layout in the export/preview summary.
+
 Long exports reuse `LoadingBackdrop` with a readable stage/page label and an
 optional **Cancelar exportación** button in the existing paper/ink tokens.
 Cancellation stops the operation without success navigation or a partial download;

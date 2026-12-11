@@ -1,4 +1,5 @@
 import type { Design, DesignDocumentMiniatures } from '@/data/entities/Design'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Item } from '@/data/entities/Item'
 import type { DesignInventoryQuery, DesignRepository } from '@/data/repositories/DesignRepository'
 import { supabase } from '@/data/config/supabase/SupabaseConfig'
@@ -14,9 +15,11 @@ const designViewSelect = '*, categoria:CategoriasDisenos(id, slug, nombre), esta
 const designSelect = `${designViewSelect}, inventario:DisenosInventario(productoServicioId, orden, estado)`
 
 export class SupabaseDesignRepository implements DesignRepository {
+  constructor(private readonly client: SupabaseClient = supabase) {}
+
   async getPublishedTemplateExportConfiguration(templateId: string): Promise<TemplateExportConfiguration | null> {
     if (!templateId) return null
-    const { data: configurationResult, error: configurationError } = await supabase
+    const { data: configurationResult, error: configurationError } = await this.client
       .from('DisenosPlantillasExportacionConfiguracion')
       .select('configuracion')
       .eq('disenoPlantillaId', templateId)
@@ -28,7 +31,7 @@ export class SupabaseDesignRepository implements DesignRepository {
     catch (error) { throw new Error('La configuración publicada de la plantilla no es válida.', { cause: error }) }
   }
   async refreshExportConfiguration(businessId: string, designId: string): Promise<Design> {
-    const { error } = await supabase.rpc('actualizarExportacionDisenoDesdePlantilla', {
+    const { error } = await this.client.rpc('actualizarExportacionDisenoDesdePlantilla', {
       p_negocio_id: businessId, p_diseno_id: designId,
     })
     if (error) throw new Error('No se pudo actualizar. Publica primero la configuración de exportación en /admin/editor.', { cause: error })
@@ -37,7 +40,7 @@ export class SupabaseDesignRepository implements DesignRepository {
     return design
   }
   async saveDocument(businessId: string, designId: string, document: NonNullable<Design['document']>, documentMiniatures?: DesignDocumentMiniatures): Promise<void> {
-    const { error } = await supabase.from('Disenos')
+    const { error } = await this.client.from('Disenos')
       .update({ documento: document, ...(documentMiniatures ? { documentoMiniaturas: documentMiniatures } : {}), fechaActualizacion: new Date().toISOString() })
       .eq('negocioId', businessId).eq('id', designId).neq('estado', 'DELETED')
       .select('id').single()
@@ -45,11 +48,11 @@ export class SupabaseDesignRepository implements DesignRepository {
   }
 
   getInventory(input: DesignInventoryQuery): Promise<Item[]> {
-    return loadDesignInventory(supabase, input)
+    return loadDesignInventory(this.client, input)
   }
 
   async createFromTemplate(businessId: string, templateId: string): Promise<Design> {
-    const { data, error } = await supabase.rpc('crearDisenoDesdePlantilla', {
+    const { data, error } = await this.client.rpc('crearDisenoDesdePlantilla', {
       p_negocio_id: businessId, p_plantilla_id: templateId,
     }).single()
     if (error) throw new Error('No se pudo crear el diseño desde la plantilla publicada.', { cause: error })
@@ -64,7 +67,7 @@ export class SupabaseDesignRepository implements DesignRepository {
   }
 
   async getAll(businessId: string): Promise<Design[]> {
-    const { data, error } = await supabase
+    const { data, error } = await this.client
       .from('Disenos')
       .select(designSelect)
       .eq('negocioId', businessId)
@@ -76,7 +79,7 @@ export class SupabaseDesignRepository implements DesignRepository {
   }
 
   async getRecent(businessId: string, limit: number): Promise<Design[]> {
-    const { data, error } = await supabase
+    const { data, error } = await this.client
       .from('Disenos')
       .select(designSelect)
       .eq('negocioId', businessId)
@@ -89,7 +92,7 @@ export class SupabaseDesignRepository implements DesignRepository {
   }
 
   async getById(businessId: string, id: string): Promise<Design | null> {
-    const { data, error } = await supabase
+    const { data, error } = await this.client
       .from('Disenos')
       .select(designViewSelect)
       .eq('negocioId', businessId)
@@ -102,7 +105,7 @@ export class SupabaseDesignRepository implements DesignRepository {
   }
 
   async getByPublicCode(code: string): Promise<Design | null> {
-    const { data, error } = await supabase
+    const { data, error } = await this.client
       .from('Disenos')
       .select(designViewSelect)
       .eq('codigoPublico', code)
@@ -114,14 +117,14 @@ export class SupabaseDesignRepository implements DesignRepository {
   }
 
   async getPublicBranding(businessId: string): Promise<PublicDesignBranding> {
-    const { data: business, error: businessError } = await supabase
+    const { data: business, error: businessError } = await this.client
       .from('Negocios')
       .select('nombre')
       .eq('id', businessId)
       .maybeSingle()
     if (businessError) throw businessError
 
-    const { data: visual, error: visualError } = await supabase
+    const { data: visual, error: visualError } = await this.client
       .from('IdentidadesVisualesNegocios')
       .select('colorPrincipal, colorSecundario, colorAdicional, fuenteTitulosId, fuenteSubtitulosId, fuenteTextosId')
       .eq('negocioId', businessId)
@@ -129,7 +132,7 @@ export class SupabaseDesignRepository implements DesignRepository {
 
     if (visualError) throw visualError
 
-    const { data: businessColors, error: colorsError } = await supabase
+    const { data: businessColors, error: colorsError } = await this.client
       .from('ColoresIdentidadVisualNegocios')
       .select('color, orden')
       .eq('negocioId', businessId)
@@ -137,7 +140,7 @@ export class SupabaseDesignRepository implements DesignRepository {
 
     if (colorsError) throw colorsError
 
-    const { data: logos, error: logoError } = await supabase
+    const { data: logos, error: logoError } = await this.client
       .from('RecursosVisualesNegocios')
       .select('url, esPrincipal, orden')
       .eq('negocioId', businessId)
@@ -164,7 +167,7 @@ export class SupabaseDesignRepository implements DesignRepository {
       }
     }
 
-    const { data: fonts, error: fontsError } = await supabase
+    const { data: fonts, error: fontsError } = await this.client
       .from('FuentesTipograficas')
       .select('id, proveedor, claveProveedor, nombre, familiaCss, variantes:VariantesFuentes(id, peso, estilo, formato, rutaStorage)')
       .eq('estado', 'ACTIVE')
@@ -188,7 +191,7 @@ export class SupabaseDesignRepository implements DesignRepository {
   }
 
   async recordPublicEvent(code: string, type: 'VIEW' | 'SHARE' | 'CTA_CLICK'): Promise<void> {
-    const { data: design, error: designError } = await supabase
+    const { data: design, error: designError } = await this.client
       .from('Disenos')
       .select('id')
       .eq('codigoPublico', code)
@@ -198,7 +201,7 @@ export class SupabaseDesignRepository implements DesignRepository {
     if (designError) throw designError
     if (!design) return
 
-    const { data: stats, error: statsError } = await supabase
+    const { data: stats, error: statsError } = await this.client
       .from('EstadisticasDisenos')
       .select('id, visualizacionesTotal, visitantesUnicos, clicsTotal, compartidosTotal')
       .eq('disenoId', design.id)
@@ -212,7 +215,7 @@ export class SupabaseDesignRepository implements DesignRepository {
       clicsTotal: type === 'CTA_CLICK' ? 1 : 0,
       compartidosTotal: type === 'SHARE' ? 1 : 0,
     }
-    const { error: updateError } = await supabase
+    const { error: updateError } = await this.client
       .from('EstadisticasDisenos')
       .update({
         visualizacionesTotal: Number(stats.visualizacionesTotal) + increments.visualizacionesTotal,
@@ -224,21 +227,21 @@ export class SupabaseDesignRepository implements DesignRepository {
       .eq('id', stats.id)
     if (updateError) throw updateError
 
-    const { error: eventError } = await supabase
+    const { error: eventError } = await this.client
       .from('EventosDisenos')
       .insert({ disenoId: design.id, tipo: type })
     if (eventError) throw eventError
   }
 
   async saveInventory(designId: string, businessId: string, items: Item[]): Promise<void> {
-    const { error: updateError } = await supabase
+    const { error: updateError } = await this.client
       .from('DisenosInventario')
       .update({ estado: 'DELETED' })
       .eq('disenoId', designId)
     if (updateError) throw updateError
 
     if (items.length > 0) {
-      const { error: upsertError } = await supabase
+      const { error: upsertError } = await this.client
         .from('DisenosInventario')
         .upsert(items.map((item, index) => ({
           disenoId: designId,
@@ -249,7 +252,7 @@ export class SupabaseDesignRepository implements DesignRepository {
       if (upsertError) throw upsertError
     }
 
-    const { error: designError } = await supabase
+    const { error: designError } = await this.client
       .from('Disenos')
       .update({ tieneInventario: items.length > 0 })
       .eq('id', designId)
@@ -258,7 +261,7 @@ export class SupabaseDesignRepository implements DesignRepository {
   }
 
   async savePaymentMethodsVisibility(designId: string, businessId: string, visible: boolean): Promise<void> {
-    const { error } = await supabase.from('Disenos')
+    const { error } = await this.client.from('Disenos')
       .update({ mostrarMetodosPagos: visible })
       .eq('id', designId)
       .eq('negocioId', businessId)
@@ -266,7 +269,7 @@ export class SupabaseDesignRepository implements DesignRepository {
   }
 
   async delete(designId: string, businessId: string): Promise<void> {
-    const { error } = await supabase
+    const { error } = await this.client
       .from('Disenos')
       .update({ estado: 'DELETED' })
       .eq('id', designId)

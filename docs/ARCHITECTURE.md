@@ -261,6 +261,16 @@ un diseño `ACTIVE` de modalidad `DIGITAL` o `BOTH`, sin ampliar escritura ni
 exponer fotos/logos eliminados. `useFetch` oculta datos de otra clave durante
 una recarga para no mezclar identidad ni inventario entre diseños.
 
+La ruta pública `/v/:codigo` usa `publicSupabase`, un cliente anónimo separado
+sin persistencia, refresco de sesión ni detección de credenciales en la URL.
+Diseño, inventario, marca, pagos y métricas usan ese mismo cliente. No heredan
+la sesión privada del visitante: las políticas de cuentas autenticadas de otro
+negocio pueden ocultar un diseño que sí es público para `anon`. El cliente
+privado y su sesión permanecen intactos. Esto no amplía RLS ni publica diseños
+inactivos, eliminados o de modalidad exclusivamente impresa.
+`tests/publicDesignAccess.test.mjs` reproduce el caso con el SDK real y comprueba
+que ninguna consulta pública envía el token privado.
+
 ### BasicEditor de cuenta
 
 `src/ui/pages/BasicEditor/BasicEditor.tsx` es el editor básico móvil, autenticado,

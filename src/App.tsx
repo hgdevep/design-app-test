@@ -72,6 +72,7 @@ import { DesignInventoryPage } from '@/ui/pages/DesignsPage/DesignInventoryPage'
 import { PublicDesignPage } from '@/ui/pages/PublicDesignPage/PublicDesignPage'
 import { SupabaseDesignTemplateRepository } from '@/data/repositories/supabase/SupabaseDesignTemplateRepository'
 import { ManageDesignTemplates } from '@/data/useCases/ManageDesignTemplates'
+import { publicSupabase } from '@/data/config/supabase/SupabaseConfig'
 
 const AdminEditor = lazy(() => import('@/ui/pages/AdminEditor'))
 const manageDesignTemplates = new ManageDesignTemplates(new SupabaseDesignTemplateRepository())
@@ -100,6 +101,9 @@ const deleteItem = new DeleteItem(itemRepository)
 const getItemCategories = new GetItemCategories(itemRepository)
 const addItemImages = new AddItemImages(itemRepository)
 const designRepository = new SupabaseDesignRepository()
+const publicDesignRepository = new SupabaseDesignRepository(publicSupabase)
+const getPublicDesignInventory = new GetDesignInventory(publicDesignRepository)
+const getPublicPaymentMethods = new GetPaymentMethods(new SupabasePaymentMethodRepository(publicSupabase))
 const publicMetricEvents = new Set<string>()
 const getDesigns = new GetDesigns(designRepository)
 const getDesign = new GetDesign(designRepository)
@@ -288,23 +292,23 @@ function App() {
   )
   const publicDesignCode = getPublicDesignCode()
   const publicDesignFetch = useFetch(
-    () => designRepository.getByPublicCode(publicDesignCode ?? ''),
+    () => publicDesignRepository.getByPublicCode(publicDesignCode ?? ''),
     { enabled: isPublicDesignPath && Boolean(publicDesignCode), cacheKey: `public-design:${publicDesignCode ?? 'none'}` },
   )
   const publicDesign = publicDesignFetch.data?.publicCode === publicDesignCode ? publicDesignFetch.data : null
   const publicItemsFetch = useFetch(
-    async () => ({ designId: publicDesign?.id, items: await getDesignInventory.execute(publicDesign) }),
+    async () => ({ designId: publicDesign?.id, items: await getPublicDesignInventory.execute(publicDesign) }),
     {
       enabled: isPublicDesignPath && Boolean(publicDesign?.hasInventory),
       cacheKey: `public-design-inventory:${publicDesign?.id ?? 'none'}:${publicDesign?.uniqueProductService}:${publicDesign?.inventoryType}:${publicDesign?.uniqueItemType}`,
     },
   )
   const publicBrandingFetch = useFetch(
-    () => designRepository.getPublicBranding(publicDesign?.businessId ?? ''),
+    () => publicDesignRepository.getPublicBranding(publicDesign?.businessId ?? ''),
     { enabled: isPublicDesignPath && Boolean(publicDesign), cacheKey: `public-design-branding:${publicDesign?.businessId ?? 'none'}` },
   )
   const publicPaymentMethodsFetch = useFetch(
-    () => getPaymentMethods.execute(publicDesign?.businessId ?? ''),
+    () => getPublicPaymentMethods.execute(publicDesign?.businessId ?? ''),
     { enabled: isPublicDesignPath && Boolean(publicDesign), cacheKey: `public-design-payment-methods:${publicDesign?.businessId ?? 'none'}` },
   )
 
@@ -316,7 +320,7 @@ function App() {
       const eventKey = `${publicDesignCode}:${event}:${window.location.search}`
       if (publicMetricEvents.has(eventKey)) continue
       publicMetricEvents.add(eventKey)
-      void designRepository.recordPublicEvent(publicDesignCode, event).catch(() => {
+      void publicDesignRepository.recordPublicEvent(publicDesignCode, event).catch(() => {
         publicMetricEvents.delete(eventKey)
       })
     }
@@ -382,7 +386,7 @@ function App() {
     if (publicDesign.hasInventory && (publicItemsFetch.isLoading || publicItemsFetch.data?.designId !== publicDesign.id)) return <DesignsSkeleton />
     if (publicBrandingFetch.error) return <DataError title="No se pudo cargar la identidad del diseño" message={publicBrandingFetch.error.message} />
     if (publicPaymentMethodsFetch.error) return <DataError title="No se pudieron cargar los métodos de pago" message={publicPaymentMethodsFetch.error.message} />
-    return <PublicDesignPage design={publicDesign} products={publicDesign.hasInventory && publicItemsFetch.data?.designId === publicDesign.id ? publicItemsFetch.data.items : []} paymentMethods={publicPaymentMethodsFetch.data ?? []} branding={publicBrandingFetch.data ?? { fonts: [], colors: [], businessName: '', logoUrl: null, typography: { titleFontId: null, subtitleFontId: null, bodyFontId: null } }} onPaymentMethods={() => void designRepository.recordPublicEvent(publicDesignCode ?? '', 'CTA_CLICK')} />
+    return <PublicDesignPage design={publicDesign} products={publicDesign.hasInventory && publicItemsFetch.data?.designId === publicDesign.id ? publicItemsFetch.data.items : []} paymentMethods={publicPaymentMethodsFetch.data ?? []} branding={publicBrandingFetch.data ?? { fonts: [], colors: [], businessName: '', logoUrl: null, typography: { titleFontId: null, subtitleFontId: null, bodyFontId: null } }} onPaymentMethods={() => void publicDesignRepository.recordPublicEvent(publicDesignCode ?? '', 'CTA_CLICK')} />
   }
   if (isAuthLoading || (!session && !authPaths.has(path)) || (session && authPaths.has(path))) {
     return <SplashScreen />

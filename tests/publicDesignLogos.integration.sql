@@ -13,6 +13,7 @@ insert into public."RecursosVisualesNegocios" ("negocioId",tipo,estado,url) valu
 set local role anon;
 do $$
 begin
+  assert (select count(*)=1 from public."Disenos"), 'Published design is not available anonymously';
   assert (select count(*)=1 from public."RecursosVisualesNegocios"), 'Non-public logos/photos leaked';
   assert (select url='https://example.test/logo.png' from public."RecursosVisualesNegocios");
   assert (select count(*)=1 from public."Negocios"), 'Public business access is incorrect';
@@ -25,6 +26,16 @@ begin
     raise exception 'Anonymous resource write succeeded';
   exception when insufficient_privilege then null;
   end;
+end;
+$$;
+reset role;
+-- A signed-in visitor from another business has different private RLS rights.
+-- /v/:code must use the isolated anonymous client, not this visitor's session.
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000002', true);
+set local role authenticated;
+do $$
+begin
+  assert (select count(*)=0 from public."Disenos"), 'Private cross-business access leaked';
 end;
 $$;
 reset role;

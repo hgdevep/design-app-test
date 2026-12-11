@@ -20,6 +20,8 @@ nav.be-editor-chrome-hidden { height: 0; min-height: 0; overflow: hidden; paddin
 .be-position-artwork { position: relative; width: 100%; }
 .be-position-active { touch-action: none; user-select: none; -webkit-user-select: none; }
 .be-position-active [data-source-id] { touch-action: none; cursor: move; }
+.be-position-artwork [data-position-line-hit-area] { pointer-events: none; }
+.be-position-active [data-position-line-hit-area] { pointer-events: stroke; }
 .be-position-outline { position: absolute; z-index: 1; pointer-events: none; border: 1px solid var(--color-creative-purple); box-sizing: border-box; }
 .be-position-edge { position: absolute; display: block; pointer-events: auto; touch-action: none; cursor: grab; border: 0; padding: 0; background: transparent; }
 .be-position-edge:active { cursor: grabbing; }

@@ -126,6 +126,11 @@ test('editable SVG preserves the same artwork, with opt-in escaped source mappin
       { id: 'detail"&', type: 'text', x: 10, y: 0, width: 600, text: '{{product.title}}', positionOffsetX: 24, positionOffsetY: 12 },
     ],
   })
+  source.layers.push(
+    { id: 'horizontal', type: 'line', x: 0, y: 10, points: [[0, 0], [300, 0]], stroke: '#123456', strokeWidth: 1 },
+    { id: 'vertical', type: 'line', x: 20, y: 0, points: [[0, 0], [0, 200]], stroke: '#123456', strokeWidth: 1 },
+    { id: 'diagonal', type: 'line', x: 20, y: 0, rotation: 20, scaleX: 0.5, scaleY: 2, points: [[0, 0], [200, 100]], stroke: '#123456', strokeWidth: 1 },
+  )
   const design = { document: source, hasInventory: true, inventoryType: 'PRODUCTS', previewDocument: { sampleData: {
     product: { productList: [{ title: 'Producto', name: 'Producto' }] },
   } } }
@@ -135,7 +140,10 @@ test('editable SVG preserves the same artwork, with opt-in escaped source mappin
     const editable = buildDesignArtwork(design, { ...options, includeLayerMetadata: true })
     const stripped = editable.replace(/ data-(?:layer-id|source-id|position-scale-x)="[^"]*"/g, '')
       .replace(/<rect data-position-hit-area=""[^>]*\/>/g, '')
+      .replace(/<polyline data-position-line-hit-area=""[^>]*\/>/g, '')
     assert.equal(stripped, svg)
+    assert.doesNotMatch(svg, /data-position-line-hit-area/)
+    assert.equal([...editable.matchAll(/data-position-line-hit-area=""[^>]*stroke-width="24" vector-effect="non-scaling-stroke"/g)].length, 3)
     assert.match(editable, /data-source-id="detail&quot;&amp;"/)
     const ratio = options.mobileResponsive ? (1080 - 2 * 48.6) / 1.2 / 800 : 1
     const scales = [...editable.matchAll(/data-position-scale-x="([^"]+)"/g)].map((match) => Number(match[1]))

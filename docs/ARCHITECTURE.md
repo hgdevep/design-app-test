@@ -544,9 +544,9 @@ atómicos. No cambia el comportamiento de documentos sin offsets ni las salidas
 digitales. La prueba `tests/browser/positionedPdf.html` verifica la posición en
 el JPEG incrustado en un PDF real a 300 ppp, no solo en un SVG de prueba.
 
-El PDF paginado admite la elección efímera `printTextLayout` (`COMPACT` por
-defecto, también si falta en una selección antigua; `ORIGINAL` conserva el
-formato de plantilla). El modo compacto actúa antes de medir/expandir el texto:
+El PDF paginado admite la elección efímera `printTextLayout` (`ORIGINAL` por
+defecto, también si falta en una selección antigua; conserva el formato de
+plantilla). El modo compacto actúa antes de medir/expandir el texto:
 solo dentro de la lista de contenido seleccionada, los bindings semánticos
 `product`/`service`/`item` de características/descripción se componen en párrafo,
 con interlineado máximo de 1,2 y altura recalculada. No cambia tamaño de letra,

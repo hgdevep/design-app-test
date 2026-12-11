@@ -33,7 +33,11 @@ export function PositionArtwork({ document, artwork, active, selectedId, onSelec
   const sources = useMemo(() => new Map(getDesignPositionLayers(document).map(({ id, layer }) => [id, layer])), [document])
   const selectedNode = () => {
     const entries = Array.from(hostRef.current?.querySelectorAll<SVGGElement>('[data-layer-id]') ?? [])
-      .filter((entry) => entry.dataset.sourceId === selectedId && entry.getBoundingClientRect().width > 0)
+      .filter((entry) => {
+        if (entry.dataset.sourceId !== selectedId) return false
+        const bounds = entry.getBoundingClientRect()
+        return bounds.width > 0 || bounds.height > 0
+      })
     return entries.find((entry) => entry.dataset.layerId === selectedInstance) ?? entries[0]
   }
 
@@ -45,8 +49,9 @@ export function PositionArtwork({ document, artwork, active, selectedId, onSelec
     if (!active || !target) return
     const bounds = target.getBoundingClientRect(), origin = host.getBoundingClientRect()
     Object.assign(outline.style, {
-      left: `${bounds.left - origin.left}px`, top: `${bounds.top - origin.top}px`,
-      width: `${bounds.width}px`, height: `${bounds.height}px`,
+      left: `${bounds.left - origin.left - Math.max(0, 1 - bounds.width) / 2}px`,
+      top: `${bounds.top - origin.top - Math.max(0, 1 - bounds.height) / 2}px`,
+      width: `${Math.max(1, bounds.width)}px`, height: `${Math.max(1, bounds.height)}px`,
     })
   }
   useLayoutEffect(() => {
@@ -62,15 +67,18 @@ export function PositionArtwork({ document, artwork, active, selectedId, onSelec
     // directly to the selected source, including the touch area outside the line.
     let node = event.target.closest('[data-position-edge]') ? selectedNode() ?? null
       : event.target.closest<SVGGElement>('g[data-source-id]')
+    // A deliberate hit on a thin separator must select the line itself, not
+    // the previously selected inventory/container that happens to contain it.
+    const directLine = node && sources.get(node.dataset.sourceId ?? '')?.type === 'line'
     // A selected container owns gestures on its descendants. Selecting the
     // inventory directly must not turn into dragging only its category title.
-    for (let ancestor = node; ancestor; ancestor = ancestor.parentElement?.closest<SVGGElement>('g[data-source-id]') ?? null) {
+    for (let ancestor = directLine ? null : node; ancestor; ancestor = ancestor.parentElement?.closest<SVGGElement>('g[data-source-id]') ?? null) {
       if (ancestor.dataset.sourceId === selectedId && sources.has(selectedId)) { node = ancestor; break }
     }
     // Transparent hit areas/later layers may cover a moved logo or container.
     // Within its visible bounds, keep the explicitly selected layer draggable.
     const selected = selectedNode()
-    if (selected && !selected.contains(node)) {
+    if (!directLine && selected && !selected.contains(node)) {
       const rect = selected.getBoundingClientRect()
       if (event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom) node = selected
     }

@@ -195,6 +195,11 @@ function renderExpandedTemplate(document: TemplateDocument, idPrefix: string, te
         const points = (layer.points ?? []).flat().filter((point) => typeof point === 'number' && Number.isFinite(point)).join(' ')
         const tag = layer.type === 'polygon' ? 'polygon' : 'polyline'
         content = `<${tag} points="${points}" fill="${layer.type === 'polygon' ? fill : 'none'}" ${stroke}/>`
+        if (layer.type === 'line' && includeLayerMetadata && typeof layer.sourceId === 'string') {
+          // Screen-sized touch target, independent of artwork zoom or saved
+          // scales. Keep the painted stroke and exported artwork unchanged.
+          content = `<polyline data-position-line-hit-area="" points="${points}" fill="none" stroke="transparent" stroke-width="24" vector-effect="non-scaling-stroke"/>${content}`
+        }
         break
       }
       case 'text': {

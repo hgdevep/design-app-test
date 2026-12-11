@@ -36,7 +36,7 @@ export function buildExportPages(design: Design, products: Item[], configuration
   const preservePosition = isPrint && hasDesignPositionOffsets(design.document ?? design.previewDocument?.templateDocument ?? design.previewDocument?.document)
   const artwork = buildDesignArtwork(design, { ...options, svgIdPrefix: 'export-pages',
     alignInventoryToHeader: preservePosition,
-    compactInventoryText: isPrint && configuration.printTextLayout !== 'ORIGINAL' ? settings.contentLayerId : undefined,
+    compactInventoryText: isPrint && configuration.printTextLayout === 'COMPACT' ? settings.contentLayerId : undefined,
     pageLayout: (document) => paginateTemplate(document, settings, piece.width, piece.height, margin, { preservePosition }) })
   const svgs = artwork.match(/<svg\b[\s\S]*?<\/svg>/g)
   if (!svgs?.length) throw new Error('No se pudo componer el documento paginado.')

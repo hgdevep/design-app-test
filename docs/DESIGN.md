@@ -132,6 +132,13 @@ any edge moves the selected source/container, including touches slightly outside
 the visible line; it must not select the layer underneath. Keep the center
 uncovered and the frame below editor chrome/sheets. Focused edges support arrow
 keys (1px, or 10px with Shift). Cancelling restores the previous position.
+Thin artwork lines/separators have a transparent 24px stroke hit target, active
+only in Position mode and fixed in screen pixels regardless of artwork scale.
+A direct touch on a separator selects the line even when its inventory/list
+parent was selected; it must not move the products. The painted stroke is
+unchanged, and public/export artwork contains no extra hit targets. Horizontal
+and vertical lines retain a minimum 1px selection frame without changing SVG
+geometry. Repeated separators keep their shared source-layer offsets.
 
 Marca y color opens a white, bordered, rounded-top sheet of 50dvh immediately
 above the toolbar. There is no backdrop and the artwork remains interactive.

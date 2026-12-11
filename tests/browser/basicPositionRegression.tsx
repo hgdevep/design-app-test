@@ -17,6 +17,8 @@ initial.brandOverrides = {
 initial.layers.push({ id: 'locked', type: 'group', x: 30, y: 120, width: 100, height: 50, locked: true, children: [
   { id: 'locked-child', type: 'text', x: 0, y: 0, fontSize: 20, text: 'No mover' },
 ] })
+initial.layers.push({ id: 'vertical-line', type: 'line', x: 900, y: 50, width: 1, height: 160,
+  points: [[0, 0], [0, 160]], stroke: '#ba6d65', strokeWidth: 1 })
 const design: Design & { document: TemplateDocument } = {
   id: 'design', publicCode: '', name: 'Menú local', description: '', hasInventory: true, uniqueProductService: false,
   inventoryType: 'PRODUCTS', uniqueItemType: null, inventoryProductIds: [], businessId: 'business',
@@ -119,6 +121,40 @@ async function borderGesture(id: string, edge: 'top' | 'bottom' | 'left' | 'righ
     host.dispatchEvent(new PointerEvent(cancel ? 'pointercancel' : 'pointerup', { ...options, clientX: x + dx, clientY: y + dy }))
     await frame()
     return during
+  } finally {
+    delete (host as Partial<HTMLElement>).setPointerCapture
+    delete (host as Partial<HTMLElement>).hasPointerCapture
+    delete (host as Partial<HTMLElement>).releasePointerCapture
+  }
+}
+async function lineGesture(id: string, dx: number, dy: number, offset = 0, cancel = false) {
+  const node = layer(id), host = fixture.querySelector<HTMLElement>('.be-position-artwork')!
+  const stroke = node.querySelector('polyline:not([data-position-line-hit-area])')!
+  const scroller = fixture.querySelector<HTMLElement>('.be-canvas-scroll')!
+  const viewport = scroller.getBoundingClientRect(), original = stroke.getBoundingClientRect()
+  scroller.scrollTop += original.top - viewport.top - viewport.height / 2
+  await frame()
+  const rect = stroke.getBoundingClientRect()
+  const x = rect.left + rect.width / 2 + (rect.width < rect.height ? offset : 0)
+  const y = rect.top + rect.height / 2 + (rect.width >= rect.height ? offset : 0)
+  const target = document.elementFromPoint(x, y)
+  check(target?.closest('[data-source-id]')?.getAttribute('data-source-id') === id, `El toque real a ${offset}px alcanza la línea ${id}`)
+  const captured = new Set<number>()
+  host.setPointerCapture = (id) => { captured.add(id) }
+  host.hasPointerCapture = (id) => captured.has(id)
+  host.releasePointerCapture = (id) => { captured.delete(id) }
+  try {
+    const before = bounds(node)
+    const listBefore = bounds(layer('product-categories')), productBefore = bounds(layer('product-title'))
+    const options = { bubbles: true, pointerId: 1, pointerType: 'touch', isPrimary: true, button: 0, clientX: x, clientY: y }
+    target!.dispatchEvent(new PointerEvent('pointerdown', options))
+    await frame()
+    host.dispatchEvent(new PointerEvent('pointermove', { ...options, clientX: x + dx, clientY: y + dy }))
+    await frame()
+    const during = bounds(node)
+    host.dispatchEvent(new PointerEvent(cancel ? 'pointercancel' : 'pointerup', { ...options, clientX: x + dx, clientY: y + dy }))
+    await frame()
+    return { before, during, listBefore, productBefore }
   } finally {
     delete (host as Partial<HTMLElement>).setPointerCapture
     delete (host as Partial<HTMLElement>).hasPointerCapture
@@ -248,6 +284,48 @@ async function run() {
   await frame()
   button('Reestablecer').click()
   await frame()
+  await selectLayer('product-categories')
+  const lineScroller = fixture.querySelector<HTMLElement>('.be-canvas-scroll')!
+  const separator = layer('product-divider-line').getBoundingClientRect()
+  lineScroller.scrollTop += separator.top - lineScroller.getBoundingClientRect().top - lineScroller.clientHeight / 2
+  await frame()
+  const listBeforeLine = bounds(layer('product-categories'))
+  const productBeforeLine = bounds(layer('product-title'))
+  const exactLine = await lineGesture('product-divider-line', 0, -10)
+  near(bounds(layer('product-categories')), listBeforeLine, 'Tocar la línea no arrastra el inventario que estaba seleccionado')
+  near(bounds(layer('product-title')), productBeforeLine, 'Mover el separador no mueve los productos')
+  near(exactLine.during, [exactLine.before[0], exactLine.before[1] - 10, ...exactLine.before.slice(2)], 'El separador sigue el dedo, no el listado')
+  near(bounds(layer('product-divider-line')), exactLine.during, 'La línea permanece en su posición al soltar')
+  for (const offset of [-8, 8]) {
+    await selectLayer('product-categories')
+    const buffered = await lineGesture('product-divider-line', 4, -12, offset)
+    near(bounds(layer('product-categories')), buffered.listBefore, `Tocar a ${offset}px del separador no selecciona el listado`)
+    near(bounds(layer('product-title')), buffered.productBefore, `La zona táctil a ${offset}px no arrastra el texto`)
+    near(buffered.during, [buffered.before[0] + 4, buffered.before[1] - 12, ...buffered.before.slice(2)], 'La zona táctil ampliada mueve solo la línea')
+    near(bounds(layer('product-divider-line')), buffered.during, 'El separador no salta al soltar desde su zona táctil')
+  }
+  await selectLayer('product-categories')
+  const cancelledLine = await lineGesture('product-divider-line', 0, -20, 8, true)
+  near(bounds(layer('product-divider-line')), cancelledLine.before, 'Cancelar el separador restaura su posición')
+  near(bounds(layer('product-categories')), cancelledLine.listBefore, 'Cancelar el separador no altera el inventario')
+  const lineTop = layer('product-divider-line').getBoundingClientRect().top + lineScroller.scrollTop
+  const listTop = layer('product-categories').getBoundingClientRect().top + lineScroller.scrollTop
+  close()
+  await pause(750)
+  render(parseTemplateDocument(JSON.parse(JSON.stringify(saved.at(-1)))))
+  await frame()
+  near([layer('product-divider-line').getBoundingClientRect().top], [lineTop], 'La posición del separador se conserva al guardar y reabrir')
+  near([layer('product-categories').getBoundingClientRect().top], [listTop], 'Guardar el separador no cambia la posición del listado')
+  button('Posición').click()
+  await frame()
+  await gesture('background', 0, 0)
+  const vertical = await lineGesture('vertical-line', -10, 0, 8)
+  near(bounds(layer('vertical-line')), vertical.during, 'Una línea vertical de ancho geométrico cero también se mueve y se selecciona')
+  near(vertical.during, [vertical.before[0] - 10, vertical.before[1], ...vertical.before.slice(2)], 'La línea vertical sigue el dedo')
+  check(!fixture.querySelector<HTMLElement>('.be-position-outline')!.hidden, 'Las líneas verticales conservan su marco y controles accesibles')
+  button('Reestablecer').click()
+  await frame()
+  lineScroller.scrollTop = 0
   close()
   await frame()
   fixture.style.width = '820px'
@@ -261,6 +339,11 @@ async function run() {
   const desktopDuring = await gesture('brand-logo', 20, 10)
   near(desktopDuring, [desktopBefore[0] + 20, desktopBefore[1] + 10, ...desktopBefore.slice(2)], 'El logo ampliado se arrastra sin alterar su escala ni su anclaje')
   near(bounds(layer('brand-logo')), desktopDuring, 'Al soltar el logo mantiene la posición exacta')
+  await selectLayer('product-categories')
+  const desktopLine = await lineGesture('product-divider-line', 0, -10, 8)
+  near(bounds(layer('product-categories')), desktopLine.listBefore, 'En escritorio el separador tampoco arrastra el listado seleccionado')
+  near(bounds(layer('product-title')), desktopLine.productBefore, 'En escritorio los productos permanecen inmóviles al mover el separador')
+  near(bounds(layer('product-divider-line')), [desktopLine.before[0], desktopLine.before[1] - 10, ...desktopLine.before.slice(2)], 'La línea mantiene su zona táctil en píxeles de pantalla también en escritorio')
   close()
   await frame()
   check(!fixture.querySelector('canvas'), 'El editor básico no monta el lienzo alternativo de AdminEditor')

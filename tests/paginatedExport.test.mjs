@@ -46,7 +46,7 @@ test('Letter menu compacts four pages into two, with Clase 2 on the first and no
   const before = structuredClone({ d, products: compactPrintProducts })
   const selected = { ...createExportConfiguration(c, 'PRINT_PDF'), sizeId: 'LETTER', width: 215.9, height: 279.4 }
   const original = pages(d, { ...selected, printTextLayout: 'ORIGINAL' }, compactPrintProducts)
-  const compact = pages(d, selected, compactPrintProducts)
+  const compact = pages(d, { ...selected, printTextLayout: 'COMPACT' }, compactPrintProducts)
   assert.equal(original.length, 4)
   assert.equal(compact.length, 2)
   assert.match(pageText(compact[0]), /Clase 1/)
@@ -64,13 +64,13 @@ test('Letter menu compacts four pages into two, with Clase 2 on the first and no
   }
   assert.deepEqual({ d, products: compactPrintProducts }, before)
   // Old sessionStorage selections benefit from the corrected default too.
-  assert.equal(pages(d, { ...selected, printTextLayout: undefined }, compactPrintProducts).length, 2)
+  assert.equal(pages(d, { ...selected, printTextLayout: undefined }, compactPrintProducts).length, 4)
 })
 
 test('compact print is validated and never leaks into single-piece, image or social output', () => {
   const c = capabilities()
   const selected = createExportConfiguration(c, 'PRINT_PDF')
-  assert.equal(selected.printTextLayout, 'COMPACT')
+  assert.equal(selected.printTextLayout, 'ORIGINAL')
   for (const value of [undefined, 'COMPACT', 'ORIGINAL']) assert.ok(validateExportConfiguration({ ...selected, printTextLayout: value }, c))
   for (const value of ['anything', null, true, 1]) assert.equal(validateExportConfiguration({ ...selected, printTextLayout: value }, c), false)
   for (const target of ['IMAGE', 'SOCIAL']) {

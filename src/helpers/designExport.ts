@@ -57,7 +57,7 @@ export function createExportConfiguration(capabilities: TemplateExportConfigurat
     orientation: capabilities.print?.orientations[0] ?? 'ORIGINAL', shape: target === 'PRINT_PDF' && capabilities.print?.layouts[0] !== 'PAGINATED' ? capabilities.print?.shapes[0] ?? 'RECTANGLE' : 'RECTANGLE',
     cropMarks: capabilities.print?.cropMarks === 'REQUIRED', sheetSizeId: capabilities.print?.sheet.sizes[0]?.id ?? '',
     imageFormat: capabilities.image?.formats[0] ?? 'PNG', socialProfileId: profile.id,
-    ...(target === 'PRINT_PDF' && capabilities.print?.layouts[0] === 'PAGINATED' ? { printTextLayout: 'COMPACT' as const } : {}),
+    ...(target === 'PRINT_PDF' && capabilities.print?.layouts[0] === 'PAGINATED' ? { printTextLayout: 'ORIGINAL' as const } : {}),
   }
 }
 

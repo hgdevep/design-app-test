@@ -217,8 +217,9 @@ geometría. No se promete una cantidad fija de hojas para cualquier plantilla.
 Los productos siguen siendo atómicos: nunca se corta un producto entre páginas
 ni se encoge la letra para hacerlo caber.
 
-La selección temporal `printTextLayout` admite `COMPACT`/`ORIGINAL`, solo en PDF
-paginado; ausente equivale a compacto para selecciones antiguas. Cambiarla vuelve
+La selección temporal `printTextLayout` admite `ORIGINAL`/`COMPACT` (Original es
+la opción predeterminada), solo en PDF
+paginado; ausente equivale a Original. Cambiarla vuelve
 a seleccionar todas las páginas para no reutilizar índices obsoletos. Se
 conserva al volver desde preview y aparece en el resumen. No necesita migración
 ni modifica capacidades de plantillas; imagen, redes y pieza única no cambian.

@@ -305,6 +305,27 @@ posición de scroll. Sus variantes usan IDs de máscara distintos y una containe
 query de 640px. Mantiene texto +50% y logo +10% en móvil; las imágenes no crecen.
 Pruebas de contrato, cola y rutas: `npm run test:basic`.
 
+«Posición» usa `PositionArtwork` sobre esos mismos SVG montados, no un
+`EditorCanvas` alternativo. Solo el editor solicita `includeLayerMetadata`:
+IDs de instancia/origen escapados y la conversión horizontal móvil; no se añaden
+al arte público/exportado. Los gestos convierten píxeles mediante la inversa de
+`getScreenCTM()` del padre. `positionOffsetX/Y` son desplazamientos opcionales,
+validados y guardados en la capa fuente, independientes de `x/y`, escala,
+tipografía y bindings. Se aplican una sola vez después del flow y de las reglas
+móviles de encabezado/ajuste; un snapshot materializado no los reaplica.
+Los repetidores conservan su fuente (mover una característica mueve su binding,
+no crea una capa de inventario resuelta). Abrir/seleccionar/cancelar no guarda;
+Restablecer recupera también los desplazamientos de la plantilla. Regresión
+React/browser local sin sesión ni escrituras remotas: `tests/browser/basicPosition.html`.
+
+El host HTML de Posición desactiva el panning nativo durante el gesto
+(`touch-action: none`); aplicarlo solo a los grupos SVG no evita `pointercancel`
+en móviles. El sheet no muestra «Elemento a mover» ni un selector: las capas se
+seleccionan directamente en el arte, excluyendo fondos y ancestros
+bloqueados/ocultos. La selección del contenedor tiene prioridad al iniciar sobre
+una de sus capas, y la selección explícita sigue accesible aunque un hit-area
+transparente quede por delante. No hay límites de cabecera ni snapping.
+
 ### Assets del BasicEditor
 
 `helpers/designImages.ts` descubre recursivamente todas las capas de imagen,
@@ -501,6 +522,17 @@ vista previa, PDF y raster; `selectExportPages` preserva orden y numeración.
 PDF incluye las páginas seleccionadas en un único documento; imagen/redes preparan
 archivos individuales (nunca ZIP), secuencialmente y con límites de memoria. No hay reglas por categoría
 ni activación automática por proporciones; pieza única solo muestra advertencia.
+
+Si `hasDesignPositionOffsets` detecta una personalización de posición, el PDF
+paginado activa `alignInventoryToHeader` antes de aplicar los offsets y
+`paginateTemplate(..., { preservePosition: true })` al componer. La primera
+página conserva las coordenadas del lienzo: encabezado/contenido comparten
+escala/origen, sin normalizar el primer bloque al alto del encabezado ni sumar
+otro inset al cuerpo. Solo las continuaciones se rebasan en su margen; se
+conservan las posiciones internas, tamaños tipográficos de impresión y bloques
+atómicos. No cambia el comportamiento de documentos sin offsets ni las salidas
+digitales. La prueba `tests/browser/positionedPdf.html` verifica la posición en
+el JPEG incrustado en un PDF real a 300 ppp, no solo en un SVG de prueba.
 
 El PDF paginado admite la elección efímera `printTextLayout` (`COMPACT` por
 defecto, también si falta en una selección antigua; `ORIGINAL` conserva el

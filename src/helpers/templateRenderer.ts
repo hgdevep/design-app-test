@@ -1,5 +1,5 @@
 import type { TemplateData, TemplateDocument, TemplateLayer } from '../data/entities/DesignTemplate.ts'
-import { expandTemplateLayers, parseTemplateDocument, resolveTemplateString, safeImageSource, type RenderTemplateLayer } from './templateDocument.ts'
+import { applyTemplatePositionOffsets, expandTemplateLayers, parseTemplateDocument, resolveTemplateString, safeImageSource, type RenderTemplateLayer } from './templateDocument.ts'
 import { estimateTemplateText, templateTextContent } from './templateText.ts'
 import { configureTemplateInventory } from './templatePublication.ts'
 
@@ -90,7 +90,7 @@ function bottom(layers: TemplateLayer[], width: number): number {
 }
 
 /** Safe, script-free SVG. Shared by device, thumbnails, inline and print previews. */
-export function renderTemplateDocument(input: TemplateDocument, data: TemplateData, { fontScale = 1, logoScale = 1, textScales = {}, textColors = {}, idPrefix = 'design', mobileResponsive = false, fitInventoryToContainer = false, canvasSize, pageLayout, compactInventoryText }: { fontScale?: number; logoScale?: number; textScales?: Partial<Record<'title' | 'subtitle' | 'body', number>>; textColors?: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>; idPrefix?: string; mobileResponsive?: boolean; fitInventoryToContainer?: boolean; canvasSize?: { width: number; height: number }; pageLayout?: (document: TemplateDocument) => TemplateDocument[]; compactInventoryText?: string } = {}): string {
+export function renderTemplateDocument(input: TemplateDocument, data: TemplateData, { fontScale = 1, logoScale = 1, textScales = {}, textColors = {}, idPrefix = 'design', mobileResponsive = false, fitInventoryToContainer = false, canvasSize, pageLayout, compactInventoryText, includeLayerMetadata = false, alignInventoryToHeader = false }: { fontScale?: number; logoScale?: number; textScales?: Partial<Record<'title' | 'subtitle' | 'body', number>>; textColors?: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>; idPrefix?: string; mobileResponsive?: boolean; fitInventoryToContainer?: boolean; canvasSize?: { width: number; height: number }; pageLayout?: (document: TemplateDocument) => TemplateDocument[]; compactInventoryText?: string; includeLayerMetadata?: boolean; alignInventoryToHeader?: boolean } = {}): string {
   const document = parseTemplateDocument(input)
   // Work only on the parsed copy, before expansion, so auto-height lists and
   // flow groups reserve space for the larger text instead of merely zooming it.
@@ -137,6 +137,7 @@ export function renderTemplateDocument(input: TemplateDocument, data: TemplateDa
     strictInventory: Boolean(pageLayout),
     fitInventoryToContainer: fitInventoryToContainer && !pageLayout,
     compactInventoryText,
+    deferPositionOffsets: true,
     measureTextSize: (layer) => ({
       width: estimateTemplateText(layer).width,
       height: textLines(layer, document.width).length * number(layer.fontSize, 32) * number(layer.lineHeight, 1.2),
@@ -148,14 +149,15 @@ export function renderTemplateDocument(input: TemplateDocument, data: TemplateDa
     measureTextHeight: (layer, parentWidth) => textLines(layer, parentWidth).length
       * number(layer.fontSize, 32) * number(layer.lineHeight, 1.2) + number(layer.fontSize, 32) * 0.35,
   })
-  if (mobileResponsive) reserveMobileHeaderSpace(layers, document.width, document.height)
+  if (mobileResponsive || alignInventoryToHeader) reserveInventoryHeaderSpace(layers, document.width, document.height)
   if (fitInventoryToContainer && !pageLayout) fitInventoryListsToContainers(layers, document.width, document.height)
+  applyTemplatePositionOffsets(layers)
   const expanded = { ...document, background: resolveTemplateString(document.background, data), layers }
   const pages = pageLayout ? pageLayout(expanded) : [expanded]
-  return pages.map((page, index) => renderExpandedTemplate(page, `${idPrefix}${pageLayout ? `-page-${index}` : ''}`, textColors, Boolean(pageLayout), pageLayout ? undefined : canvasSize, mobileResponsive)).join('')
+  return pages.map((page, index) => renderExpandedTemplate(page, `${idPrefix}${pageLayout ? `-page-${index}` : ''}`, textColors, Boolean(pageLayout), pageLayout ? undefined : canvasSize, mobileResponsive, includeLayerMetadata)).join('')
 }
 
-function renderExpandedTemplate(document: TemplateDocument, idPrefix: string, textColors: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>, fixedHeight: boolean, canvasSize?: { width: number; height: number }, fitTextWidth = false): string {
+function renderExpandedTemplate(document: TemplateDocument, idPrefix: string, textColors: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>, fixedHeight: boolean, canvasSize?: { width: number; height: number }, fitTextWidth = false, includeLayerMetadata = false): string {
   const layers = document.layers
   const prefix = `clip-${idPrefix.replace(/[^a-zA-Z0-9_-]/g, '-')}`
   const contentHeight = fixedHeight ? document.height : Math.max(document.height, bottom(layers, document.width))
@@ -236,6 +238,9 @@ function renderExpandedTemplate(document: TemplateDocument, idPrefix: string, te
       }
       case 'group': {
         content = (layer.children ?? []).map((child) => render(child, width)).join('')
+        if (includeLayerMetadata && typeof layer.sourceId === 'string' && width > 0 && h > 0) {
+          content = `<rect data-position-hit-area="" width="${width}" height="${h}" fill="transparent"/>${content}`
+        }
         if (layer.overflow === 'clip') {
           const clipId = `${prefix}-group-${serial++}`
           content = `<defs><clipPath id="${clipId}"><rect width="${width}" height="${h}"/></clipPath></defs><g clip-path="url(#${clipId})">${content}</g>`
@@ -245,7 +250,9 @@ function renderExpandedTemplate(document: TemplateDocument, idPrefix: string, te
     }
     // A background follows the content when a device view extends beyond a sheet.
     if (layer.id === 'background' && layer.type === 'rect') content = `<rect width="${fullBleed ? viewportWidth : document.width}" height="${fullBleed ? viewportHeight : contentHeight}" fill="${fill}"/>`
-    return `<g transform="${transform}" opacity="${number(layer.opacity, 1)}">${content}</g>`
+    const metadata = includeLayerMetadata && typeof layer.sourceId === 'string'
+      ? ` data-layer-id="${escapeMarkup(layer.id)}" data-source-id="${escapeMarkup(layer.sourceId)}" data-position-scale-x="${number(layer.positionScaleX, 1)}"` : ''
+    return `<g${metadata} transform="${transform}" opacity="${number(layer.opacity, 1)}">${content}</g>`
   }
   const sourceSize = canvasSize ? ` data-artwork-width="${document.width}" data-artwork-height="${contentHeight}"` : ''
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="${viewportX} ${viewportY} ${viewportWidth} ${viewportHeight}" width="${canvasSize?.width ?? document.width}" height="${canvasSize?.height ?? contentHeight}"${sourceSize} role="img" aria-label="Diseño" style="display:block;width:100%;height:auto"><rect x="${viewportX}" y="${viewportY}" width="${viewportWidth}" height="${viewportHeight}" fill="${paint(document.background, '#FFFFFF')}"/>${layers.map((layer) => render(layer, document.width)).join('')}</svg>`
@@ -268,8 +275,8 @@ function fitMobileInventoryWidth(layers: TemplateLayer[], documentWidth: number)
   }
 }
 
-/** Mobile typography changes cannot make the inventory overlap preceding header artwork. */
-function reserveMobileHeaderSpace(layers: TemplateLayer[], documentWidth: number, documentHeight: number): void {
+/** Establish the shared header baseline; deliberate translations are applied afterwards. */
+function reserveInventoryHeaderSpace(layers: TemplateLayer[], documentWidth: number, documentHeight: number): void {
   for (let index = 0; index < layers.length; index++) {
     const content = layers[index]
     if (!content.source || content.visible === false) continue
@@ -288,6 +295,8 @@ function reserveMobileHeaderSpace(layers: TemplateLayer[], documentWidth: number
 function scaleHorizontalGeometry(layers: TemplateLayer[], ratio: number): void {
   for (const layer of layers) {
     layer.x *= ratio
+    if (typeof layer.positionOffsetX === 'number') layer.positionOffsetX *= ratio
+    layer.positionScaleX = number(layer.positionScaleX, 1) * ratio
     if (typeof layer.width === 'number') layer.width *= ratio
     if (layer.layout === 'flow' && layer.direction === 'horizontal') {
       if (typeof layer.gap === 'number') layer.gap *= ratio

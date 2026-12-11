@@ -8,6 +8,7 @@ import { escapeMarkup } from './templateRenderer.ts'
 import type { PublicDesignBranding } from '../data/repositories/DesignRepository.ts'
 import { paginateTemplate } from './templatePagination.ts'
 import { imposePrintPages } from './printImposition.ts'
+import { hasDesignPositionOffsets } from './designPosition.ts'
 
 export interface ExportPage { index: number; html: string; width: number; height: number; sourcePageIndices?: number[] }
 
@@ -32,9 +33,11 @@ export function buildExportPages(design: Design, products: Item[], configuration
   const padding = print ? print.bleedMm + (configuration.cropMarks ? 5 : 0) : 0
   const margin = Math.max(isPrint ? settings.marginMm : settings.marginPx, print?.safeZoneMm ?? 0)
   const options = { ...branding, products, fonts, typography, useBusinessBranding: true }
+  const preservePosition = isPrint && hasDesignPositionOffsets(design.document ?? design.previewDocument?.templateDocument ?? design.previewDocument?.document)
   const artwork = buildDesignArtwork(design, { ...options, svgIdPrefix: 'export-pages',
+    alignInventoryToHeader: preservePosition,
     compactInventoryText: isPrint && configuration.printTextLayout !== 'ORIGINAL' ? settings.contentLayerId : undefined,
-    pageLayout: (document) => paginateTemplate(document, settings, piece.width, piece.height, margin) })
+    pageLayout: (document) => paginateTemplate(document, settings, piece.width, piece.height, margin, { preservePosition }) })
   const svgs = artwork.match(/<svg\b[\s\S]*?<\/svg>/g)
   if (!svgs?.length) throw new Error('No se pudo componer el documento paginado.')
   const shell = buildDesignDocument(design, { ...options, hideScroll: true })

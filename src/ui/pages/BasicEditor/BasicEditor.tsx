@@ -1,25 +1,23 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ArrowLeft2, Export, Eye, Image, Maximize7, MoreH, Package, Palette, Qr, Settings2, Share, Text, X } from 'reicon-react'
 import type { BusinessProfile } from '@/data/entities/BusinessProfile'
 import type { Design } from '@/data/entities/Design'
 import type { Item } from '@/data/entities/Item'
-import type { TemplateData, TemplateDocument, TemplateImageOverride, TemplateInventoryItem } from '@/data/entities/DesignTemplate'
+import type { TemplateDocument, TemplateImageOverride } from '@/data/entities/DesignTemplate'
 import { buildDesignArtwork, buildGoogleFontStylesheetUrl, mobileDesignArtworkOptions } from '@/helpers/designDocument'
 import { resetDesignColors, resetDesignImage, resetDesignLogo, resetDesignTextColors, resetDesignTextScales, resetDesignTypography, updateDesignBranding } from '@/helpers/designBranding'
 import { isRecord } from '@/helpers/templateDocument'
-import { applyCategoryInventory } from '@/helpers/templatePublication'
-import { applyDesignImageOverrides, getEditableDesignImages, isSvgImage } from '@/helpers/designImages'
+import { getEditableDesignImages, isSvgImage } from '@/helpers/designImages'
 import { useBasicEditorDocument } from './useBasicEditorDocument'
 import { BrandColorSheet } from './BrandColorSheet'
 import { TextSettingsSheet } from './TextSettingsSheet'
 import { ImageSettingsSheet } from './ImageSettingsSheet'
 import { PositionSheet } from './PositionSheet'
+import { PositionArtwork } from './PositionArtwork'
 import { InventorySheet } from './InventorySheet'
 import { ShareSheet } from './ShareSheet'
 import { SettingsSheet } from './SettingsSheet'
 import { QrSheet } from './QrSheet'
-import { EditorCanvas } from '@/ui/pages/AdminEditor/components/EditorCanvas'
-import type Konva from 'konva'
 import './BasicEditor.css'
 
 type Props = {
@@ -41,7 +39,6 @@ export function BasicEditor({ design, business, products, inventoryItems, onSave
   const [leaving, setLeaving] = useState(false)
   const [controlsVisible, setControlsVisible] = useState(true)
   const [selectedPositionId, setSelectedPositionId] = useState<string | null>(null)
-  const positionStageRef = useRef<Konva.Stage>(null)
   const businessColors = useMemo(() => [...business.visualIdentity.colors].sort((a, b) => a.order - b.order).map((color) => color.value), [business.visualIdentity.colors])
   const sampleBrand = isRecord(design.previewDocument?.sampleData?.brand) ? design.previewDocument.sampleData.brand : null
   const sampleBackground = sampleBrand && typeof sampleBrand.color0 === 'string' ? sampleBrand.color0 : null
@@ -85,48 +82,15 @@ export function BasicEditor({ design, business, products, inventoryItems, onSave
     const options = {
       products, fonts: business.availableFonts, typography: business.visualIdentity.typography,
       colors: businessColors, businessName: business.name, logoUrl: business.visualIdentity.logoUrl,
-       useBusinessBranding: true,
-       fitInventoryToContainer: true,
+      useBusinessBranding: true,
+      fitInventoryToContainer: true,
+      includeLayerMetadata: true,
     }
     return {
       reference: buildDesignArtwork(current, { ...options, svgIdPrefix: 'basic-reference' }),
-        mobile: buildDesignArtwork(current, { ...options, ...mobileDesignArtworkOptions, svgIdPrefix: 'basic-mobile' }),
+      mobile: buildDesignArtwork(current, { ...options, ...mobileDesignArtworkOptions, svgIdPrefix: 'basic-mobile' }),
     }
   }, [design, editor.document, products, business, businessColors])
-  const positionDocument = useMemo(() => applyImageOverrides(editor.document), [editor.document])
-  const positionSampleData = useMemo(() => {
-    let data = structuredClone(design.previewDocument?.sampleData ?? {}) as TemplateData
-    const currentBrand = isRecord(data.brand) ? data.brand : {}
-    const logoUrl = editor.document.brandOverrides?.logoUrl !== undefined ? editor.document.brandOverrides.logoUrl : business.visualIdentity.logoUrl
-    const palette = editor.document.brandOverrides?.colors ?? businessColors
-    const brand: TemplateData = {
-      ...currentBrand, name: business.name, logo: logoUrl ?? '', logoUrl: logoUrl ?? '',
-      color0: palette[0] ?? '#111111', color1: palette[1] ?? '#FFFFFF', color2: palette[2] ?? '#FFFFFF',
-      primaryColor: palette[0] ?? '#111111', secondaryColor: palette[1] ?? '#FFFFFF', textColor: palette[2] ?? '#111111',
-    }
-    for (const [role, id] of Object.entries(business.visualIdentity.typography)) {
-      const font = business.availableFonts.find((entry) => entry.id === id)
-      if (font) brand[`${role.replace('FontId', '')}Font`] = font.cssFamily
-    }
-    for (const [role, id] of Object.entries(editor.document.brandOverrides?.typography ?? {})) {
-      const font = business.availableFonts.find((entry) => entry.id === id)
-      if (font) brand[`${role}Font`] = font.cssFamily
-    }
-    const textColors = editor.document.brandOverrides?.textColors
-    if (textColors?.title) brand.color1 = textColors.title
-    if (textColors?.subtitle) brand.color0 = textColors.subtitle
-    if (textColors?.body) { brand.color2 = textColors.body; brand.textColor = textColors.body }
-    data.brand = brand
-    if (products.length) {
-      const items: TemplateInventoryItem[] = products.map((item, index) => ({
-        id: item.id, designCategoryId: design.categoryId, type: item.tipo === 'SERVICE' ? 'SERVICIO' : 'PRODUCTO',
-        category: item.categoria, name: item.name, price: item.price, currency: item.currency,
-        characteristics: item.characteristics.map((entry) => entry.text), images: item.images.map((entry) => entry.url), order: index,
-      }))
-      data = applyCategoryInventory(data, items, design)
-    }
-    return data
-  }, [business, businessColors, design, editor.document, products])
   const leave = async (action: () => void) => {
     setLeaving(true)
     try { await editor.flush(); action() }
@@ -143,9 +107,7 @@ export function BasicEditor({ design, business, products, inventoryItems, onSave
         {editor.error && <button type="button" onClick={() => void editor.retry().catch(() => undefined)} className="pointer-events-auto rounded-xl border border-border bg-paper px-3 py-2 text-xs font-semibold shadow-sm">Reintentar guardado</button>}
       </header>
       <section aria-label="Diseño editable" tabIndex={0} onClick={() => { if (panel !== 'position') setControlsVisible((visible) => !visible) }} className="be-canvas-scroll" style={{ backgroundColor: colors[0], paddingBottom: panel ? '50dvh' : undefined }}>
-        {panel === 'position'
-          ? <div className="be-konva-canvas"><EditorCanvas document={positionDocument} sampleData={positionSampleData} selectedId={selectedPositionId} onSelect={setSelectedPositionId} onPatch={(id, patch) => editor.change(updateLayer(editor.document, id, patch))} stageRef={positionStageRef} scale={Math.min(1, 390 / editor.document.width)} preview={false} resolveMedia /></div>
-          : <><div className="be-artwork-reference" dangerouslySetInnerHTML={{ __html: artwork.reference }} /><div className="be-artwork-mobile" dangerouslySetInnerHTML={{ __html: artwork.mobile }} /></>}
+        <PositionArtwork document={editor.document} artwork={artwork} active={panel === 'position'} selectedId={selectedPositionId} onSelect={setSelectedPositionId} onPatch={(id, patch) => editor.change(updateLayer(editor.document, id, patch))} />
       </section>
       {editor.error && <p className="be-error" role="alert">{editor.error}</p>}
       {panel === 'brand' && <BrandColorSheet logos={logos} logoUrl={logoUrl} logoScale={editor.document.brandOverrides?.logoScale ?? 1} colors={colors} onResetLogo={() => editor.change(resetDesignLogo(editor.document))} onResetColors={() => editor.change(resetDesignColors(editor.document, design.previewDocument?.templateDocument ?? design.document))} onLogoScale={(scale) => editor.change(updateDesignBranding(editor.document, { logoScale: scale }))} onClose={() => setPanel(null)}
@@ -219,7 +181,7 @@ function resetPositions(document: TemplateDocument, template: TemplateDocument):
     const original = originals.get(layer.id)
     const restored = original ? { ...layer, x: original.x, y: original.y } : layer
     if (original) {
-      for (const key of ['rotation', 'scaleX', 'scaleY'] as const) {
+      for (const key of ['rotation', 'scaleX', 'scaleY', 'positionOffsetX', 'positionOffsetY'] as const) {
         if (original[key] === undefined) delete restored[key]
         else restored[key] = original[key]
       }
@@ -227,23 +189,6 @@ function resetPositions(document: TemplateDocument, template: TemplateDocument):
     return restored.children ? { ...restored, children: restore(restored.children) } : restored
   })
   return { ...document, layers: restore(document.layers) }
-}
-
-function applyImageOverrides(document: TemplateDocument): TemplateDocument {
-  const withImages = applyDesignImageOverrides(document)
-  const logoScale = document.brandOverrides?.logoScale ?? 1
-  const textScales = document.brandOverrides?.textScales ?? {}
-  const update = (layers: TemplateDocument['layers']): TemplateDocument['layers'] => layers.map((layer) => {
-    const isLogo = layer.type === 'image' && (layer.isLogo === true || /\{\{\s*brand\.(logo|logoUrl)\s*\}\}/.test(layer.src ?? ''))
-    const role = layer.fontRole === 'title' || layer.fontRole === 'subtitle' || layer.fontRole === 'body'
-      ? layer.fontRole
-      : layer.fontFamily?.match(/\{\{\s*brand\.(title|subtitle|body)Font\s*\}\}/)?.[1] as 'title' | 'subtitle' | 'body' | undefined
-    const textScale = layer.type === 'text' && role ? textScales[role] ?? 1 : 1
-    const scaled = isLogo ? { ...layer, scaleX: (layer.scaleX ?? 1) * logoScale, scaleY: (layer.scaleY ?? 1) * logoScale } : layer
-    const textScaled = textScale !== 1 && scaled.type === 'text' ? { ...scaled, fontSize: (scaled.fontSize ?? 32) * textScale } : scaled
-    return textScaled.children ? { ...textScaled, children: update(textScaled.children) } : textScaled
-  })
-  return { ...withImages, layers: update(withImages.layers) }
 }
 
 function getTextColorDefaults(document: TemplateDocument, businessColors: string[]): Record<'title' | 'subtitle' | 'body' | 'price', string> {

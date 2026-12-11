@@ -112,6 +112,27 @@ Toolbar labels are Marca y color, Textos, Imágenes, optional Inventario, and M�
 Purple-soft marks the open tool; placeholder tools do not perform edits.
 The back action and save status float over the artwork in compact paper surfaces.
 
+Posición adds selection and dragging directly to the existing SVG. Opening or
+closing it must not replace the artwork, resize typography, move headers, change
+logo anchors, or write a document. Convert pointer deltas through the actual
+parent SVG matrix, including mobile geometry and nested scales/rotation. Persist
+manual translations separately from automatic flow geometry; the same renderer
+must reproduce them after saving, closing the panel, and reopening the editor.
+Locked ancestors and the background are not draggable. A cancelled gesture
+restores the original position; Reestablecer restores template translations.
+Set `touch-action: none` on the HTML artwork host during position mode, not only
+on SVG groups, so touch drags are not cancelled by native scrolling. Keep native
+gestures enabled on the sheet controls. Select layers directly on the artwork;
+do not show an “Elemento a mover” label or a layer selector in the sheet.
+The selected container owns gestures over its descendants; a selected layer can
+still be grabbed when another layer's transparent hit area covers it. Allow free
+positive/negative translations, without snapping to headers or a grid.
+The purple selection frame has four transparent, 24px-wide grab edges. Dragging
+any edge moves the selected source/container, including touches slightly outside
+the visible line; it must not select the layer underneath. Keep the center
+uncovered and the frame below editor chrome/sheets. Focused edges support arrow
+keys (1px, or 10px with Shift). Cancelling restores the previous position.
+
 Marca y color opens a white, bordered, rounded-top sheet of 50dvh immediately
 above the toolbar. There is no backdrop and the artwork remains interactive.
 The sheet scrolls independently and contains active business logo thumbnails,

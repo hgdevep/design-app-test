@@ -27,6 +27,9 @@ export interface TemplateLayer {
   rotation?: number
   scaleX?: number
   scaleY?: number
+  /** User translation after automatic layout; never baked into reusable geometry. */
+  positionOffsetX?: number
+  positionOffsetY?: number
   opacity?: number
   visible?: boolean
   locked?: boolean

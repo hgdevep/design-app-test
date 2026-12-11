@@ -2,7 +2,7 @@ import type { TemplateBrandOverrides, TemplateData, TemplateDocument, TemplateIm
 import { fitAdaptiveTextGroup, isAdaptiveTextGroup, type MeasureTemplateText } from './templateText.ts'
 
 const layerTypes = new Set(['text', 'rect', 'circle', 'image', 'repeat', 'list', 'group', 'polygon', 'line'])
-const numericFields = ['x', 'y', 'width', 'height', 'radius', 'rotation', 'scaleX', 'scaleY', 'opacity', 'fontSize', 'strokeWidth', 'cornerRadius', 'lineHeight', 'letterSpacing', 'columns', 'gap', 'rowHeight', 'limit', 'shadowBlur', 'shadowOffsetX', 'shadowOffsetY', 'contentPaddingX', 'contentPaddingY']
+const numericFields = ['x', 'y', 'width', 'height', 'radius', 'rotation', 'scaleX', 'scaleY', 'positionOffsetX', 'positionOffsetY', 'opacity', 'fontSize', 'strokeWidth', 'cornerRadius', 'lineHeight', 'letterSpacing', 'columns', 'gap', 'rowHeight', 'limit', 'shadowBlur', 'shadowOffsetX', 'shadowOffsetY', 'contentPaddingX', 'contentPaddingY']
 const stringFields = ['id', 'name', 'text', 'src', 'tint', 'fill', 'stroke', 'fontFamily', 'fontStyle', 'fontRole', 'align', 'fit', 'source', 'shadowColor']
 const booleanFields = ['visible', 'locked', 'hasShadow', 'listening', 'isLogo', 'fitText']
 const forbiddenKeys = new Set(['__proto__', 'prototype', 'constructor'])
@@ -275,7 +275,7 @@ function inventoryContext(data: TemplateData): TemplateData {
 }
 
 /** Bounds expansion so a large inventory cannot freeze the editor. */
-export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData, options: { preserveLogoBindings?: boolean; preserveTextBindings?: boolean; preserveImageBindings?: boolean; measureTextHeight?: (layer: TemplateLayer, availableWidth: number) => number; measureTextSize?: MeasureTemplateText; availableWidth?: number; strictInventory?: boolean; fitInventoryToContainer?: boolean; compactInventoryText?: string } = {}): RenderTemplateLayer[] {
+export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData, options: { preserveLogoBindings?: boolean; preserveTextBindings?: boolean; preserveImageBindings?: boolean; measureTextHeight?: (layer: TemplateLayer, availableWidth: number) => number; measureTextSize?: MeasureTemplateText; availableWidth?: number; strictInventory?: boolean; fitInventoryToContainer?: boolean; compactInventoryText?: string; deferPositionOffsets?: boolean } = {}): RenderTemplateLayer[] {
   let budget = options.strictInventory ? 20000 : 2000
   const spend = () => {
     if (--budget >= 0) return true
@@ -369,7 +369,20 @@ export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData
     }
     return result
   }
-  return expand(layers, inventoryContext(data), '', options.availableWidth ?? 8192)
+  const expanded = expand(layers, inventoryContext(data), '', options.availableWidth ?? 8192)
+  if (!options.deferPositionOffsets) applyTemplatePositionOffsets(expanded)
+  return expanded
+}
+
+/** Manual translations happen once, after automatic layout and mobile policy. */
+export function applyTemplatePositionOffsets(layers: TemplateLayer[]): void {
+  for (const layer of layers) {
+    layer.x += layer.positionOffsetX ?? 0
+    layer.y += layer.positionOffsetY ?? 0
+    delete layer.positionOffsetX
+    delete layer.positionOffsetY
+    if (layer.children) applyTemplatePositionOffsets(layer.children)
+  }
 }
 
 function layerHeight(layer: TemplateLayer): number {

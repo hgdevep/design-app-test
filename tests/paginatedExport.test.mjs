@@ -10,6 +10,20 @@ import { decorativeHeaderDocument, decorativeHeaderSettings } from './fixtures/d
 import { renderTemplateDocument } from '../src/helpers/templateRenderer.ts'
 import { paginateTemplate } from '../src/helpers/templatePagination.ts'
 import { compactPrintDocument, compactPrintPagination, compactPrintProducts } from './fixtures/compactPrint.mjs'
+import { positionedPrintDocument, positionedPrintPagination, positionedPrintProducts } from './fixtures/positionedPrint.mjs'
+import { buildDesignArtwork, mobileDesignArtworkOptions } from '../src/helpers/designDocument.ts'
+import { hasDesignPositionOffsets } from '../src/helpers/designPosition.ts'
+
+function worldLayer(layers, sourceId, x = 0, y = 0, sx = 1, sy = 1) {
+  for (const layer of layers) {
+    const nextX = x + layer.x * sx, nextY = y + layer.y * sy
+    const scaleX = sx * (layer.scaleX ?? 1), scaleY = sy * (layer.scaleY ?? 1)
+    if (layer.sourceId === sourceId) return { x: nextX, y: nextY, sx: scaleX, sy: scaleY, layer }
+    const nested = layer.children && worldLayer(layer.children, sourceId, nextX, nextY, scaleX, scaleY)
+    if (nested) return nested
+  }
+}
+const approximately = (a, b) => assert.ok(Math.abs(a - b) < 1e-7, `${a} != ${b}`)
 
 const capabilities = () => ({
   version: 1, print: { ...createPrintConfiguration(), layouts: ['PAGINATED', 'SINGLE_PAGE'] },
@@ -66,6 +80,99 @@ test('compact print is validated and never leaks into single-piece, image or soc
   }
   assert.equal(validateExportConfiguration({ ...selected, composition: 'SINGLE_PAGE' }, c), false)
   assert.equal(validateExportConfiguration({ ...selected, composition: 'SINGLE_PAGE', printTextLayout: undefined }, c), true)
+})
+
+test('positioned PDF keeps the first-page canvas anchor, without an automatic header gap or a second body inset', () => {
+  const c = capabilities()
+  c.pagination = positionedPrintPagination
+  const d = { ...design(c), document: structuredClone(positionedPrintDocument) }
+  const original = structuredClone({ d, products: positionedPrintProducts })
+  let editor, reference
+  buildDesignArtwork(d, { products: positionedPrintProducts, ...mobileDesignArtworkOptions,
+    pageLayout: (document) => { editor = document; return [document] } })
+  for (const headerInset of [false, true]) {
+    for (const [width, height] of [[210, 297], [215.9, 279.4]]) {
+      const settings = { ...c.pagination, headerInset }
+      let composed
+      buildDesignArtwork(d, { products: positionedPrintProducts, alignInventoryToHeader: true,
+        pageLayout: (document) => {
+          reference = document
+          composed = paginateTemplate(document, settings, width, height, 10, { preservePosition: true })
+          return composed
+        } })
+      const offset = headerInset ? 10 : 0
+      const scale = (width - offset * 2) / 1080
+      for (const sourceId of ['header-left-image', 'header-right-image', 'brand-logo', 'category-banner', 'product-title', 'product-price']) {
+        const source = worldLayer(reference.layers, sourceId)
+        const printed = worldLayer(composed[0].layers, sourceId)
+        approximately(printed.x, offset + source.x * scale)
+        approximately(printed.y, offset + source.y * scale)
+        approximately(printed.sx, source.sx * scale)
+        approximately(printed.sy, source.sy * scale)
+      }
+      // The banner's top anchor matches the mobile editor despite print using
+      // reference font sizes. It is allowed to overlap the decorative header.
+      const banner = worldLayer(composed[0].layers, 'category-banner')
+      approximately((banner.y - offset) / scale, worldLayer(editor.layers, 'category-banner').y)
+      assert.ok(worldLayer(editor.layers, 'category-banner').y < 352)
+      assert.equal(worldLayer(composed[0].layers, 'product-features').layer.fontSize, 25)
+      const flatText = (layers) => layers.flatMap((layer) => [layer.text ?? '', ...flatText(layer.children ?? [])])
+      for (const product of positionedPrintProducts) {
+        assert.equal(composed.filter((page) => flatText(page.layers).includes(product.name)).length, 1)
+      }
+      // Continuations rebase at the page margin, not at a repeated negative
+      // displacement from the first-page header.
+      const second = composed[1].layers.find((layer) => layer.id === 'page-content')
+      approximately(second.y + second.children[0].y * second.scaleY, 10)
+    }
+  }
+  assert.deepEqual({ d, products: positionedPrintProducts }, original)
+})
+
+test('export pipeline honors saved PDF positions in both text layouts without changing page size, typography or digital pagination', () => {
+  const c = capabilities()
+  c.pagination = positionedPrintPagination
+  const d = { ...design(c), document: structuredClone(positionedPrintDocument) }
+  const selected = createExportConfiguration(c, 'PRINT_PDF')
+  const scale = selected.width / d.document.width
+  for (const printTextLayout of ['COMPACT', 'ORIGINAL']) {
+    const composed = pages(d, { ...selected, printTextLayout }, positionedPrintProducts)
+    assert.match(composed[0].html, new RegExp(`scale\\(${scale} ${scale}\\)`))
+    assert.equal(composed[0].width, selected.width)
+    assert.equal(composed[0].height, selected.height)
+    assert.match(composed[0].html, /font-size="25"/)
+    for (const product of positionedPrintProducts) assert.equal(composed.filter((page) => pageText(page).includes(product.name)).length, 1)
+  }
+  const digital = createExportConfiguration(c, 'IMAGE')
+  const digitalScale = (digital.width - 2 * c.pagination.marginPx) / d.document.width
+  assert.match(pages(d, digital, positionedPrintProducts)[0].html, new RegExp(`scale\\(${digitalScale} ${digitalScale}\\)`))
+  assert.equal(hasDesignPositionOffsets(d.document), true)
+  assert.equal(hasDesignPositionOffsets(compactPrintDocument), false)
+  assert.equal(hasDesignPositionOffsets(null), false)
+  const zero = structuredClone(compactPrintDocument)
+  zero.layers[3].positionOffsetY = 0
+  assert.equal(hasDesignPositionOffsets(zero), false)
+})
+
+test('positioned PDF does not reanchor manually lowered header art or silently crop an off-page first block', () => {
+  const source = structuredClone(positionedPrintDocument)
+  for (const id of positionedPrintPagination.headerLayerIds) {
+    const layer = source.layers.find((entry) => entry.id === id)
+    layer.positionOffsetY = (layer.positionOffsetY ?? 0) + 100
+  }
+  const d = { ...design(), document: source }
+  let reference, composed
+  buildDesignArtwork(d, { products: positionedPrintProducts, alignInventoryToHeader: true,
+    pageLayout: (document) => {
+      reference = document
+      composed = paginateTemplate(document, positionedPrintPagination, 210, 297, 10, { preservePosition: true })
+      return composed
+    } })
+  approximately(worldLayer(composed[0].layers, 'header-left-image').y, worldLayer(reference.layers, 'header-left-image').y * 210 / 1080)
+  const invalid = structuredClone(reference)
+  invalid.layers.find((layer) => layer.id === 'product-categories').y = -1000
+  assert.throws(() => paginateTemplate(invalid, positionedPrintPagination, 210, 297, 10, { preservePosition: true }), /fuera de la primera página/)
+  assert.throws(() => paginateTemplate(reference, positionedPrintPagination, 210, 297, 110, { preservePosition: true }), /márgenes/)
 })
 
 test('compact text reflows only bound inventory details inside the content list, before height measurement', () => {

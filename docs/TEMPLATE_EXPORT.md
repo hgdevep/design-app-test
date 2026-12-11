@@ -176,6 +176,28 @@ los contenedores de flujo o márgenes que no dejan área útil producen un error
 visible: nunca se recorta un bloque ni se reduce toda la composición a una hoja.
 El pie reserva su altura en todas las páginas aunque solo se pinte en la última.
 
+### Posiciones personalizadas
+
+Si el documento tiene desplazamientos manuales `positionOffsetX/Y`, el PDF
+paginado conserva el anclaje de la primera página. Antes de aplicarlos se usa
+la misma base del encabezado que en el editor; después no se vuelve a colocar
+la primera categoría en «alto del encabezado + separación». Encabezado y
+contenido comparten la escala del lienzo: no se añade un segundo margen al
+contenido que altere sus posiciones relativas. `headerInset` sigue siendo la
+opción explícita para colocar el conjunto dentro del margen.
+
+Esto también permite que una categoría se superponga intencionalmente al arte
+del encabezado. Las páginas siguientes comienzan en su margen y conservan
+productos completos, sin repetir el desplazamiento vertical de la primera.
+Se mantienen los tamaños de letra de impresión y la elección Compacto/Original;
+no se aplica el aumento tipográfico móvil ni se cambia la resolución. El número
+de hojas sigue dependiendo del texto y del papel. Sin posiciones manuales, la
+distribución anterior no cambia. Un inicio fuera de la página produce un error,
+no un reposicionamiento/recorte silencioso.
+
+`tests/browser/positionedPdf.html` compara editor y preview y mide el banner en
+el JPEG realmente incrustado en el PDF Carta a 300 ppp, en ambos modos de texto.
+
 ### Distribución del texto para imprimir
 
 El PDF paginado ofrece dos opciones, independientes de **Páginas por hoja**:

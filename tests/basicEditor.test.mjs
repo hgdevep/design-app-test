@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { resetDesignImage, updateDesignBranding } from '../src/helpers/designBranding.ts'
 import { applyDesignImageOverrides, getEditableDesignImages, isSvgImage } from '../src/helpers/designImages.ts'
-import { parseTemplateDocument } from '../src/helpers/templateDocument.ts'
-import { buildDesignArtwork } from '../src/helpers/designDocument.ts'
+import { expandTemplateLayers, parseTemplateDocument } from '../src/helpers/templateDocument.ts'
+import { buildDesignArtwork, mobileDesignArtworkOptions } from '../src/helpers/designDocument.ts'
+import { designPositionPatch, getDesignPositionLayers } from '../src/helpers/designPosition.ts'
 import { createDocumentSaveQueue } from '../src/helpers/documentSaveQueue.ts'
 import { SaveDesignDocument } from '../src/data/useCases/SaveDesignDocument.ts'
 import { Router, RoutePath } from '../src/ui/routers/Router.ts'
@@ -56,6 +57,91 @@ test('invalid palettes and unsafe logo URLs cannot be persisted', () => {
     { colors: ['red;display:none'] }, { colors: [] }, { colors: Array(25).fill('#111111') },
     { logoUrl: 'javascript:alert(1)' }, { logoUrl: 42 },
   ]) assert.throws(() => updateDesignBranding(document(), patch))
+})
+
+test('position translations survive flow layout and JSON reload without baking runtime geometry into the blueprint', () => {
+  const source = document()
+  source.layers = [{
+    id: 'flow', type: 'group', x: 10, y: 20, width: 500, height: 'auto', layout: 'flow', gap: 10, children: [
+      { id: 'first', type: 'text', x: 0, y: 0, width: 400, text: 'Primero', fontSize: 20 },
+      { id: 'second', type: 'text', x: 0, y: 0, width: 400, text: 'Segundo', fontSize: 20 },
+    ],
+  }]
+  const original = structuredClone(source)
+  const child = source.layers[0].children[1]
+  Object.assign(child, designPositionPatch(child, 20, 15))
+  const stored = parseTemplateDocument(JSON.parse(JSON.stringify(source)))
+  assert.equal(stored.layers[0].children[1].y, 0)
+  assert.equal(stored.layers[0].children[1].positionOffsetY, 15)
+  const before = expandTemplateLayers(original.layers, {})
+  const after = expandTemplateLayers(stored.layers, {})
+  assert.equal(after[0].children[1].y, before[0].children[1].y + 15)
+  assert.equal(after[0].children[1].x, before[0].children[1].x + 20)
+  assert.deepEqual(after[0].children[0], before[0].children[0])
+  // Materialized publication snapshots must not apply the offsets twice.
+  assert.equal(after[0].children[1].positionOffsetY, undefined)
+  assert.equal(expandTemplateLayers(after, {})[0].children[1].positionOffsetY, undefined)
+  assert.equal(original.layers[0].children[1].positionOffsetY, undefined)
+})
+
+test('position conversion preserves responsive horizontal units and rejects invalid coordinates', () => {
+  const layer = { id: 'text', type: 'text', x: 10, y: 30, positionOffsetX: 5, positionOffsetY: -2 }
+  assert.deepEqual(designPositionPatch(layer, 20, 12, 0.5), { positionOffsetX: 45, positionOffsetY: 10 })
+  assert.deepEqual(designPositionPatch(layer, -10, -3), { positionOffsetX: -5, positionOffsetY: -5 })
+  for (const [dx, dy, ratio] of [[NaN, 0, 1], [0, Infinity, 1], [0, 0, 0], [0, 0, -1]]) {
+    assert.throws(() => designPositionPatch(layer, dx, dy, ratio))
+  }
+  for (const value of [NaN, Infinity, '20', 100001]) {
+    const invalid = document()
+    invalid.layers[0].positionOffsetX = value
+    assert.throws(() => parseTemplateDocument(invalid))
+  }
+})
+
+test('position picker exposes whole inventory and logos, excludes locked/hidden descendants, and preserves sources', () => {
+  const source = document()
+  source.layers.push(
+    { id: 'background', type: 'rect', x: 0, y: 0 },
+    { id: 'whole-menu', type: 'list', x: 0, y: 0, source: '{{product.productWithCategories}}', children: [
+      { id: 'nested-title', type: 'text', x: 0, y: 0, text: '{{category.title}}' },
+    ] },
+    { id: 'locked', type: 'group', x: 0, y: 0, locked: true, children: [{ id: 'locked-child', type: 'rect', x: 0, y: 0 }] },
+    { id: 'hidden', type: 'group', x: 0, y: 0, visible: false, children: [{ id: 'hidden-child', type: 'rect', x: 0, y: 0 }] },
+  )
+  const original = structuredClone(source)
+  const options = getDesignPositionLayers(source)
+  assert.deepEqual(options.map((entry) => entry.id), ['text', 'logo', 'whole-menu', 'nested-title'])
+  assert.match(options.find((entry) => entry.id === 'logo').label, /^Logotipo/)
+  assert.match(options.find((entry) => entry.id === 'whole-menu').label, /^Inventario completo/)
+  assert.equal(options.find((entry) => entry.id === 'nested-title').depth, 1)
+  assert.equal(options.find((entry) => entry.id === 'whole-menu').layer.source, '{{product.productWithCategories}}')
+  assert.deepEqual(source, original)
+})
+
+test('editable SVG preserves the same artwork, with opt-in escaped source mapping and responsive drag units', () => {
+  const source = document()
+  source.layers.push({
+    id: 'product-categories', type: 'list', source: '{{product.productList}}', x: 100, y: 200,
+    width: 800, height: 'auto', scaleX: 1.2, children: [
+      { id: 'detail"&', type: 'text', x: 10, y: 0, width: 600, text: '{{product.title}}', positionOffsetX: 24, positionOffsetY: 12 },
+    ],
+  })
+  const design = { document: source, hasInventory: true, inventoryType: 'PRODUCTS', previewDocument: { sampleData: {
+    product: { productList: [{ title: 'Producto', name: 'Producto' }] },
+  } } }
+  const original = structuredClone(source)
+  for (const options of [{}, mobileDesignArtworkOptions]) {
+    const svg = buildDesignArtwork(design, options)
+    const editable = buildDesignArtwork(design, { ...options, includeLayerMetadata: true })
+    const stripped = editable.replace(/ data-(?:layer-id|source-id|position-scale-x)="[^"]*"/g, '')
+      .replace(/<rect data-position-hit-area=""[^>]*\/>/g, '')
+    assert.equal(stripped, svg)
+    assert.match(editable, /data-source-id="detail&quot;&amp;"/)
+    const ratio = options.mobileResponsive ? (1080 - 2 * 48.6) / 1.2 / 800 : 1
+    const scales = [...editable.matchAll(/data-position-scale-x="([^"]+)"/g)].map((match) => Number(match[1]))
+    assert(scales.some((value) => Math.abs(value - ratio) < 1e-10))
+  }
+  assert.deepEqual(source, original)
 })
 
 test('image discovery includes every dynamic and static asset recursively, but keeps logos in their own tool', () => {

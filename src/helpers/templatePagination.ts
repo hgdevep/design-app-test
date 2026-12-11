@@ -63,7 +63,7 @@ export function validatePaginationLayers(document: TemplateDocument, settings: P
   }
 }
 
-export function paginateTemplate(document: TemplateDocument, settings: PaginationSettings, width: number, height: number, margin: number): TemplateDocument[] {
+export function paginateTemplate(document: TemplateDocument, settings: PaginationSettings, width: number, height: number, margin: number, { preservePosition = false }: { preservePosition?: boolean } = {}): TemplateDocument[] {
   validatePaginationLayers(document, settings)
   const content = document.layers.find((layer) => layer.id === settings.contentLayerId)!
   const select = (ids: string[]) => ids.map((id) => {
@@ -74,13 +74,16 @@ export function paginateTemplate(document: TemplateDocument, settings: Paginatio
     return layer
   }).filter((layer) => layer.visible !== false)
   const headers = select(settings.headerLayerIds), footers = select(settings.footerLayerIds)
-  const scale = (width - margin * 2) / document.width
-  if (!(scale > 0) || height <= margin * 2) throw new Error('Paginación: los márgenes ocupan toda la página.')
+  // A positioned design is one canvas: a different header/body scale plus
+  // another body inset changes the relative positions the customer arranged.
+  const contentOffset = preservePosition && !settings.headerInset ? 0 : margin
+  const scale = (width - contentOffset * 2) / document.width
+  if (!(scale > 0) || width <= margin * 2 || height <= margin * 2) throw new Error('Paginación: los márgenes ocupan toda la página.')
   // Work in reference canvas coordinates. Scale by width only, independently of inventory length.
-  const pageHeight = (height - margin * 2) / scale
+  const pageHeight = (height - contentOffset - margin) / scale
   // Negative coordinates intentionally crop logos/art against the top edge.
   // They must not push the other header images down.
-  const headerTop = headers.length ? Math.max(0, Math.min(...headers.map((layer) => layer.y))) : 0
+  const headerTop = !preservePosition && headers.length ? Math.max(0, Math.min(...headers.map((layer) => layer.y))) : 0
   const headerHeight = Math.max(0, ...headers.map(bottom)) - headerTop
   const headerScale = settings.headerInset ? scale : width / document.width
   const headerOffset = settings.headerInset ? margin : 0
@@ -94,8 +97,15 @@ export function paginateTemplate(document: TemplateDocument, settings: Paginatio
     const first = pages.length === 0
     const header = (first || settings.repeatHeader) && headers.length > 0
     const footer = settings.repeatFooter && footers.length > 0
-    const start = header ? Math.max(0, (headerOffset + headerHeight * headerScale - margin) / scale) + gap : 0
+    const automaticStart = header ? Math.max(0, (headerOffset + headerHeight * headerScale - contentOffset) / scale) + gap
+      : (margin - contentOffset) / scale
+    // Preserve the first block's canvas coordinate, including manual movement
+    // of the whole list/category. Only continuation pages rebase at their top.
+    const start = preservePosition && first ? blocks[0]?.top ?? content.y : automaticStart
     const end = pageHeight - (footers.length ? footerHeight + gap : 0)
+    if (preservePosition && first && (start < -0.001 || start >= end)) {
+      throw new Error('Paginación: la posición del contenido queda fuera de la primera página. Ajusta su posición o usa una página mayor; no se recolocará ni recortará automáticamente.')
+    }
     if (end <= start) throw new Error('Paginación: el encabezado, pie y márgenes ocupan toda la página.')
     const layers: TemplateLayer[] = []
     let at = start
@@ -106,7 +116,8 @@ export function paginateTemplate(document: TemplateDocument, settings: Paginatio
       const group = blocks.slice(cursor, last + 1)
       const origin = group[0].top
       const blockHeight = Math.max(...group.map((block) => block.bottom)) - origin
-      const spacing = cursor > initial ? Math.max(0, origin - blocks[cursor - 1].bottom) : 0
+      const sourceSpacing = cursor > initial ? origin - blocks[cursor - 1].bottom : 0
+      const spacing = preservePosition ? sourceSpacing : Math.max(0, sourceSpacing)
       if (at + spacing + blockHeight > end + 0.001) {
         if (cursor === initial) throw new Error('Paginación: un producto o encabezado supera el área disponible. Reduce ese bloque, ajusta los márgenes o usa una página mayor; no se recortará ni encogerá automáticamente.')
         break
@@ -131,7 +142,7 @@ export function paginateTemplate(document: TemplateDocument, settings: Paginatio
       ...(includeHeader ? [{ id: 'page-header', type: 'group' as const, x: headerOffset, y: headerOffset,
         scaleX: headerScale, scaleY: headerScale, width: document.width,
         children: headers.map((layer) => ({ ...layer, y: layer.y - headerTop })) }] : []),
-      { id: 'page-content', type: 'group', x: margin, y: margin, scaleX: scale, scaleY: scale, width: document.width, children: layers },
+      { id: 'page-content', type: 'group', x: contentOffset, y: contentOffset, scaleX: scale, scaleY: scale, width: document.width, children: layers },
     ] }
   }
 }

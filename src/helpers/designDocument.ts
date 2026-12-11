@@ -31,6 +31,10 @@ type DesignDocumentOptions = {
   canvasSize?: { width: number; height: number }
   /** Render-only: compact inventory descriptions inside this list for print. */
   compactInventoryText?: string
+  /** Editor-only source mapping for direct manipulation of the rendered SVG. */
+  includeLayerMetadata?: boolean
+  /** Share the editor's header baseline before applying saved translations. */
+  alignInventoryToHeader?: boolean
 }
 
 /** One mobile composition for BasicEditor, public devices and single-page digital output. */
@@ -129,6 +133,8 @@ export function buildDesignArtwork(design: Design, options: DesignDocumentOption
       fitInventoryToContainer: options.fitInventoryToContainer,
       canvasSize: options.canvasSize,
       compactInventoryText: options.compactInventoryText,
+      includeLayerMetadata: options.includeLayerMetadata,
+      alignInventoryToHeader: options.alignInventoryToHeader,
     })
   }
   catch (error) {

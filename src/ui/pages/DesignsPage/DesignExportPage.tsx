@@ -307,10 +307,8 @@ export function ExportSummary({ configuration: config, capabilities, pageCount }
     <h3 className="font-semibold">Resumen de salida</h3>
     <p className="mt-3 text-sm">{sheet ? `${sheet.width} × ${sheet.height} mm por hoja` : `${size.width} × ${size.height} ${config.target === 'PRINT_PDF' ? 'mm terminados' : 'px'}`} · {config.target === 'PRINT_PDF' ? 'Descarga directa de PDF' : config.imageFormat}</p>
     {config.target === 'PRINT_PDF' && <p className="mt-2 text-sm text-muted">{config.composition === 'REPEATED_GRID' ? `${getExportGrid(config, capabilities).count} piezas en una hoja` : config.composition === 'PAGINATED' ? 'Documento multipágina' : 'Una pieza en una página'} · {config.cropMarks ? 'Con marcas de corte' : 'Sin marcas de corte'}</p>}
-    {config.target === 'PRINT_PDF' && <p className="mt-2 text-sm text-muted">PDF de imágenes a {capabilities.print!.rasterDpi} ppp en RGB; el texto no es seleccionable.</p>}
     {sheet && <>
       <p className="mt-2 text-sm">{pageCount !== undefined ? `${pageCount} ${pageCount === 1 ? 'página seleccionada' : 'páginas seleccionadas'} · ${Math.ceil(pageCount / count)} ${Math.ceil(pageCount / count) === 1 ? 'hoja' : 'hojas'} · ` : ''}{count} páginas por hoja</p>
-      <p className="mt-2 text-sm text-muted">Cada página se reduce al {Number((sheet.scale * 100).toFixed(1))} % de su tamaño de referencia, sin deformarse.</p>
     </>}
   </section>
 }

@@ -12,6 +12,7 @@ import { extractLogoColors } from '@/helpers/logoColors'
 import { buildGoogleFontStylesheetUrl } from '@/helpers/designDocument'
 import { Button } from '@/ui/components/Button'
 import { FullSheetMenu } from '@/ui/components/FullSheetMenu'
+import { FontSelectionSheet } from '@/ui/components/FontSelectionSheet'
 import { Input } from '@/ui/components/Input'
 import { LoadingBackdrop } from '@/ui/components/LoadingBackdrop'
 import { ValidatedInput } from '@/ui/components/ValidatedInput'
@@ -589,93 +590,6 @@ function DesignIdentityPreview({ draft, logos, fonts, primaryColor, secondaryCol
         <div style={{ backgroundColor: primaryColor, color: contrastTextColor(primaryColor), fontFamily: subtitleFont?.cssFamily }} className="mt-4 rounded-xl py-3 text-center text-sm font-semibold">Conoce nuestro menú</div>
       </div>
     </section>
-  )
-}
-
-function FontSelectionSheet({ role, fonts: initialFonts, loadFonts, selectedId, onClose, onSelect }: { role: 'title' | 'subtitle' | 'body'; fonts: BusinessFont[]; loadFonts: LoadFonts; selectedId: string | null; onClose: () => void; onSelect: (font: BusinessFont) => void }) {
-  const [query, setQuery] = useState('')
-  const [fonts, setFonts] = useState<BusinessFont[]>(initialFonts)
-  const [page, setPage] = useState(0)
-  const [hasMore, setHasMore] = useState(true)
-  const [isLoading, setIsLoading] = useState(false)
-  const roleLabel = role === 'title' ? 'Títulos' : role === 'subtitle' ? 'Subtítulos' : 'Textos'
-  const debouncedQuery = useDebounce(query, 300)
-
-  useEffect(() => {
-    let mounted = true
-    setIsLoading(true)
-    void loadFonts(debouncedQuery, 0, 40)
-      .then((result) => {
-        if (!mounted) return
-        setFonts(result.items)
-        setPage(0)
-        setHasMore(result.hasMore)
-      })
-      .finally(() => {
-        if (mounted) setIsLoading(false)
-      })
-    return () => {
-      mounted = false
-    }
-  }, [debouncedQuery, loadFonts])
-
-  const loadNextPage = () => {
-    if (isLoading || !hasMore) return
-    const nextPage = page + 1
-    setIsLoading(true)
-    void loadFonts(debouncedQuery, nextPage, 40)
-      .then((result) => {
-        setFonts((current) => [...current, ...result.items])
-        setPage(nextPage)
-        setHasMore(result.hasMore)
-      })
-      .finally(() => setIsLoading(false))
-  }
-
-  return (
-    <FullSheetMenu title={`Fuente para ${roleLabel.toLocaleLowerCase()}`} onClose={onClose}>
-      <div className="relative mt-5">
-        <Search className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted" size={18} weight="Outline" aria-hidden />
-        <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar fuente" aria-label="Buscar fuente" className="h-11 pl-11 pr-4 text-sm" autoFocus />
-      </div>
-      <div
-        className="inventory-scroll mt-4 min-h-0 flex-1 overflow-y-auto divide-y divide-border border-y border-border"
-        onScroll={(event) => {
-          const element = event.currentTarget
-          if (element.scrollHeight - element.scrollTop - element.clientHeight < 120) loadNextPage()
-        }}
-      >
-        {fonts.map((font) => (
-          <button key={font.id} type="button" onClick={() => onSelect(font)} className="flex w-full items-center justify-between gap-4 py-4 text-left transition hover:bg-neutral/60">
-            <span>
-              <span className={`block text-sm ${font.id === selectedId ? 'font-semibold' : ''}`}>{font.name}</span>
-            </span>
-            <span className="flex items-center gap-3">
-              <span className="text-3xl font-normal tracking-[-0.08em]" style={{ fontFamily: font.cssFamily }} aria-hidden>Aa</span>
-              {font.id === selectedId && <CheckCircle size={22} weight="Filled" aria-label="Seleccionada" />}
-            </span>
-          </button>
-        ))}
-        {isLoading && <FontOptionsSkeleton />}
-        {!isLoading && fonts.length === 0 && <p className="py-8 text-center text-sm text-muted">No encontramos esa fuente.</p>}
-      </div>
-    </FullSheetMenu>
-  )
-}
-
-function FontOptionsSkeleton() {
-  return (
-    <div className="animate-pulse divide-y divide-border" aria-label="Cargando fuentes">
-      {[1, 2, 3].map((item) => (
-        <div key={item} className="flex items-center justify-between gap-4 py-4">
-          <span className="space-y-2">
-            <span className="block h-4 w-32 rounded bg-neutral" />
-            <span className="block h-3 w-20 rounded bg-neutral" />
-          </span>
-          <span className="h-9 w-10 rounded bg-ink/15" />
-        </div>
-      ))}
-    </div>
   )
 }
 

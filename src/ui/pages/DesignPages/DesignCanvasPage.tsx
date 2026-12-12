@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { ArrowLeft2, Bank as BankIcon, CheckCircle, Copy, X } from 'reicon-react'
+import { ArrowLeft2, Bank as BankIcon, CardPos, CheckCircle, Copy, X } from 'reicon-react'
 import type { Design } from '@/data/entities/Design'
 import type { Item } from '@/data/entities/Item'
 import type { PaymentMethod } from '@/data/entities/PaymentMethod'
 import type { BusinessFont, BusinessTypography } from '@/data/entities/BusinessFont'
 import { contrastTextColor } from '@/helpers/imageTone'
 import { buildDesignDocument } from '@/helpers/designDocument'
+import { pointOfSaleDescription } from '@/helpers/paymentMethods'
 
 export type PaymentMethodsTheme = {
   backgroundColor?: string
@@ -66,6 +67,10 @@ export function PaymentMethodsSheet({ methods, businessName, onClose, theme }: {
 
 function PaymentMethodCard({ method, businessName, theme }: { method: PaymentMethod; businessName: string; theme?: PaymentMethodsTheme }) {
   const [copied, setCopied] = useState(false)
+  if (method.type === 'PUNTO_VENTA') return <article className="rounded-2xl border border-border p-4" style={{ borderColor: theme?.subtitleColor }}>
+    <div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-neutral"><CardPos size={20} weight="Outline" aria-hidden /></span><strong style={{ color: theme?.titleColor, fontFamily: theme?.titleFontFamily }}>Punto de venta</strong></div>
+    <p className="mt-3 text-sm leading-6" style={{ color: theme?.textColor }}>{pointOfSaleDescription}</p>
+  </article>
   const copyText = [
     method.type === 'TRANSFERENCIA' ? method.beneficiary ?? businessName : businessName,
     formatIdentification(method.identification, method.identificationType),

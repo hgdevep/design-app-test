@@ -82,6 +82,54 @@ test('compact print is validated and never leaks into single-piece, image or soc
   assert.equal(validateExportConfiguration({ ...selected, composition: 'SINGLE_PAGE', printTextLayout: undefined }, c), true)
 })
 
+test('per-design text weights and spacing reach print, image and social pages before pagination without rewriting source layers', () => {
+  const c = capabilities()
+  c.pagination = compactPrintPagination
+  const d = { ...design(c), document: structuredClone(compactPrintDocument) }
+  d.document.brandOverrides.textWeights = { title: 700, subtitle: 400, body: 500 }
+  d.document.brandOverrides.textLineHeights = { title: 1.1, subtitle: 1.3, body: 1.6 }
+  const before = structuredClone(d)
+  for (const target of ['PRINT_PDF', 'IMAGE', 'SOCIAL']) {
+    const selected = createExportConfiguration(c, target)
+    const composed = pages(d, selected, compactPrintProducts)
+    const html = composed.map((page) => page.html).join('')
+    const body = [...html.matchAll(/<text\b[^>]*font-size="25"[^>]*>[\s\S]*?<\/text>/g)]
+    assert.ok(body.length > 0, target)
+    for (const [text] of body) {
+      assert.match(text, /font-weight="500"/)
+      const ys = [...text.matchAll(/<tspan[^>]* y="([^"]+)"/g)].map((match) => Number(match[1]))
+      if (ys.length > 1) approximately(ys[1] - ys[0], 25 * 1.6)
+    }
+    const contents = composed.map(pageText)
+    for (const product of compactPrintProducts) {
+      assert.equal(contents.filter((text) => text.includes(product.name)).length, 1)
+      for (const feature of product.characteristics) assert.ok(contents.some((text) => text.includes(feature.text)))
+    }
+  }
+  assert.deepEqual(d, before)
+})
+
+test('resolved per-design catalog family and real italic variant appear in every export destination and font manifest', () => {
+  const c = capabilities()
+  c.pagination = compactPrintPagination
+  const d = { ...design(c), document: structuredClone(compactPrintDocument), fonts: [{
+    id: 'chosen-family', name: 'Barlow', cssFamily: 'Barlow', providerKey: 'Barlow', provider: 'GOOGLE',
+    variants: [{ id: 'chosen-variant', weight: 600, style: 'italic', format: null, storagePath: null }],
+  }] }
+  d.document.brandOverrides.typography = { body: 'chosen-family' }
+  d.document.brandOverrides.textVariants = { body: 'chosen-variant' }
+  const before = structuredClone(d)
+  for (const target of ['PRINT_PDF', 'IMAGE', 'SOCIAL']) {
+    const composed = pages(d, createExportConfiguration(c, target), compactPrintProducts)
+    assert.ok(composed.length > 0)
+    for (const page of composed) {
+      assert.match(page.html, /font-family="Barlow"[^>]*font-weight="600" font-style="italic"/)
+      assert.match(page.html, /fonts.googleapis.com[^"]*family=Barlow/)
+    }
+  }
+  assert.deepEqual(d, before)
+})
+
 test('positioned PDF keeps the first-page canvas anchor, without an automatic header gap or a second body inset', () => {
   const c = capabilities()
   c.pagination = positionedPrintPagination

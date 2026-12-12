@@ -1,7 +1,9 @@
-import type { TemplateData, TemplateDocument, TemplateLayer } from '../data/entities/DesignTemplate.ts'
+import type { TemplateBrandOverrides, TemplateData, TemplateDocument, TemplateLayer } from '../data/entities/DesignTemplate.ts'
 import { applyTemplatePositionOffsets, expandTemplateLayers, parseTemplateDocument, resolveTemplateString, safeImageSource, type RenderTemplateLayer } from './templateDocument.ts'
 import { estimateTemplateText, templateTextContent } from './templateText.ts'
 import { configureTemplateInventory } from './templatePublication.ts'
+import { getTemplateTextRole as textRole } from './designText.ts'
+import type { BusinessFontVariant } from '../data/entities/BusinessFont.ts'
 
 export function escapeMarkup(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ?? character)
@@ -9,17 +11,6 @@ export function escapeMarkup(value: string): string {
 
 function number(value: unknown, fallback = 0): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback
-}
-
-function textRole(layer: TemplateLayer): 'title' | 'subtitle' | 'body' | null {
-  if (layer.fontRole === 'title' || layer.fontRole === 'subtitle' || layer.fontRole === 'body') return layer.fontRole
-  const match = layer.fontFamily?.match(/\{\{\s*brand\.(title|subtitle|body)Font\s*\}\}/)
-  if (match) return match[1] as 'title' | 'subtitle' | 'body'
-  const hint = `${layer.id} ${layer.name ?? ''}`.toLocaleLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-  if (/\b(subtitle|subtitulo|subtitulo)\b/.test(hint)) return 'subtitle'
-  if (/\b(title|titulo|heading|encabezado)\b/.test(hint)) return 'title'
-  if (/\b(body|texto|text|description|descripcion)\b/.test(hint)) return 'body'
-  return null
 }
 
 function isPriceLayer(layer: TemplateLayer): boolean {
@@ -90,16 +81,25 @@ function bottom(layers: TemplateLayer[], width: number): number {
 }
 
 /** Safe, script-free SVG. Shared by device, thumbnails, inline and print previews. */
-export function renderTemplateDocument(input: TemplateDocument, data: TemplateData, { fontScale = 1, logoScale = 1, textScales = {}, textColors = {}, idPrefix = 'design', mobileResponsive = false, fitInventoryToContainer = false, canvasSize, pageLayout, compactInventoryText, includeLayerMetadata = false, alignInventoryToHeader = false }: { fontScale?: number; logoScale?: number; textScales?: Partial<Record<'title' | 'subtitle' | 'body', number>>; textColors?: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>; idPrefix?: string; mobileResponsive?: boolean; fitInventoryToContainer?: boolean; canvasSize?: { width: number; height: number }; pageLayout?: (document: TemplateDocument) => TemplateDocument[]; compactInventoryText?: string; includeLayerMetadata?: boolean; alignInventoryToHeader?: boolean } = {}): string {
+export function renderTemplateDocument(input: TemplateDocument, data: TemplateData, { fontScale = 1, logoScale = 1, textScales = {}, textWeights = {}, textVariants = {}, textLineHeights = {}, textColors = {}, idPrefix = 'design', mobileResponsive = false, fitInventoryToContainer = false, canvasSize, pageLayout, compactInventoryText, includeLayerMetadata = false, alignInventoryToHeader = false }: { fontScale?: number; logoScale?: number; textScales?: Partial<Record<'title' | 'subtitle' | 'body', number>>; textWeights?: TemplateBrandOverrides['textWeights']; textVariants?: Partial<Record<'title' | 'subtitle' | 'body', Pick<BusinessFontVariant, 'weight' | 'style'>>>; textLineHeights?: TemplateBrandOverrides['textLineHeights']; textColors?: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>; idPrefix?: string; mobileResponsive?: boolean; fitInventoryToContainer?: boolean; canvasSize?: { width: number; height: number }; pageLayout?: (document: TemplateDocument) => TemplateDocument[]; compactInventoryText?: string; includeLayerMetadata?: boolean; alignInventoryToHeader?: boolean } = {}): string {
   const document = parseTemplateDocument(input)
   // Work only on the parsed copy, before expansion, so auto-height lists and
   // flow groups reserve space for the larger text instead of merely zooming it.
   const scale = Number.isFinite(fontScale) ? Math.min(1.5, Math.max(1, fontScale)) : 1
   const mediaScale = Number.isFinite(logoScale) ? Math.min(1.2, Math.max(1, logoScale)) : 1
   const hasTextScale = Object.values(textScales).some((value) => value !== 1)
+  const hasTextStyle = Object.keys(textWeights).length > 0 || Object.keys(textVariants).length > 0 || Object.keys(textLineHeights).length > 0
   annotateTextRoles(document.layers)
   const enlarge = (layers: TemplateLayer[]): void => {
     for (const layer of layers) {
+      if (layer.type === 'text') {
+        const role = textRole(layer)
+        if (role && textWeights[role] !== undefined) {
+          layer.fontStyle = `${textWeights[role]}${layer.fontStyle?.includes('italic') ? ' italic' : ''}`
+        }
+        if (role && textVariants[role]) layer.fontStyle = `${textVariants[role].weight} ${textVariants[role].style}`
+        if (role && textLineHeights[role] !== undefined) layer.lineHeight = textLineHeights[role]
+      }
       if (layer.type === 'text' && scale !== 1) {
         const role = textRole(layer)
         const roleScale = role ? textScales[role] ?? 1 : 1
@@ -128,7 +128,7 @@ export function renderTemplateDocument(input: TemplateDocument, data: TemplateDa
       if (layer.children) enlarge(layer.children)
     }
   }
-  if (scale !== 1 || mediaScale !== 1 || hasTextScale) enlarge(document.layers)
+  if (scale !== 1 || mediaScale !== 1 || hasTextScale || hasTextStyle) enlarge(document.layers)
   if (mobileResponsive) fitMobileInventoryWidth(document.layers, document.width)
   const renderData = configureTemplateInventory(data, { hasInventory: true, inventoryType: 'BOTH', uniqueItemType: null }, document.inventoryLimits)
   const layers = expandTemplateLayers(document.layers, renderData, {
@@ -221,7 +221,7 @@ function renderExpandedTemplate(document: TemplateDocument, idPrefix: string, te
             ? ` textLength="${width}" lengthAdjust="spacingAndGlyphs"` : ''
           return `<tspan x="${x}" y="${offset + index * lineHeight + (lineHeight - size) / 2 + size * 0.8}"${fit}>${escapeMarkup(line)}</tspan>`
         }).join('')
-        content = `<text fill="${fill}" ${stroke} font-family="${escapeMarkup(family)}" font-size="${size}" font-weight="${weight}" font-style="${style.includes('italic') ? 'italic' : 'normal'}" letter-spacing="${number(layer.letterSpacing)}" text-anchor="${align}" xml:space="preserve">${spans}</text>`
+        content = `<text fill="${fill}" ${stroke} font-family="${escapeMarkup(family)}" font-size="${size}" font-weight="${weight}" font-style="${style.includes('italic') ? 'italic' : style.includes('oblique') ? 'oblique' : 'normal'}" letter-spacing="${number(layer.letterSpacing)}" text-anchor="${align}" xml:space="preserve">${spans}</text>`
         break
       }
       case 'image': {

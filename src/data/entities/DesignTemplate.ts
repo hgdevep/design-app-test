@@ -66,6 +66,8 @@ export interface TemplateLayer {
 }
 
 export type TemplateImageOverride = { url?: string; scale?: number; tint?: string }
+export type TemplateTextRole = 'title' | 'subtitle' | 'body'
+export type TemplateTextWeight = 400 | 500 | 700
 
 export interface TemplateBrandOverrides {
   backgroundColor?: string
@@ -74,6 +76,9 @@ export interface TemplateBrandOverrides {
   logoScale?: number
   typography?: Partial<Record<'title' | 'subtitle' | 'body', string | null>>
   textScales?: Partial<Record<'title' | 'subtitle' | 'body', number>>
+  textWeights?: Partial<Record<TemplateTextRole, TemplateTextWeight>>
+  textVariants?: Partial<Record<TemplateTextRole, string>>
+  textLineHeights?: Partial<Record<TemplateTextRole, number>>
   textColors?: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>
   imageOverrides?: Record<string, TemplateImageOverride>
 }

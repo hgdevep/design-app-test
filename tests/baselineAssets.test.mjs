@@ -18,10 +18,11 @@ test('all three preserved template images match their manifest', async () => {
   }
 })
 
-test('the single baseline references only backed-up Supabase template assets', async () => {
+test('the consolidated baseline references only backed-up assets and precedes incremental migrations', async () => {
   const directory = new URL('../supabase/migrations/', import.meta.url)
-  const files = (await fs.readdir(directory)).filter((file) => file.endsWith('.sql'))
-  assert.deepEqual(files, ['20261210000000_initial_schema.sql'])
+  const files = (await fs.readdir(directory)).filter((file) => file.endsWith('.sql')).sort()
+  assert.equal(files[0], '20261210000000_initial_schema.sql')
+  assert.equal(files.filter((file) => file.endsWith('_initial_schema.sql')).length, 1)
   const sql = await fs.readFile(new URL(files[0], directory), 'utf8')
   const urls = new Set(sql.match(/https:\/\/[^"\s]+\/storage\/v1\/object\/public\/[^"\s]+/g))
   assert.deepEqual([...urls].sort(), manifest.assets.map((asset) => asset.sourceUrl).sort())

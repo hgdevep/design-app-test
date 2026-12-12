@@ -50,6 +50,8 @@ nav.be-editor-chrome-hidden { height: 0; min-height: 0; overflow: hidden; paddin
 .be-inventory-content { scrollbar-width: none; }
 .be-inventory-content::-webkit-scrollbar { display: none; }
 .be-brand-content { flex: none; }
+#basic-text-sheet { max-height: 50dvh; }
+#basic-text-sheet > .be-brand-content { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .be-brand-slide-in { animation: be-slide-in 180ms ease-out both; }
 @keyframes be-slide-in {
   from { opacity: 0; transform: translateX(24px); }

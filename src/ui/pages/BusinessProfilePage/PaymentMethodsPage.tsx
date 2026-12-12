@@ -1,11 +1,13 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { ArrowLeft2, ArrowRight, Bank as BankIcon, CheckCircle, ChevronDown, Plus, Search, Wallet } from 'reicon-react'
+import { ArrowLeft2, ArrowRight, Bank as BankIcon, CardPos, CheckCircle, ChevronDown, Plus, Search, Wallet } from 'reicon-react'
 import type { Bank, CreatePaymentMethodInput, IdentificationType, PaymentMethod, PaymentMethodType } from '@/data/entities/PaymentMethod'
 import { Button } from '@/ui/components/Button'
 import { FullSheetMenu } from '@/ui/components/FullSheetMenu'
 import { Input } from '@/ui/components/Input'
 import { LoadingBackdrop } from '@/ui/components/LoadingBackdrop'
 import { ValidatedInput } from '@/ui/components/ValidatedInput'
+import { PointOfSaleNotice } from '@/ui/components/PointOfSaleNotice'
+import { normalizePaymentMethodInput, paymentMethodLabels, pointOfSaleDescription, validatePaymentMethodInput } from '@/helpers/paymentMethods'
 
 type PaymentMethodsPageProps = {
   banks: Bank[]
@@ -53,6 +55,7 @@ export function PaymentMethodsPage({ banks, methods, onBack, onOpenPaymentMethod
     return (
       <PaymentMethodWizard
         banks={banks}
+        hasPointOfSale={methods.some((method) => method.type === 'PUNTO_VENTA')}
         onBack={() => setIsAdding(false)}
         onCreate={async (input) => {
           await onCreate(input)
@@ -91,7 +94,7 @@ export function PaymentMethodsPage({ banks, methods, onBack, onOpenPaymentMethod
       </main>
       <div className="fixed inset-x-0 bottom-0 z-20 bg-paper p-0 shadow-[0_-4px_16px_rgba(17,17,17,0.08)]" style={{ bottom: 'calc(var(--keyboard-offset, 0px) + env(safe-area-inset-bottom, 0px))' }}>
         <div className="mx-auto max-w-3xl">
-          <button type="button" onClick={() => setIsAdding(true)} disabled={banks.length === 0} className="flex h-14 w-full items-center justify-center gap-2 rounded-none bg-ink px-5 text-sm font-bold text-paper transition hover:bg-ink/85 disabled:cursor-not-allowed disabled:opacity-40 focus:outline-none focus:ring-2 focus:ring-creative-purple focus:ring-offset-2">
+          <button type="button" onClick={() => setIsAdding(true)} className="flex h-14 w-full items-center justify-center gap-2 rounded-none bg-ink px-5 text-sm font-bold text-paper transition hover:bg-ink/85 disabled:cursor-not-allowed disabled:opacity-40 focus:outline-none focus:ring-2 focus:ring-creative-purple focus:ring-offset-2">
             <span className="flex h-6 w-6 items-center justify-center rounded-full bg-acid-green text-ink"><Plus size={16} weight="Filled" /></span>
             Agregar método de pago
           </button>
@@ -104,7 +107,7 @@ export function PaymentMethodsPage({ banks, methods, onBack, onOpenPaymentMethod
 export type PaymentMethodFormState = FormState
 type PaymentField = 'bank' | 'identification' | 'phone' | 'beneficiary' | 'accountNumber'
 
-export function PaymentMethodWizard({ banks, onBack, onCreate, initialForm, initialStep = 1 }: { banks: Bank[]; onBack: () => void; onCreate: (input: Omit<CreatePaymentMethodInput, 'businessId'>) => Promise<void>; initialForm?: FormState; initialStep?: number }) {
+export function PaymentMethodWizard({ banks, onBack, onCreate, initialForm, initialStep = 1, hasPointOfSale = false }: { banks: Bank[]; onBack: () => void; onCreate: (input: Omit<CreatePaymentMethodInput, 'businessId'>) => Promise<void>; initialForm?: FormState; initialStep?: number; hasPointOfSale?: boolean }) {
   const [step, setStep] = useState(initialStep)
   const [form, setForm] = useState<FormState>(initialForm ?? { ...emptyForm, bankId: banks[0]?.id ?? '' })
   const [isSaving, setIsSaving] = useState(false)
@@ -132,18 +135,7 @@ export function PaymentMethodWizard({ banks, onBack, onCreate, initialForm, init
     setTransitionDirection('forward')
     setStep(2)
   }
-  const validate = () => {
-    const identification = form.identification.trim().toUpperCase()
-    const phone = form.phone.replace(/\D/g, '')
-    const accountNumber = form.accountNumber.replace(/\D/g, '')
-    if (!form.bankId) return 'Selecciona el banco.'
-    const identificationPattern = form.identificationType === 'CEDULA' ? /^[0-9]{5,9}$/ : /^[VJ][0-9]{5,9}$/
-    if (!identificationPattern.test(identification)) return form.identificationType === 'CEDULA' ? 'La cédula debe contener solo números.' : 'El RIF debe comenzar con V o J.'
-    if (form.type === 'PAGO_MOVIL' && !/^04[0-9]{9}$/.test(phone)) return 'El teléfono debe tener 11 dígitos y comenzar con 04.'
-    if (form.type === 'TRANSFERENCIA' && form.beneficiary.trim().length === 0) return 'Escribe el nombre del beneficiario.'
-    if (form.type === 'TRANSFERENCIA' && !/^[0-9]{20}$/.test(accountNumber)) return 'El número de cuenta debe tener 20 dígitos.'
-    return null
-  }
+  const validate = () => validatePaymentMethodInput(form)
   const continueToSummary = () => {
     const validationError = validate()
     if (validationError) {
@@ -154,7 +146,7 @@ export function PaymentMethodWizard({ banks, onBack, onCreate, initialForm, init
     setTransitionDirection('forward')
     setStep(3)
   }
-  const isFormComplete = Boolean(
+  const isFormComplete = form.type === 'PUNTO_VENTA' || Boolean(
     form.bankId
       && form.identification.trim()
       && (form.type === 'PAGO_MOVIL'
@@ -162,6 +154,7 @@ export function PaymentMethodWizard({ banks, onBack, onCreate, initialForm, init
         : form.beneficiary.trim() && form.accountNumber.trim()),
   )
   const save = () => {
+    if (isSaving) return
     const validationError = validate()
     if (validationError) {
       setStep(2)
@@ -170,15 +163,7 @@ export function PaymentMethodWizard({ banks, onBack, onCreate, initialForm, init
     }
     setIsSaving(true)
     setError(null)
-    void onCreate({
-      type: form.type,
-      bankId: form.bankId,
-      identificationType: form.identificationType,
-      identification: form.identification.trim().toUpperCase(),
-      phone: form.type === 'PAGO_MOVIL' ? form.phone.replace(/\D/g, '') : null,
-      beneficiary: form.type === 'TRANSFERENCIA' ? form.beneficiary.trim() : null,
-      accountNumber: form.type === 'TRANSFERENCIA' ? form.accountNumber.replace(/\D/g, '') : null,
-    })
+    void onCreate(normalizePaymentMethodInput(form))
       .catch((saveError: unknown) => setError(saveError instanceof Error ? saveError.message : 'No se pudo guardar el método de pago.'))
       .finally(() => setIsSaving(false))
   }
@@ -199,7 +184,7 @@ export function PaymentMethodWizard({ banks, onBack, onCreate, initialForm, init
         </div>
 
         <div key={step} className={transitionDirection === 'forward' ? 'screen-transition-forward' : 'screen-transition-backward'}>
-          {step === 1 && <TypeStep onSelect={selectType} />}
+          {step === 1 && <TypeStep onSelect={selectType} hasBanks={banks.length > 0} hasPointOfSale={hasPointOfSale} />}
           {step === 2 && <DetailsStep form={form} banks={banks} touched={touched} onTouch={touchField} onChange={updateForm} onBankClick={() => { touchField('bank'); setShowBankSheet(true) }} onIdentificationClick={() => { touchField('identification'); setShowIdentificationSheet(true) }} />}
           {step === 3 && <ReviewStep form={form} bank={banks.find((bank) => bank.id === form.bankId)} onModify={() => { setTransitionDirection('backward'); setStep(2) }} />}
         </div>
@@ -210,8 +195,8 @@ export function PaymentMethodWizard({ banks, onBack, onCreate, initialForm, init
       {step > 1 && (
         <div className="fixed inset-x-0 z-20 bg-paper p-0 shadow-[0_-4px_16px_rgba(17,17,17,0.08)]" style={{ bottom: 'calc(var(--keyboard-offset, 0px) + env(safe-area-inset-bottom, 0px))' }}>
           <div className="mx-auto max-w-3xl">
-            <Button type="button" onClick={step === 2 ? continueToSummary : save} disabled={isSaving || (step === 2 && !isFormComplete)} className="no-focus-ring m-0 w-full rounded-none py-3.5" style={{ borderRadius: 0 }}>
-              {step === 2 ? 'Continuar' : 'Guardar método de pago'}
+            <Button type="button" onClick={step === 2 && form.type !== 'PUNTO_VENTA' ? continueToSummary : save} disabled={isSaving || (step === 2 && !isFormComplete)} className="no-focus-ring m-0 w-full rounded-none py-3.5" style={{ borderRadius: 0 }}>
+              {step === 2 && form.type !== 'PUNTO_VENTA' ? 'Continuar' : 'Guardar método de pago'}
             </Button>
           </div>
         </div>
@@ -222,25 +207,27 @@ export function PaymentMethodWizard({ banks, onBack, onCreate, initialForm, init
   )
 }
 
-function TypeStep({ onSelect }: { onSelect: (type: PaymentMethodType) => void }) {
+function TypeStep({ onSelect, hasBanks, hasPointOfSale }: { onSelect: (type: PaymentMethodType) => void; hasBanks: boolean; hasPointOfSale: boolean }) {
   return (
     <section className="mt-8">
       <p className="text-sm font-semibold text-creative-purple">Nuevo método de pago</p>
       <h1 className="mt-2 text-3xl font-bold tracking-[-0.04em] sm:text-4xl">¿Qué método quieres agregar?</h1>
       <p className="mt-2 text-sm text-muted">Selecciona una opción para comenzar.</p>
       <div className="mt-7 grid gap-3">
-        <TypeCard icon={<Wallet size={25} weight="Outline" />} title="Pago móvil" description="Recibe pagos usando los datos de tu cuenta." onClick={() => onSelect('PAGO_MOVIL')} />
-        <TypeCard icon={<BankIcon size={25} weight="Outline" />} title="Transferencia" description="Comparte los datos de tu cuenta bancaria." onClick={() => onSelect('TRANSFERENCIA')} />
+        <TypeCard icon={<Wallet size={25} weight="Outline" />} title="Pago móvil" description="Recibe pagos usando los datos de tu cuenta." disabled={!hasBanks} onClick={() => onSelect('PAGO_MOVIL')} />
+        <TypeCard icon={<BankIcon size={25} weight="Outline" />} title="Transferencia" description="Comparte los datos de tu cuenta bancaria." disabled={!hasBanks} onClick={() => onSelect('TRANSFERENCIA')} />
+        <TypeCard icon={<CardPos size={25} weight="Outline" />} title="Punto de venta" description={hasPointOfSale ? 'Ya agregado. Tus clientes pueden pagar en caja.' : 'Indica que tus clientes pueden pasar a la caja a pagar.'} disabled={hasPointOfSale} onClick={() => onSelect('PUNTO_VENTA')} />
       </div>
     </section>
   )
 }
 
-function TypeCard({ icon, title, description, onClick }: { icon: ReactNode; title: string; description: string; onClick: () => void }) {
-  return <button type="button" onClick={onClick} className="flex items-center gap-4 rounded-2xl border border-border bg-transparent p-4 text-left transition hover:border-ink/50"><span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-purple-soft">{icon}</span><span className="min-w-0 flex-1"><strong className="block text-base">{title}</strong><span className="mt-1 block text-sm text-muted">{description}</span></span><ArrowRight className="shrink-0" size={20} weight="Outline" /></button>
+function TypeCard({ icon, title, description, onClick, disabled = false }: { icon: ReactNode; title: string; description: string; onClick: () => void; disabled?: boolean }) {
+  return <button type="button" onClick={onClick} disabled={disabled} className="flex items-center gap-4 rounded-2xl border border-border bg-transparent p-4 text-left transition hover:border-ink/50 disabled:cursor-not-allowed disabled:opacity-40"><span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-purple-soft">{icon}</span><span className="min-w-0 flex-1"><strong className="block text-base">{title}</strong><span className="mt-1 block text-sm text-muted">{description}</span></span><ArrowRight className="shrink-0" size={20} weight="Outline" /></button>
 }
 
 function DetailsStep({ form, banks, touched, onTouch, onChange, onBankClick, onIdentificationClick }: { form: FormState; banks: Bank[]; touched: Partial<Record<PaymentField, boolean>>; onTouch: (field: PaymentField) => void; onChange: (changes: Partial<FormState>) => void; onBankClick: () => void; onIdentificationClick: () => void }) {
+  if (form.type === 'PUNTO_VENTA') return <section className="mt-8"><h1 className="text-3xl font-bold tracking-[-0.04em] sm:text-4xl">Acepta pagos en caja.</h1><PointOfSaleNotice /></section>
   const selectedBank = banks.find((bank) => bank.id === form.bankId)
   const identification = form.identification.trim().toUpperCase()
   const identificationValid = form.identificationType === 'CEDULA' ? /^[0-9]{5,9}$/.test(identification) : /^[VJ][0-9]{5,9}$/.test(identification)
@@ -313,12 +300,13 @@ function IdentificationSheet({ selected, onClose, onSelect }: { selected: Identi
 }
 
 function ReviewStep({ form, bank, onModify }: { form: FormState; bank: Bank | undefined; onModify: () => void }) {
+  if (form.type === 'PUNTO_VENTA') return <PointOfSaleNotice />
   return (
     <section className="mt-8">
       <h1 className="text-3xl font-bold tracking-[-0.04em] sm:text-4xl">Casi listo.</h1>
       <p className="mt-2 text-sm text-muted">Revisa la información antes de guardar.</p>
       <div className="mt-7 rounded-2xl bg-neutral p-5">
-        <span className="rounded-full bg-acid-green px-2.5 py-1 text-xs font-semibold">{form.type === 'PAGO_MOVIL' ? 'Pago móvil' : 'Transferencia'}</span>
+        <span className="rounded-full bg-acid-green px-2.5 py-1 text-xs font-semibold">{paymentMethodLabels[form.type]}</span>
         <p className="mt-5 text-sm text-muted">Banco</p>
         <h2 className="mt-1 text-lg font-bold">{bank?.sudebanCode} · {bank?.name}</h2>
         <div className="mt-4 grid gap-3 border-t border-border pt-4 text-sm sm:grid-cols-2">
@@ -334,6 +322,10 @@ function ReviewStep({ form, bank, onModify }: { form: FormState; bank: Bank | un
 }
 
 function PaymentMethodCard({ method, onOpen }: { method: PaymentMethod; onOpen: () => void }) {
+  if (method.type === 'PUNTO_VENTA') return <article role="button" tabIndex={0} onClick={onOpen} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') onOpen() }} className="cursor-pointer rounded-2xl border border-border p-4 transition hover:border-ink/50">
+    <div className="flex items-center gap-3"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-neutral"><CardPos size={21} weight="Outline" aria-hidden /></span><h2 className="min-w-0 flex-1 font-display font-bold">Punto de venta</h2><ArrowRight size={19} weight="Outline" aria-hidden /></div>
+    <p className="mt-3 text-sm leading-6 text-muted">{pointOfSaleDescription}</p>
+  </article>
   return (
     <article role="button" tabIndex={0} onClick={onOpen} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') onOpen() }} className="cursor-pointer rounded-2xl border border-border p-4 transition hover:border-ink/50">
       <div className="flex items-start justify-between gap-3">

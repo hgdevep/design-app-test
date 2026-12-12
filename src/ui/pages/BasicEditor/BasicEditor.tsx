@@ -4,8 +4,11 @@ import type { BusinessProfile } from '@/data/entities/BusinessProfile'
 import type { Design } from '@/data/entities/Design'
 import type { Item } from '@/data/entities/Item'
 import type { TemplateDocument, TemplateImageOverride } from '@/data/entities/DesignTemplate'
+import type { BusinessFont } from '@/data/entities/BusinessFont'
+import type { LoadFontPage } from '@/ui/components/FontSelectionSheet'
 import { buildDesignArtwork, buildGoogleFontStylesheetUrl, mobileDesignArtworkOptions } from '@/helpers/designDocument'
-import { resetDesignColors, resetDesignImage, resetDesignLogo, resetDesignTextColors, resetDesignTextScales, resetDesignTypography, updateDesignBranding } from '@/helpers/designBranding'
+import { resetDesignColors, resetDesignImage, resetDesignLogo, resetDesignTextColors, resetDesignTextLineHeights, resetDesignTextScales, resetDesignTypography, updateDesignBranding } from '@/helpers/designBranding'
+import { changeDesignTextFont, changeDesignTextVariant, getDesignTextFont, getDesignTextLineHeights, mergeDesignFonts } from '@/helpers/designText'
 import { isRecord } from '@/helpers/templateDocument'
 import { getEditableDesignImages, isSvgImage } from '@/helpers/designImages'
 import { useBasicEditorDocument } from './useBasicEditorDocument'
@@ -25,7 +28,8 @@ type Props = {
   business: BusinessProfile
   products: Item[]
   inventoryItems: Item[]
-  onSave: (document: TemplateDocument) => Promise<void>
+  loadFonts?: LoadFontPage
+  onSave: (document: TemplateDocument, fonts?: BusinessFont[]) => Promise<void>
   onSaveInventory: (items: Item[]) => Promise<void>
   onSavePaymentMethodsVisibility: (visible: boolean) => Promise<void>
   onBack: () => void
@@ -33,12 +37,14 @@ type Props = {
   onExport: () => void
 }
 
-export function BasicEditor({ design, business, products, inventoryItems, onSave, onSaveInventory, onSavePaymentMethodsVisibility, onBack, onPreview, onExport }: Props) {
-  const editor = useBasicEditorDocument(design.document, onSave)
+export function BasicEditor({ design, business, products, inventoryItems, loadFonts, onSave, onSaveInventory, onSavePaymentMethodsVisibility, onBack, onPreview, onExport }: Props) {
   const [panel, setPanel] = useState<'brand' | 'text' | 'images' | 'position' | 'inventory' | 'more' | 'share' | 'settings' | 'qr' | null>(null)
   const [leaving, setLeaving] = useState(false)
   const [controlsVisible, setControlsVisible] = useState(true)
   const [selectedPositionId, setSelectedPositionId] = useState<string | null>(null)
+  const [chosenFonts, setChosenFonts] = useState<BusinessFont[]>([])
+  const fonts = useMemo(() => mergeDesignFonts(business.availableFonts, design.fonts ?? [], chosenFonts), [business.availableFonts, design.fonts, chosenFonts])
+  const editor = useBasicEditorDocument(design.document, (document) => onSave(document, fonts))
   const businessColors = useMemo(() => [...business.visualIdentity.colors].sort((a, b) => a.order - b.order).map((color) => color.value), [business.visualIdentity.colors])
   const sampleBrand = isRecord(design.previewDocument?.sampleData?.brand) ? design.previewDocument.sampleData.brand : null
   const sampleBackground = sampleBrand && typeof sampleBrand.color0 === 'string' ? sampleBrand.color0 : null
@@ -57,7 +63,11 @@ export function BasicEditor({ design, business, products, inventoryItems, onSave
     storedBackground ?? baseColors[0] ?? '#111111',
     ...(storedPalette.length ? storedPalette : businessColors),
   ].slice(0, 4)
-  const textFontIds = editor.document.brandOverrides?.typography ?? {}
+  const textFontIds = {
+    title: getDesignTextFont(editor.document, fonts, business.visualIdentity.typography, 'title')?.id,
+    subtitle: getDesignTextFont(editor.document, fonts, business.visualIdentity.typography, 'subtitle')?.id,
+    body: getDesignTextFont(editor.document, fonts, business.visualIdentity.typography, 'body')?.id,
+  }
   const textScales = editor.document.brandOverrides?.textScales ?? {}
   const defaultTextColors = getTextColorDefaults(editor.document, businessColors)
   const textColors = { ...defaultTextColors, ...editor.document.brandOverrides?.textColors }
@@ -76,11 +86,11 @@ export function BasicEditor({ design, business, products, inventoryItems, onSave
   }
   const logoUrl = editor.document.brandOverrides?.logoUrl !== undefined ? editor.document.brandOverrides.logoUrl : business.visualIdentity.logoUrl
   const logos = useMemo(() => business.resources.filter((resource) => resource.type === 'LOGO' && resource.status === 'ACTIVE').sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary) || a.order - b.order), [business.resources])
-  const fontsUrl = buildGoogleFontStylesheetUrl(business.availableFonts)
+  const fontsUrl = buildGoogleFontStylesheetUrl(fonts)
   const artwork = useMemo(() => {
     const current = { ...design, document: editor.document }
     const options = {
-      products, fonts: business.availableFonts, typography: business.visualIdentity.typography,
+      products, fonts, typography: business.visualIdentity.typography,
       colors: businessColors, businessName: business.name, logoUrl: business.visualIdentity.logoUrl,
       useBusinessBranding: true,
       fitInventoryToContainer: true,
@@ -90,7 +100,7 @@ export function BasicEditor({ design, business, products, inventoryItems, onSave
       reference: buildDesignArtwork(current, { ...options, svgIdPrefix: 'basic-reference' }),
       mobile: buildDesignArtwork(current, { ...options, ...mobileDesignArtworkOptions, svgIdPrefix: 'basic-mobile' }),
     }
-  }, [design, editor.document, products, business, businessColors])
+  }, [design, editor.document, products, business, businessColors, fonts])
   const leave = async (action: () => void) => {
     setLeaving(true)
     try { await editor.flush(); action() }
@@ -116,15 +126,25 @@ export function BasicEditor({ design, business, products, inventoryItems, onSave
           ? { backgroundColor: color }
           : { colors: colors.slice(1).map((value, position) => position === index - 1 ? color : value) }))} />}
       {panel === 'text' && <TextSettingsSheet
-        fonts={business.availableFonts}
+        fonts={fonts}
+        loadFonts={loadFonts}
         fontIds={textFontIds}
         scales={textScales}
+        weights={editor.document.brandOverrides?.textWeights ?? {}}
+        variantIds={editor.document.brandOverrides?.textVariants ?? {}}
+        lineHeights={getDesignTextLineHeights(editor.document)}
         colors={textColors}
-        onFont={(role, id) => editor.change(updateDesignBranding(editor.document, { typography: { ...editor.document.brandOverrides?.typography, [role]: id } }))}
+        onFont={(role, font) => {
+          if (font) setChosenFonts((current) => mergeDesignFonts(current, [font]))
+          editor.change(changeDesignTextFont(editor.document, role, font))
+        }}
         onScale={(role, value) => editor.change(updateDesignBranding(editor.document, { textScales: { ...editor.document.brandOverrides?.textScales, [role]: value } }))}
+        onVariant={(role, id) => editor.change(changeDesignTextVariant(editor.document, role, getDesignTextFont(editor.document, fonts, business.visualIdentity.typography, role), id))}
+        onLineHeight={(role, value) => editor.change(updateDesignBranding(editor.document, { textLineHeights: { ...editor.document.brandOverrides?.textLineHeights, [role]: value } }))}
         onColor={(role, value) => editor.change(updateDesignBranding(editor.document, { textColors: { ...editor.document.brandOverrides?.textColors, [role]: value } }))}
         onResetTypography={() => editor.change(resetDesignTypography(editor.document))}
         onResetScales={() => editor.change(resetDesignTextScales(editor.document))}
+        onResetLineHeights={() => editor.change(resetDesignTextLineHeights(editor.document))}
         onResetColors={() => editor.change(resetDesignTextColors(editor.document))}
         onClose={() => setPanel(null)}
       />}

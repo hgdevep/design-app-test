@@ -7,6 +7,7 @@ import { isRecord, parseTemplateBrandOverrides } from './templateDocument.ts'
 import { applyCategoryInventory } from './templatePublication.ts'
 import { escapeMarkup, renderTemplateDocument } from './templateRenderer.ts'
 import { applyDesignImageOverrides } from './designImages.ts'
+import { mergeDesignFonts, resolveDesignTextVariants } from './designText.ts'
 
 type DesignDocumentOptions = {
   products?: Item[]
@@ -43,6 +44,7 @@ export const mobileDesignArtworkOptions = {
 } as const
 
 export function buildDesignArtwork(design: Design, options: DesignDocumentOptions = {}): string {
+  const fonts = mergeDesignFonts(options.preview ? [] : design.fonts ?? [], options.fonts ?? [])
   let document = options.preview
     ? design.previewDocument?.templateDocument ?? design.document ?? design.previewDocument?.document
     : design.document ?? design.previewDocument?.templateDocument ?? design.previewDocument?.document
@@ -67,7 +69,7 @@ export function buildDesignArtwork(design: Design, options: DesignDocumentOption
     brand.textColor = brand.color2
   }
   for (const [role, id] of [['title', options.typography?.titleFontId], ['subtitle', options.typography?.subtitleFontId], ['body', options.typography?.bodyFontId]]) {
-    const font = options.fonts?.find((entry) => entry.id === id)
+    const font = fonts.find((entry) => entry.id === id)
     if (font) brand[`${role}Font`] = font.cssFamily
   }
   // Editable per-design choices win over account defaults, never over the
@@ -98,7 +100,7 @@ export function buildDesignArtwork(design: Design, options: DesignDocumentOption
     }
     if (overrides.typography) {
       for (const [role, id] of Object.entries(overrides.typography)) {
-        const font = options.fonts?.find((entry) => entry.id === id)
+        const font = fonts.find((entry) => entry.id === id)
         if (font) brand[`${role}Font`] = font.cssFamily
       }
     }
@@ -126,6 +128,9 @@ export function buildDesignArtwork(design: Design, options: DesignDocumentOption
       fontScale: options.fontScale,
       logoScale: (overrides?.logoScale ?? 1) * (options.logoScale ?? 1),
       textScales: overrides?.textScales ?? options.textScales,
+      textWeights: overrides?.textWeights,
+      textVariants: options.preview ? undefined : resolveDesignTextVariants(document, fonts, options.typography),
+      textLineHeights: overrides?.textLineHeights,
       textColors: overrides?.textColors ?? options.textColors,
       idPrefix: options.svgIdPrefix,
       mobileResponsive: options.mobileResponsive,
@@ -144,7 +149,8 @@ export function buildDesignArtwork(design: Design, options: DesignDocumentOption
 }
 
 export function buildDesignDocument(design: Design, options: DesignDocumentOptions = {}): string {
-  const { hideScroll = false, includePaymentSpace = false, fonts = [], typography } = options
+  const { hideScroll = false, includePaymentSpace = false, typography } = options
+  const fonts = mergeDesignFonts(options.preview ? [] : design.fonts ?? [], options.fonts ?? [])
   const prefix = options.svgIdPrefix ?? 'design'
   const sourceDocument = options.preview
     ? design.previewDocument?.templateDocument ?? design.document ?? design.previewDocument?.document

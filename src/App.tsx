@@ -515,7 +515,7 @@ function App() {
                ? { ...design, hasInventory: items.length > 0, inventoryProductIds: items.map((item) => item.id) }
                : design))
            }} />}
-            {isBasicEditorPath && currentDesign?.document && businessProfile && <BasicEditor key={currentDesign.id} design={{ ...currentDesign, document: currentDesign.document }} business={businessProfile} products={currentDesignItems} inventoryItems={itemsFetch.data ?? []}
+             {isBasicEditorPath && currentDesign?.document && businessProfile && <BasicEditor key={currentDesign.id} design={{ ...currentDesign, document: currentDesign.document }} business={businessProfile} products={currentDesignItems} inventoryItems={itemsFetch.data ?? []} loadFonts={loadBusinessFonts}
               onBack={() => navigate(`/designs/${currentDesign.id}` as RoutePath)}
               onExport={() => navigate(`/designs/${currentDesign.id}/export` as RoutePath)}
               onPreview={() => navigate(`/v/${currentDesign.publicCode}` as RoutePath)}
@@ -529,11 +529,12 @@ function App() {
                 viewedDesignFetch.setData({ ...currentDesign, document: currentDesign.document, showPaymentMethods: visible })
                 if (designsFetch.data) designsFetch.setData(designsFetch.data.map((design) => design.id === currentDesign.id ? { ...design, showPaymentMethods: visible } : design))
               }}
-             onSave={async (document) => {
-               const documentMiniatures = buildDesignMiniatures({ ...currentDesign, document }, currentDesignItems)
-               await saveDesignDocument.execute(businessProfile.id, currentDesign.id, document, documentMiniatures)
-               viewedDesignFetch.setData({ ...currentDesign, document, documentMiniatures })
-               if (designsFetch.data) designsFetch.setData(designsFetch.data.map((design) => design.id === currentDesign.id ? { ...design, document, documentMiniatures } : design))
+              onSave={async (document, fonts) => {
+                const updated = { ...currentDesign, document, fonts: fonts ?? currentDesign.fonts }
+                const documentMiniatures = buildDesignMiniatures(updated, currentDesignItems)
+                await saveDesignDocument.execute(businessProfile.id, currentDesign.id, document, documentMiniatures)
+                viewedDesignFetch.setData({ ...updated, documentMiniatures })
+                if (designsFetch.data) designsFetch.setData(designsFetch.data.map((design) => design.id === currentDesign.id ? { ...design, document, fonts: updated.fonts, documentMiniatures } : design))
               publicDesignFetch.refetch()
               recentDesignsFetch.refetch()
             }} />}

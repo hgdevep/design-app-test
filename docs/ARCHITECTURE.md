@@ -89,8 +89,9 @@ Las fuentes tipográficas forman un **catálogo global compartido**, independien
 del negocio y del proveedor. `FuentesTipograficas` representa la familia (sin
 `negocioId`), `VariantesFuentes` sus pesos y estilos, e
 `IdentidadesVisualesNegocios` guarda la selección para
-`Títulos`, `Subtítulos` y `Textos`. Los diseños no seleccionan tipografías:
-reciben la identidad tipográfica del negocio al renderizarse. `DisenosFuentes`
+`Títulos`, `Subtítulos` y `Textos`. Los diseños reciben por defecto la identidad
+tipográfica del negocio y pueden personalizar familia/variante por rol dentro
+de su propio documento, sin alterar esa identidad. `DisenosFuentes`
 se conserva como relación histórica del catálogo anterior y no participa en el
 renderizado actual.
 
@@ -315,6 +316,35 @@ posición de scroll. Sus variantes usan IDs de máscara distintos y una containe
 query de 640px. Mantiene texto +50% y logo +10% en móvil; las imágenes no crecen.
 Pruebas de contrato, cola y rutas: `npm run test:basic`.
 
+«Textos» conserva los ajustes por rol `title`/`subtitle`/`body` en
+`brandOverrides.typography` (ID de familia), `brandOverrides.textVariants`
+(ID de `VariantesFuentes`) y `brandOverrides.textLineHeights`
+(multiplicador absoluto de 0,8 a 3). Las opciones de variante proceden únicamente
+de `BusinessFont.variants`, cargadas con la familia. El renderer resuelve el ID
+solo dentro de la familia efectiva y aplica su peso y estilo. El ajuste histórico
+`textWeights` (400/500/700) sigue siendo legible, pero la UI no genera pesos
+ficticios. Son opcionales: ausentes conservan el estilo/interlineado de cada capa.
+`helpers/designText.ts` comparte la
+resolución semántica de roles entre controles y renderer. Los ajustes se aplican
+en una copia antes de medir/expandir flujo e inventario, también en exportaciones
+y enlace público; no cambian tamaños de letra, offsets ni snapshots congelados.
+Restablecer Tipografías elimina familia, variante y grosor histórico; Restablecer Interlineado elimina
+solo los interlineados. Usa la misma cola de guardado del documento, sin nuevas
+tablas ni modificaciones de la identidad del negocio.
+`FontSelectionSheet` es compartido con el perfil visual: búsqueda/paginación con
+el caso de uso existente `GetBusinessFontPage`, muestras de familia, selección
+actual y reintento. La variante usa un `FullSheetMenu` propio, con muestras de
+peso y estilo. Cambiar familia escoge una variante regular disponible y descarta
+la variante de la familia anterior. El catálogo no se persiste en el documento.
+`SupabaseDesignRepository` enriquece sus resultados con `Design.fonts`, metadatos
+efímeros de las familias personalizadas consultadas por ID en una sola petición,
+usando el mismo cliente privado/anónimo del diseño. Así se conserva la elección
+al recargar, en listados, enlace público y exportaciones, sin descargar el catálogo
+completo. Durante la edición el guardado recibe también el manifiesto de fuentes
+ya cargado, para mantener las miniaturas y la navegación inmediata a exportación.
+`tests/browser/basicText.html` verifica búsqueda/paginación, variantes reales, controles, autoguardado/reapertura,
+límites y restablecimientos con el BasicEditor real, sin escrituras remotas.
+
 «Posición» usa `PositionArtwork` sobre esos mismos SVG montados, no un
 `EditorCanvas` alternativo. Solo el editor solicita `includeLayerMetadata`:
 IDs de instancia/origen escapados y la conversión horizontal móvil; no se añaden
@@ -355,6 +385,27 @@ comparten el control de color; imágenes raster no lo muestran. El helper
 Restablecer elimina únicamente el override de esa capa. Tanto el listado de
 assets como el detalle de imagen tienen scroll propio. Prueba React/browser sin
 sesión ni escrituras: `tests/browser/basicImages.html`.
+
+## Métodos de pago
+
+`PaymentMethodType` incluye `PAGO_MOVIL`, `TRANSFERENCIA` y `PUNTO_VENTA`.
+El punto de venta es disponibilidad de pago presencial en caja, no una cuenta
+bancaria: `bank`, identificación, teléfono, beneficiario y cuenta son nulos.
+La entidad discrimina los métodos bancarios para que sus vistas sigan recibiendo
+un banco y una identificación válidos.
+
+El alta/actualización conserva el flujo UI → caso de uso → repositorio → mapper.
+`helpers/paymentMethods.ts` comparte validación, normalización y textos; el mapper
+convierte al esquema del proveedor. POS no consulta ni inventa un banco al
+guardarse, y no se descarta en listados por falta de banco. La vista pública
+solo indica que el cliente puede acercarse a la caja, sin controles Copiar.
+
+La migración incremental `20261212000000_payment_point_of_sale.sql` permite
+nulos únicamente para POS y conserva las validaciones bancarias y las RLS.
+Un índice único parcial admite un solo POS por negocio; eliminarlo quita esa
+disponibilidad. No modifica métodos existentes ni la baseline consolidada.
+`paymentPointOfSale.integration.sql` cubre conservación de datos, constraints,
+unicidad, aislamiento entre negocios y lectura pública, en PostgreSQL descartable.
 
 ## Autenticación
 

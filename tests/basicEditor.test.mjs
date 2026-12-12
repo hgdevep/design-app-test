@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { resetDesignImage, updateDesignBranding } from '../src/helpers/designBranding.ts'
+import { resetDesignImage, resetDesignTextLineHeights, resetDesignTypography, updateDesignBranding } from '../src/helpers/designBranding.ts'
+import { changeDesignTextFont, changeDesignTextVariant, getDesignTextLineHeights, getFontVariantLabel, resolveDesignTextVariants } from '../src/helpers/designText.ts'
 import { applyDesignImageOverrides, getEditableDesignImages, isSvgImage } from '../src/helpers/designImages.ts'
 import { expandTemplateLayers, parseTemplateDocument } from '../src/helpers/templateDocument.ts'
-import { buildDesignArtwork, mobileDesignArtworkOptions } from '../src/helpers/designDocument.ts'
+import { buildDesignArtwork, buildDesignDocument, mobileDesignArtworkOptions } from '../src/helpers/designDocument.ts'
 import { designPositionPatch, getDesignPositionLayers } from '../src/helpers/designPosition.ts'
 import { createDocumentSaveQueue } from '../src/helpers/documentSaveQueue.ts'
 import { SaveDesignDocument } from '../src/data/useCases/SaveDesignDocument.ts'
@@ -57,6 +58,147 @@ test('invalid palettes and unsafe logo URLs cannot be persisted', () => {
     { colors: ['red;display:none'] }, { colors: [] }, { colors: Array(25).fill('#111111') },
     { logoUrl: 'javascript:alert(1)' }, { logoUrl: 42 },
   ]) assert.throws(() => updateDesignBranding(document(), patch))
+})
+
+const textDocument = () => ({
+  ...document(),
+  layers: [{
+    id: 'flow', type: 'group', x: 0, y: 0, width: 600, height: 'auto', layout: 'flow', gap: 10,
+    children: ['title', 'subtitle', 'body'].map((role, index) => ({
+      id: `example-${role}`, type: 'text', x: 0, y: 0, width: 600, height: 'auto',
+      text: 'Primera línea\nSegunda línea', fontFamily: `{{brand.${role}Font}}`,
+      fontSize: 20, fontStyle: index === 1 ? '700 italic' : '400', lineHeight: 1.2 + index * 0.1,
+    })),
+  }],
+})
+
+test('text weight and line spacing persist independently per role without mutating template layers or other overrides', () => {
+  const source = updateDesignBranding(textDocument(), { colors: ['#123456'], textScales: { body: 1.2 } })
+  const before = structuredClone(source)
+  const patch = { textWeights: { title: 700, subtitle: 500, body: 400 }, textLineHeights: { title: 1, subtitle: 1.5, body: 1.8 } }
+  const changed = updateDesignBranding(source, patch)
+  const restored = parseTemplateDocument(JSON.parse(JSON.stringify(changed)))
+  assert.deepEqual(restored.brandOverrides, { ...source.brandOverrides, ...patch })
+  assert.deepEqual(restored.layers, source.layers)
+  patch.textLineHeights.body = 2
+  assert.equal(changed.brandOverrides.textLineHeights.body, 1.8)
+  assert.deepEqual(source, before)
+})
+
+test('weight and interlineado validation rejects unsafe, unknown and out-of-range values but accepts old documents', () => {
+  assert.doesNotThrow(() => parseTemplateDocument(textDocument()))
+  for (const key of ['textWeights', 'textLineHeights']) {
+    for (const invalid of [null, [], '700', { title: NaN }, { body: Infinity }, { body: '1.2' }, { price: 1 }, { unknown: 1 }]) {
+      assert.throws(() => updateDesignBranding(document(), { [key]: invalid }))
+    }
+  }
+  for (const weight of [0, 300, 600, 800, 700.1]) assert.throws(() => updateDesignBranding(document(), { textWeights: { title: weight } }))
+  for (const spacing of [0, -1, 0.79, 3.01]) assert.throws(() => updateDesignBranding(document(), { textLineHeights: { title: spacing } }))
+  for (const spacing of [0.8, 1.2, 3]) assert.doesNotThrow(() => updateDesignBranding(document(), { textLineHeights: { body: spacing } }))
+})
+
+test('shared renderer applies weights and spacing before flow layout in reference and mobile artwork, preserving italics and frozen previews', () => {
+  const source = textDocument()
+  const changed = updateDesignBranding(source, { textWeights: { title: 700, subtitle: 500, body: 400 }, textLineHeights: { body: 1.8 } })
+  const design = { document: changed, hasInventory: false, previewDocument: { templateDocument: source, sampleData: {} } }
+  const before = structuredClone(design)
+  for (const fontScale of [1, 1.5]) {
+    let expanded
+    const html = buildDesignArtwork(design, { fontScale, pageLayout: (doc) => { expanded = doc; return [doc] } })
+    assert.match(html, /font-weight="700" font-style="normal"/)
+    assert.match(html, /font-weight="500" font-style="italic"/)
+    assert.match(html, /font-weight="400" font-style="normal"/)
+    const children = expanded.layers[0].children
+    assert.equal(children[2].lineHeight, 1.8)
+    assert.equal(children[0].lineHeight, source.layers[0].children[0].lineHeight)
+    assert.equal(children[2].fontSize, 20 * fontScale)
+    assert.ok(children[1].y >= children[0].y + children[0].height)
+    const bodyText = [...html.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)].at(-1)[1]
+    const ys = [...bodyText.matchAll(/ y="([^"]+)"/g)].map((m) => Number(m[1]))
+    assert.ok(Math.abs(ys[1] - ys[0] - 20 * fontScale * 1.8) < 0.001)
+  }
+  assert.doesNotMatch(buildDesignArtwork(design, { preview: true }), /font-weight="500"/)
+  assert.deepEqual(design, before)
+})
+
+test('line spacing defaults follow nested template roles and section resets affect only their own settings', () => {
+  const source = textDocument()
+  assert.deepEqual(getDesignTextLineHeights(source), { title: 1.2, subtitle: 1.3, body: 1.4 })
+  const changed = updateDesignBranding(source, {
+    typography: { title: 'custom-font' }, textWeights: { body: 700 }, textLineHeights: { body: 2 },
+    textScales: { subtitle: 1.5 }, textColors: { body: '#123456' },
+  })
+  assert.equal(getDesignTextLineHeights(changed).body, 2)
+  const resetSpacing = resetDesignTextLineHeights(changed)
+  assert.equal(getDesignTextLineHeights(resetSpacing).body, 1.4)
+  assert.deepEqual(resetSpacing.brandOverrides.textWeights, { body: 700 })
+  const resetFonts = resetDesignTypography(changed)
+  assert.equal(resetFonts.brandOverrides.typography, undefined)
+  assert.equal(resetFonts.brandOverrides.textWeights, undefined)
+  assert.deepEqual(resetFonts.brandOverrides.textLineHeights, { body: 2 })
+  assert.deepEqual(resetFonts.brandOverrides.textScales, { subtitle: 1.5 })
+  assert.deepEqual(resetFonts.brandOverrides.textColors, { body: '#123456' })
+})
+
+const catalogFont = {
+  id: 'catalog-font', name: 'Barlow', cssFamily: 'Barlow', providerKey: 'Barlow', provider: 'GOOGLE',
+  variants: [
+    { id: 'regular', weight: 400, style: 'normal', format: null, storagePath: null },
+    { id: 'semibold-italic', weight: 600, style: 'italic', format: null, storagePath: null },
+    { id: 'black', weight: 900, style: 'normal', format: null, storagePath: null },
+  ],
+}
+
+test('catalog variant IDs preserve real weight/style, survive save/reload, and reset only typography', () => {
+  const source = updateDesignBranding(textDocument(), { textWeights: { title: 700 }, textLineHeights: { body: 1.8 }, textColors: { body: '#123456' } })
+  const before = structuredClone(source)
+  const withFont = changeDesignTextFont(source, 'title', catalogFont)
+  assert.equal(withFont.brandOverrides.textVariants.title, 'regular')
+  assert.equal(withFont.brandOverrides.textWeights.title, undefined)
+  const selected = changeDesignTextVariant(withFont, 'title', catalogFont, 'semibold-italic')
+  const restored = parseTemplateDocument(JSON.parse(JSON.stringify(selected)))
+  assert.equal(restored.brandOverrides.typography.title, catalogFont.id)
+  assert.equal(restored.brandOverrides.textVariants.title, 'semibold-italic')
+  const resolved = resolveDesignTextVariants(restored, [catalogFont])
+  assert.equal(resolved.title.weight, 600)
+  assert.equal(resolved.title.style, 'italic')
+  const design = { document: restored, fonts: [catalogFont], hasInventory: false, previewDocument: { templateDocument: before, sampleData: {} } }
+  for (const fontScale of [1, 1.5]) {
+    const svg = buildDesignArtwork(design, { fontScale })
+    assert.match(svg, /font-family="Barlow"[^>]*font-weight="600" font-style="italic"/)
+  }
+  const html = buildDesignDocument(design)
+  assert.match(html, /family=Barlow/)
+  assert.doesNotMatch(buildDesignArtwork(design, { preview: true }), /font-family="Barlow"/)
+  const original = changeDesignTextVariant(restored, 'title', catalogFont, null)
+  assert.equal(original.brandOverrides.textVariants.title, undefined)
+  assert.equal(original.brandOverrides.typography.title, catalogFont.id)
+  const reset = resetDesignTypography(restored)
+  assert.equal(reset.brandOverrides.textVariants, undefined)
+  assert.deepEqual(reset.brandOverrides.textLineHeights, { body: 1.8 })
+  assert.deepEqual(reset.brandOverrides.textColors, { body: '#123456' })
+  assert.deepEqual(source, before)
+})
+
+test('variants belong to the chosen font; changing families cannot retain another family variant', () => {
+  const defaultFamilyVariant = changeDesignTextVariant(textDocument(), 'body', catalogFont, 'black')
+  assert.equal(defaultFamilyVariant.brandOverrides.typography.body, catalogFont.id)
+  assert.equal(resolveDesignTextVariants(defaultFamilyVariant, [catalogFont]).body.weight, 900)
+  const selected = changeDesignTextVariant(changeDesignTextFont(textDocument(), 'body', catalogFont), 'body', catalogFont, 'black')
+  assert.throws(() => changeDesignTextVariant(selected, 'body', catalogFont, 'foreign-variant'))
+  assert.throws(() => changeDesignTextVariant(selected, 'body', undefined, 'black'))
+  const onlyRegular = { ...catalogFont, id: 'regular-only', variants: [{ ...catalogFont.variants[0], id: 'only-regular' }] }
+  const changed = changeDesignTextFont(selected, 'body', onlyRegular)
+  assert.equal(changed.brandOverrides.textVariants.body, 'only-regular')
+  assert.equal(resolveDesignTextVariants(changed, [catalogFont, onlyRegular]).body.weight, 400)
+  assert.deepEqual(resolveDesignTextVariants({ ...changed, brandOverrides: { ...changed.brandOverrides, textVariants: { body: 'black' } } }, [catalogFont, onlyRegular]), {})
+  const defaultFont = changeDesignTextFont(selected, 'body', null)
+  assert.equal(defaultFont.brandOverrides.typography.body, undefined)
+  assert.equal(defaultFont.brandOverrides.textVariants.body, undefined)
+  for (const value of [null, [], 'regular', { title: 700 }, { body: '' }, { price: 'regular' }, { title: '<script>' }]) {
+    assert.throws(() => updateDesignBranding(textDocument(), { textVariants: value }))
+  }
+  assert.equal(getFontVariantLabel(catalogFont.variants[1]), 'Seminegrita cursiva · 600')
 })
 
 test('position translations survive flow layout and JSON reload without baking runtime geometry into the blueprint', () => {

@@ -75,7 +75,7 @@ export class SupabaseDesignRepository implements DesignRepository {
       .order('fechaActualizacion', { ascending: false })
 
     if (error) throw error
-    return ((data ?? []) as DesignSupabaseRow[]).map(DesignMapper.toEntity)
+    return this.withDesignFonts(((data ?? []) as DesignSupabaseRow[]).map(DesignMapper.toEntity))
   }
 
   async getRecent(businessId: string, limit: number): Promise<Design[]> {
@@ -88,7 +88,7 @@ export class SupabaseDesignRepository implements DesignRepository {
       .limit(limit)
 
     if (error) throw error
-    return ((data ?? []) as DesignSupabaseRow[]).map(DesignMapper.toEntity)
+    return this.withDesignFonts(((data ?? []) as DesignSupabaseRow[]).map(DesignMapper.toEntity))
   }
 
   async getById(businessId: string, id: string): Promise<Design | null> {
@@ -101,7 +101,7 @@ export class SupabaseDesignRepository implements DesignRepository {
       .maybeSingle()
 
     if (error) throw error
-    return data ? DesignMapper.toEntity(data as DesignSupabaseRow) : null
+    return data ? (await this.withDesignFonts([DesignMapper.toEntity(data as DesignSupabaseRow)]))[0] : null
   }
 
   async getByPublicCode(code: string): Promise<Design | null> {
@@ -113,7 +113,21 @@ export class SupabaseDesignRepository implements DesignRepository {
       .maybeSingle()
 
     if (error) throw error
-    return data ? DesignMapper.toEntity(data as DesignSupabaseRow) : null
+    return data ? (await this.withDesignFonts([DesignMapper.toEntity(data as DesignSupabaseRow)]))[0] : null
+  }
+
+  /** Resolve only chosen families, with the same private/anonymous client as the design. */
+  private async withDesignFonts(designs: Design[]): Promise<Design[]> {
+    const idsFor = (design: Design) => Object.values(design.document?.brandOverrides?.typography ?? {})
+      .filter((id): id is string => typeof id === 'string' && Boolean(id))
+    const ids = [...new Set(designs.flatMap(idsFor))]
+    if (!ids.length) return designs
+    const { data, error } = await this.client.from('FuentesTipograficas')
+      .select('id, proveedor, claveProveedor, nombre, familiaCss, variantes:VariantesFuentes(id, peso, estilo, formato, rutaStorage)')
+      .eq('estado', 'ACTIVE').in('id', ids)
+    if (error) throw new Error('No se pudieron cargar las fuentes del diseño.', { cause: error })
+    const fonts = BusinessProfileMapper.toFonts((data ?? []) as BusinessFontSupabaseRow[])
+    return designs.map((design) => ({ ...design, fonts: fonts.filter((font) => idsFor(design).includes(font.id)) }))
   }
 
   async getPublicBranding(businessId: string): Promise<PublicDesignBranding> {

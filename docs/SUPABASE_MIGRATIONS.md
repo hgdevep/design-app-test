@@ -109,6 +109,25 @@ ausentes y rechaza sobrescribir archivos distintos. No elimina otros objetos.
 Para migrar a otro proyecto, primero hay que adaptar explícitamente las URLs
 del SQL y el manifiesto; no basta con cambiar `.env`.
 
+## Migración incremental — Punto de venta (2026-12-12)
+
+`20261212000000_payment_point_of_sale.sql` añade `PUNTO_VENTA` a
+`MetodosPagoNegocios`. Permite `bancoId`, `tipoIdentificacion` e `identificacion`
+nulos solo para esa modalidad, sin datos financieros, y conserva los requisitos
+de Pago móvil/Transferencia. Añade unicidad parcial por negocio y no cambia RLS,
+permisos ni filas existentes.
+
+Es una actualización del esquema existente, no una ejecución de la baseline.
+Aplicar únicamente esta migración mediante el entorno administrativo/runner de
+migraciones, en una transacción, tras reconciliar el historial del proyecto.
+No ejecutar la inicial ni un `db push` indiscriminado contra desarrollo.
+
+Aplicada el 2026-12-12 en desarrollo (`retgmcesiglnprzkildb`) mediante una
+transacción administrativa y registrada como versión `20261212000000`. No se
+ejecutó la baseline ni se reparó su historial. Se verificó POS sin banco,
+rechazo de duplicados y requisitos bancarios mediante escrituras de prueba
+revertidas; los tres métodos existentes, sus datos y las ACL/RLS quedaron intactos.
+
 ## Pruebas sin acceso remoto
 
 ```bash

@@ -157,6 +157,34 @@ Preview the chosen color while preserving transparency. Raster images do not
 show the SVG color control. Keep size and per-image Reestablecer actions.
 The list and detail scroll independently below the persistent sheet header.
 
+### Text settings in BasicEditor
+
+Textos lists Tipografías, Tamaños, Interlineado, then Colores in a non-modal sheet
+capped at 50dvh so the artwork remains visible. Use the ParagraphSpacing icon for
+Interlineado, distinct from Tipografías. Tipografías follows the visual profile:
+Títulos, Subtítulos and Textos have an Aa tile in ink/paper, the current family
+name and a right arrow. Each opens the shared full-height font picker with search,
+family previews and a check for the current selection. A **Variante** row below
+each family opens another full-height sheet with only that font's catalog variants,
+labelled by weight/style, an Aa preview, the current selection and
+Original de la plantilla. Do not offer synthetic fixed weights or a native select.
+Changing font picks an available regular variant; resetting restores the business
+family and template styling. Interlineado has independent minus/plus controls for the same three roles,
+in 0.1 steps between 0.8× and 3×. Display the current template spacing until a
+role is customized. Each section offers Reestablecer, without clearing unrelated
+settings. Both sections scroll independently of the artwork and update it live.
+
+## Payment methods
+
+The payment method picker offers Pago móvil, Transferencia and Punto de venta
+in the existing bordered option-card style. Use the CardPos icon for POS.
+Selecting POS shows a short confirmation with no bank, identification, phone
+or account fields, and a Guardar método de pago action. It is available even
+when the bank catalog is empty and cannot be added twice to the same business.
+The saved card/detail and customer payment sheet explain: “Este negocio tiene
+punto de venta. Acércate a la caja para pagar.” Do not show banking details or
+copy controls for POS. The owner can remove it through the existing confirmation.
+
 ## Export progress
 
 Paginated PDF settings include **Distribución del texto**, with the existing

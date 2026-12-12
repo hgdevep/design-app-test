@@ -71,6 +71,32 @@ export function parseTemplateBrandOverrides(value: unknown): TemplateBrandOverri
     }
     result[key] = target as never
   }
+  for (const key of ['textWeights', 'textLineHeights'] as const) {
+    const raw = value[key]
+    if (raw === undefined) continue
+    if (!isRecord(raw)) throw new Error(`${key} debe ser un objeto.`)
+    const target: Partial<Record<'title' | 'subtitle' | 'body', number>> = {}
+    for (const [role, entry] of Object.entries(raw)) {
+      if (!['title', 'subtitle', 'body'].includes(role)) throw new Error('Rol de texto no válido.')
+      if (typeof entry !== 'number' || !Number.isFinite(entry)) throw new Error('Valor de texto no válido.')
+      if (key === 'textWeights' && ![400, 500, 700].includes(entry)) throw new Error('Grosor de texto no válido.')
+      if (key === 'textLineHeights' && (entry < 0.8 || entry > 3)) throw new Error('El interlineado debe estar entre 0,8 y 3.')
+      target[role as 'title' | 'subtitle' | 'body'] = entry
+    }
+    if (key === 'textWeights') result.textWeights = target as TemplateBrandOverrides['textWeights']
+    else result.textLineHeights = target
+  }
+  if (value.textVariants !== undefined) {
+    if (!isRecord(value.textVariants)) throw new Error('Las variantes de texto deben ser un objeto.')
+    const variants: NonNullable<TemplateBrandOverrides['textVariants']> = {}
+    for (const [role, id] of Object.entries(value.textVariants)) {
+      if (!['title', 'subtitle', 'body'].includes(role) || typeof id !== 'string' || !/^[\w-]{1,128}$/.test(id)) {
+        throw new Error('Variante de texto no válida.')
+      }
+      variants[role as 'title' | 'subtitle' | 'body'] = id
+    }
+    result.textVariants = variants
+  }
   if (value.imageOverrides !== undefined) {
     if (!isRecord(value.imageOverrides)) throw new Error('Las imágenes personalizadas deben ser un objeto.')
     const images: Record<string, TemplateImageOverride> = {}

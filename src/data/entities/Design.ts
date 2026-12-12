@@ -1,5 +1,6 @@
 import type { PublishedTemplatePreview, TemplateDocument } from './DesignTemplate.ts'
 import type { TemplateExportConfiguration } from './TemplateExportConfiguration.ts'
+import type { BusinessFont } from './BusinessFont.ts'
 
 export type DesignModality = 'PHYSICAL' | 'DIGITAL' | 'BOTH'
 export type DesignInventoryType = 'PRODUCTS' | 'SERVICES' | 'BOTH'
@@ -40,6 +41,8 @@ export interface Design {
   templateId: string | null
   publishedTemplateExportConfiguration?: TemplateExportConfiguration | null
   document: TemplateDocument | null
+  /** Resolved catalog metadata for per-design font choices; never persisted here. */
+  fonts?: BusinessFont[]
   previewDocument: PublishedTemplatePreview | null
   showPaymentMethods: boolean | null
   thumbnailUrl: string | null

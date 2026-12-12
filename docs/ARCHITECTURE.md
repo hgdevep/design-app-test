@@ -409,6 +409,49 @@ unicidad, aislamiento entre negocios y lectura pública, en PostgreSQL descartab
 
 ## Solicitudes públicas de pedidos
 
+### Referencia USD / Bs.
+
+`App.tsx` inyecta un único `GetExchangeRate` al `ExchangeRateProvider`:
+UI → caso de uso → `LocalExchangeRateRepository` → `ApiExchangeRateRepository`
+→ `HttpClient` → `ExchangeRateMapper`. La API oficial es
+`https://ve.dolarapi.com/v1/dolares/oficial/ultimo`; se valida `moneda`, `fuente`
+y `promedio`, truncando la tasa a los primeros dos decimales (no redondeando).
+El proveedor consulta al abrir y al volver a primer plano/restaurar la PWA;
+no hay polling y una petición pendiente se comparte entre consumidores.
+
+`localStorage["design-app:exchange-rate"]` guarda solo
+`{"currency":"usd","amount":939.55}`. La clave separada
+`design-app:exchange-rate:cache` guarda `expiresAt` (epoch ms) y `failed`.
+Durante una hora no se vuelve a consultar, incluso si el último intento falló.
+Al vencer, se intenta actualizar sin eliminar la última tasa válida; un fallo
+de red, HTTP, timeout (10 s) o respuesta inválida conserva esa referencia.
+Si nunca hubo tasa, no se muestran equivalentes en Bs. Un storage bloqueado/lleno
+usa caché en memoria durante esa apertura sin impedir pedidos.
+
+`documento.showExchangeRate` es un booleano opcional por diseño: ausente significa
+activado, también en diseños existentes. El switch de Configuración usa la misma
+cola/autoguardado de `SaveDesignDocument`; el parser conserva/valida el campo.
+No requiere una columna ni migración. `/v/` respeta el switch en historial,
+precios de Nuevo pedido y total estimado. Inicio, listado privado y detalle
+siempre muestran la referencia disponible. `OrderAmount` comparte presentación:
+solo USD se convierte; otras monedas y los snapshots/totales SQL no cambian.
+Las referencias usan la tasa actual disponible, no una tasa histórica del pedido.
+
+Excepción temporal local: `.env` declara `VITE_ENVIRONMENT=development`; producción
+debe configurar `VITE_ENVIRONMENT=production` antes del build. Vite la expone
+mediante su prefijo estándar como `import.meta.env.VITE_ENVIRONMENT`, sin publicar
+variables sin prefijo. Ausente o con otro valor, se usa el comportamiento de
+producción. En `development`, `DevelopmentExchangeRateRepository` devuelve
+`{"currency":"usd","amount":939.55}` sin consultar la API (evita el bloqueo CORS
+local). Se conserva el TTL de una hora en las claves separadas
+`design-app:exchange-rate:development` y su sufijo `:cache`, para no usar una tasa
+ficticia al pasar a producción ni heredar un fallo de API cacheado antes del cambio.
+Producción mantiene la API real y el respaldo de su último valor válido.
+
+Pruebas de caché, errores, API y persistencia: `npm run test:exchange-rate`.
+`tests/browser/orders.html` comprueba también referencias en todas las pantallas,
+switch on/off y autoguardado/reapertura del BasicEditor sin escrituras remotas.
+
 `Disenos.solicitarPedidos` (booleano no nulo, desactivado por defecto) se mapea a
 `Design.allowOrderRequests`. `SaveDesignOrderRequests` guarda únicamente esa opción
 para el negocio/diseño, con las RLS existentes. No se guarda en el JSON de marca.
@@ -430,18 +473,75 @@ Las rutas privadas son `/manage/orders` y `/manage/orders/:id`.
   subtotal generado y orden. Las FK restringen borrar datos históricos; el
   borrado lógico del inventario no altera pedidos existentes.
 
-`existeClientePedido` devuelve solo un booleano, nunca nombre, cédula ni UUID.
-`solicitarPedido` registra cliente nuevo si hace falta, asociación, cabecera y
-líneas en **una transacción** `SECURITY DEFINER`, con search path fijo. Son
-ejecutables solo por `anon`; no conceden acceso directo público a las tablas.
-Validan un diseño activo/digital habilitado, inventario seleccionado del mismo
+El módulo no usa `.rpc()`. Las lecturas del negocio son GET a `Pedidos` con
+detalle embebido, filtros por negocio/ID, orden estable y paginación. La opción
+Solicitar pedidos utiliza la actualización existente del SDK sobre `Disenos`;
+no se añaden acciones de cambio de estado ni permisos de edición de pedidos.
+
+La raíz `/` (Últimos pedidos) y `/manage/orders` activan `useFetch.refreshIntervalMs` a 60.000 ms
+(`ORDER_REFRESH_INTERVAL_MS`), sin websockets. Los refrescos no invalidan el dato
+ni activan `isLoading`: conservan el snapshot, también ante fallos de red.
+Solo se muestran skeletons durante la primera carga. El listado revalida todas
+las páginas del prefijo ya cargado, conservando el número de páginas y uniendo por
+ID/orden estable para no duplicar pedidos cuando cambian los offsets.
+Cambiar callbacks no reinicia el temporizador; no se solapan ciclos de polling.
+Al salir de la pantalla, cambiar de negocio/sesión o desmontar, se limpia el
+timer y se ignoran respuestas tardías. Las pestañas ocultas no hacen polling;
+al volver a primer plano se refresca. Ni `/v/` ni el detalle activan este intervalo.
+`tests/browser/ordersPolling.html` verifica ese ciclo con el temporizador de
+60 segundos simulado, los componentes reales y cargas diferidas, sin peticiones
+remotas ni esperas de un minuto.
+
+Para `/v/`, la migración `20261212160000_orders_rest.sql` permite usar
+directamente las tablas existentes, con permisos de columna y RLS:
+
+- GET `Clientes`: solo nombre/cédula del cliente exacto indicado en el contexto.
+  Una respuesta vacía representa un cliente no encontrado.
+- GET `Pedidos`, con `PedidosDetalle` embebido: solo los pedidos y resúmenes de
+  líneas de esa cédula en el diseño/negocio del enlace; el repositorio pagina de
+  100 en 100.
+- POST `Pedidos`: acepta únicamente `solicitudId`, `clienteCedula`,
+  `clienteNombre` opcional y `solicitudItems` (ID/cantidad). Devuelve `id/numero`
+  calculados por el servidor. No concede INSERT de precios, totales, negocio,
+  correlativo, estado ni claves de cliente/diseño.
+
+Cada petición lleva `x-order-context` (JSON de `code`, `identification` y,
+para POST, `requestId`). Se añade con `.setHeader` al builder individual, nunca
+a los headers globales del cliente: dos clientes simultáneos no comparten contexto.
+Las políticas RLS lo verifican en el servidor, incluso si se omiten/manipulan los
+filtros REST. Sin contexto no hay datos. La cédula no se envía en query string.
+No hay vistas ni tablas adicionales. `anon` solo puede leer las columnas públicas
+necesarias de `Clientes`, `Pedidos` y `PedidosDetalle`, sin listar clientes
+globalmente, leer UUIDs globales de clientes ni actualizar/borrar pedidos.
+`ClientesNegocios` no recibe acceso anónimo directo.
+`authenticated` conserva sus permisos/RLS privadas sin heredar las políticas anon.
+El contexto limita la consulta, no autentica a la persona.
+
+El trigger `BEFORE INSERT` `prepararPedidoRest` valida y calcula los snapshots,
+registra cliente nuevo/asociación si hace falta y asigna los datos de cabecera.
+`AFTER INSERT` `completarPedidoRest` crea `PedidosDetalle`. Ambos ejecutan en
+**la misma transacción del POST**, con `SECURITY DEFINER` y search path fijo.
+Su EXECUTE está revocado a PUBLIC/anon/authenticated; no son RPC ni endpoints.
+`Pedidos.solicitudItems` es un nuevo campo JSONB nullable de transporte: el primer
+trigger reemplaza el input por líneas validadas/repreciadas, y el segundo lo
+vacía después de guardar el detalle. Los pedidos anteriores permanecen intactos
+y el payload no se conserva ni está disponible para SELECT anónimo.
+Un reintento del mismo UUID se omite antes de insertar, y el repositorio obtiene
+el recibo original por GET a `Pedidos` con el mismo contexto. No requiere upsert
+ni permisos UPDATE.
+Valida un diseño activo/digital habilitado, inventario seleccionado del mismo
 negocio, tipo/elemento único, cantidades enteras de 1–999 y máximo 100 líneas
 sin duplicados. Los precios y totales se calculan en SQL, no se aceptan del
 navegador. Un bloqueo por negocio serializa correlativos y reintentos; el token
 se conserva tras errores y cambia al editar cédula/cantidades.
 
+Las RPC históricas de consulta/creación de pedidos se eliminan en esa incremental,
+sin modificar datos ni migraciones ya aplicadas. El índice por diseño/cédula/fecha
+soporta el GET público sin recorrer el historial de otros clientes.
+
 Las cuatro tablas tienen RLS. Miembros autenticados solo leen datos asociados a
-sus negocios; no hay mutaciones directas desde la aplicación. Las solicitudes
+sus negocios; la única escritura pública directa es el POST acotado a `Pedidos`.
+Los otros cambios pertenecen a sus triggers transaccionales. Las solicitudes
 no confirman pagos ni requieren cuenta Auth del cliente. La cédula identifica,
 **no autentica ni demuestra titularidad**. La búsqueda pública de existencia
 es un requisito funcional; un despliegue abierto a abuso debe incorporar
@@ -450,8 +550,8 @@ rate limiting/CAPTCHA a nivel servidor, no controles solo de UI.
 El cliente guarda únicamente nombre y cédula en una clave global de `localStorage`
 (`design-app:customer`), compartida por el dispositivo. Es una conveniencia del dispositivo,
 no fuente de verdad ni mecanismo de autenticación. Al abrir **Mi pedido**, el
-cliente consulta `obtenerPedidosCliente` usando esa cédula; la RPC filtra por
-negocio y diseño y devuelve los pedidos reales para mostrar el listado y
+cliente consulta `Pedidos` con `PedidosDetalle` usando esa cédula;
+el servidor filtra por negocio y diseño y devuelve los pedidos reales para mostrar el listado y
 permitir **Nuevo pedido**. El servidor sigue siendo la única fuente de verdad
 del pedido y sus precios.
 
@@ -459,7 +559,13 @@ El perfil público añade actividad, eslogan, descripción y enlaces sociales
 validados, reutilizando la lectura pública existente de Negocios. Nunca se
 consulta el perfil privado completo desde `/v/`.
 
-Pruebas: `npm run test:orders`, `customerOrders.integration.sql` con `test:db`, y
+Los efectos públicos ignoran respuestas de consultas anteriores al cerrar/reabrir,
+cambiar de cédula o de diseño. La búsqueda no aplica el resultado de una cédula
+anterior durante el debounce ni repite GET por cambios de identidad de callbacks.
+Las cédulas persistidas después de un pedido están normalizadas.
+
+Pruebas: `npm run test:orders` (SDK real/HTTP simulado, endpoints, aislamiento,
+errores y mappers), `ordersRest.integration.sql` con `test:db`, y
 `tests/browser/orders.html` con Vite (clientes simulados, sin escrituras remotas).
 
 ## Autenticación

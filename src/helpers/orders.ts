@@ -1,4 +1,21 @@
 import type { Item } from '../data/entities/Item.ts'
+import type { Order } from '../data/entities/Order.ts'
+
+export const ORDER_REFRESH_INTERVAL_MS = 60000
+export const CUSTOMER_NAME_ERROR = 'Ingresa tu nombre y apellido (3 a 160 caracteres, solo letras).'
+
+export function mergeOrderPages(pages: Order[][]): Order[] {
+  const orders = new Map<string, Order>()
+  for (const page of pages) for (const order of page) orders.set(order.id, order)
+  return [...orders.values()].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() || b.id.localeCompare(a.id))
+}
+
+export function isValidCustomerName(value: string): boolean {
+  const name = value.trim()
+  const parts = name.split(/\s+/u)
+  return name.length >= 3 && name.length <= 160 && parts.length >= 2
+    && parts.every((part) => /^\p{L}[\p{L}\p{M}]*(?:['’-]\p{L}[\p{L}\p{M}]*)*$/u.test(part))
+}
 
 export function normalizeCustomerIdentification(value: string): string {
   return value.trim().replace(/[.\s-]/g, '')

@@ -1,5 +1,6 @@
 export enum ApiRoute {
   Projects = '/projects',
+  OfficialExchangeRate = '/v1/dolares/oficial/ultimo',
 }
 
 export class ApiRoutes {

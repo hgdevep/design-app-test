@@ -78,9 +78,18 @@ import { ManageOrders } from '@/data/useCases/ManageOrders'
 import { SaveDesignOrderRequests } from '@/data/useCases/SaveDesignOrderRequests'
 import { OrdersPage } from '@/ui/pages/OrdersPage/OrdersPage'
 import { OrderDetailPage } from '@/ui/pages/OrdersPage/OrderDetailPage'
+import { ORDER_REFRESH_INTERVAL_MS } from '@/helpers/orders'
+import { ApiExchangeRateRepository } from '@/data/repositories/api/ApiExchangeRateRepository'
+import { LocalExchangeRateRepository } from '@/data/repositories/local/LocalExchangeRateRepository'
+import { GetExchangeRate } from '@/data/useCases/GetExchangeRate'
+import { ExchangeRateProvider } from '@/ui/components/ExchangeRateProvider'
+import { DevelopmentExchangeRateRepository } from '@/data/repositories/local/DevelopmentExchangeRateRepository'
 
 const AdminEditor = lazy(() => import('@/ui/pages/AdminEditor'))
 const manageDesignTemplates = new ManageDesignTemplates(new SupabaseDesignTemplateRepository())
+const environment = import.meta.env.VITE_ENVIRONMENT === 'development' ? 'development' : 'production'
+const exchangeRateSource = environment === 'development' ? new DevelopmentExchangeRateRepository() : new ApiExchangeRateRepository()
+const getExchangeRate = new GetExchangeRate(new LocalExchangeRateRepository(exchangeRateSource, () => window.localStorage, Date.now, environment))
 
 const router = new Router()
 const authRepository = new SupabaseAuthRepository()
@@ -149,6 +158,10 @@ const inventoryPaths = new Set<RoutePath>([
 const designPaths = new Set<RoutePath>([RoutePath.Designs, RoutePath.IndividualDesigns, RoutePath.Design, RoutePath.BasicEditor, RoutePath.DesignInventory, RoutePath.DesignExport, RoutePath.DesignExportPreview, RoutePath.DesignExportSuccess, RoutePath.Kits, RoutePath.Kit])
 
 function App() {
+  return <ExchangeRateProvider useCase={getExchangeRate}><AppRoutes /></ExchangeRateProvider>
+}
+
+function AppRoutes() {
   useEnsureFocusedInputVisible()
 
   const [path, setPath] = useState(router.currentPath())
@@ -225,7 +238,7 @@ function App() {
   const businessProfile = businessProfileFetch.data
   const recentOrdersFetch = useFetch(
     () => manageOrders.getPage(businessProfile?.id ?? '', 0, 3),
-    { enabled: Boolean(session && businessProfile && path === RoutePath.Home), cacheKey: `${session?.user.id ?? 'anonymous'}:${businessProfile?.id ?? 'none'}:recent-orders:${ordersRevision}` },
+    { enabled: Boolean(session && businessProfile && path === RoutePath.Home), cacheKey: `${session?.user.id ?? 'anonymous'}:${businessProfile?.id ?? 'none'}:recent-orders:${ordersRevision}`, refreshIntervalMs: ORDER_REFRESH_INTERVAL_MS },
   )
   const currentOrderId = path === RoutePath.Order ? window.location.pathname.split('/')[3] : null
   const orderFetch = useFetch(

@@ -160,6 +160,32 @@ migración fue aplicada en desarrollo y verificada con RLS y permisos.
 cedula)`, que devuelve únicamente si existe el cliente y su nombre para la
 confirmación pública. No expone SELECT anónimo sobre `Clientes`.
 
+## Pedidos sin RPC — incremental preparada
+
+`20261212160000_orders_rest.sql` sustituye las cuatro RPC de pedidos por GET a
+`Clientes`/`Pedidos`/`PedidosDetalle` y POST a `Pedidos` de PostgREST.
+**No crea tablas ni vistas nuevas.** Los triggers BEFORE/AFTER INSERT registran
+cliente, relación en `ClientesNegocios`, cabecera y detalle atómicamente,
+con validaciones, precios de servidor y numeración por negocio.
+Añade `Pedidos.solicitudItems` (JSONB nullable de transporte, vaciado al terminar
+el POST) y un índice de historial por diseño/cédula/fecha; conserva datos y RLS
+privadas existentes.
+
+El acceso anónimo usa permisos mínimos de columna y políticas RLS con contexto
+obligatorio en el header individual `x-order-context`; no permite listar clientes
+globalmente, escribir precios ni modificar/borrar pedidos.
+Los triggers no tienen EXECUTE público. Un UUID repetido se omite y se consulta
+su recibo por GET sin duplicar ni actualizar. Las RPC históricas se eliminan;
+las actualizaciones privadas existentes siguen usando el SDK normal, sin RPC.
+
+**Esta incremental está preparada y probada localmente, no aplicada al remoto.**
+Aplicarla mediante el runner administrativo tras verificar las tres incrementales
+de pedidos anteriores. Coordinarla con el despliegue del frontend: la nueva
+versión requiere las nuevas políticas/triggers y el campo `solicitudItems`;
+la anterior dependía de las RPC eliminadas.
+No ejecutar la baseline ni un `db push` indiscriminado. Las pruebas SQL son
+transaccionales y nunca se ejecutan contra Supabase real.
+
 ## Pruebas sin acceso remoto
 
 ```bash

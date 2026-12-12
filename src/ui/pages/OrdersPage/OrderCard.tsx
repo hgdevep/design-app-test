@@ -1,6 +1,7 @@
 import { ArrowRight } from 'reicon-react'
 import type { Order } from '@/data/entities/Order'
-import { formatOrderAmount, formatOrderNumber } from '@/helpers/orders'
+import { formatOrderNumber } from '@/helpers/orders'
+import { OrderAmount } from '@/ui/components/OrderAmount'
 
 export function OrderCard({ order, onOpen, compact = false }: { order: Order; onOpen: () => void; compact?: boolean }) {
   return <button type="button" onClick={onOpen} className={`block w-full rounded-2xl border border-border bg-paper text-left transition hover:bg-neutral ${compact ? 'w-[78vw] max-w-[18rem] shrink-0 p-3' : 'p-4'}`}>
@@ -10,7 +11,7 @@ export function OrderCard({ order, onOpen, compact = false }: { order: Order; on
     </div>
     <p className={`${compact ? 'mt-1.5 truncate' : 'mt-3 line-clamp-2'} text-sm text-muted`}>{order.lines.map((line) => `${line.quantity} × ${line.name}`).join(' · ')}</p>
     <div className={`${compact ? 'mt-2' : 'mt-4'} flex items-end justify-between gap-4`}>
-      <div className={`font-display font-bold ${compact ? 'text-lg' : 'text-xl'}`}>{Object.entries(order.totals).map(([currency, amount]) => <p key={currency}>{formatOrderAmount(amount, currency)}</p>)}</div>
+      <div className={`font-display font-bold ${compact ? 'text-lg' : 'text-xl'}`}>{Object.entries(order.totals).map(([currency, amount]) => <p key={currency}><OrderAmount amount={amount} currency={currency} /></p>)}</div>
       <ArrowRight size={19} weight="Outline" aria-hidden />
     </div>
     <p className={`${compact ? 'mt-1.5' : 'mt-3'} text-xs text-muted`}>{new Date(order.createdAt).toLocaleString('es-VE', { dateStyle: 'short', timeStyle: 'short' })}</p>

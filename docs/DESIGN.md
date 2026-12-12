@@ -200,6 +200,11 @@ ni copiar. La identificación se pide después de seleccionar; un cliente nuevo
 completa nombre y apellido en un único campo. El guardado bloquea cierre y doble
 envío y reutiliza LoadingBackdrop con el texto Guardando pedido. Los errores
 conservan la selección; el éxito muestra el número y confirma solo la solicitud.
+Al aparecer Nombre y apellido, el campo recibe autofocus y valida al escribir
+o perder el foco con el componente compartido de inputs. Requiere nombre y
+apellido (dos partes, 3–160 caracteres), admite letras con acentos, guiones y
+apóstrofes, y rechaza números. Solicitar pedido permanece deshabilitado mientras
+el campo requerido esté vacío o sea inválido; el envío también valida el dato.
 
 Negocio muestra logo principal, nombre, actividad, eslogan, descripción y solo
 los iconos de redes disponibles. Los nuevos sheets inferiores bloquean scroll,
@@ -211,6 +216,24 @@ y al card verde; sin pedidos se conserva la bienvenida. Las tarjetas de pedidos
 usan paper/border, resumen de cantidades y nombres, totales y estado Nuevo en
 purple-soft. Toda la tarjeta abre un detalle con nombre y cédula del cliente y
 líneas solicitadas. No se ofrece Marcar como recibido.
+Últimos pedidos de `/` y el listado `/manage/orders` actualizan pedidos cada 60 segundos mientras están
+visibles. El refresco conserva las tarjetas y no muestra skeletons, backdrop ni
+indicadores de carga; un fallo conserva el último listado. Los skeletons quedan
+reservados a la primera carga, y Cargar más usa un botón deshabilitado con
+«Cargando más…» sin ocultar pedidos existentes ni reiniciar la paginación.
+
+Configuración del BasicEditor incluye el switch **Mostrar tasa de cambio**,
+activado por defecto por diseño y con el mismo estilo de los switches existentes.
+En Mi pedido (historial y Nuevo pedido), los precios y totales USD conservan el
+importe original y añaden una referencia en Bs. cuando está disponible.
+En el bloque **Total solicitado**, el equivalente añade una segunda línea
+`Bs. 9.395,50` destacada, grande, en `creative-purple` y `font-display`.
+Los precios de productos, unitarios, subtotales e historial conservan el estilo
+secundario original cuando el switch está activo y existe una tasa.
+Inicio, listado privado y detalle reutilizan esa presentación, incluidos precio
+unitario y subtotal del detalle. Son referencias a la tasa disponible actual;
+no sustituyen la moneda del pedido. Sin tasa válida, no añadir líneas vacías ni
+montos ficticios. No convertir nuevamente importes VES ni otras monedas.
 
 ## Export progress
 

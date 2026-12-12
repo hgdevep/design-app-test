@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { CheckCircle, Minus, Plus } from 'reicon-react'
 import type { Item } from '@/data/entities/Item'
 import type { CustomerLookup, CustomerOrderSummary, OrderReceipt, RequestOrderInput } from '@/data/entities/Order'
-import { calculateOrderTotals, formatOrderAmount, formatOrderNumber, validateCustomerIdentification } from '@/helpers/orders'
+import { calculateOrderTotals, CUSTOMER_NAME_ERROR, formatOrderNumber, isValidCustomerName, validateCustomerIdentification } from '@/helpers/orders'
+import { OrderAmount } from '@/ui/components/OrderAmount'
 import { BottomSheetMenu } from '@/ui/components/BottomSheetMenu'
 import { LoadingBackdrop } from '@/ui/components/LoadingBackdrop'
 import { ValidatedInput } from '@/ui/components/ValidatedInput'
@@ -13,6 +14,7 @@ type Props = {
   open: boolean
   publicCode: string
   products: Item[]
+  showExchangeRate?: boolean
   quantities: Record<string, number>
   onQuantities: (quantities: Record<string, number>) => void
   onClose: () => void
@@ -21,7 +23,7 @@ type Props = {
   onRequest: (input: RequestOrderInput) => Promise<OrderReceipt>
 }
 
-export function OrderSheet({ open, publicCode, products, quantities, onQuantities, onClose, onCustomerLookup, onCustomerOrders, onRequest }: Props) {
+export function OrderSheet({ open, publicCode, products, showExchangeRate = true, quantities, onQuantities, onClose, onCustomerLookup, onCustomerOrders, onRequest }: Props) {
   const [step, setStep] = useState<'cart' | 'identification' | 'name' | 'confirm'>('cart')
   const [stepDirection, setStepDirection] = useState<'forward' | 'back'>('forward')
   const [identity, setIdentity] = useState(() => readCustomerIdentity(publicCode))
@@ -43,6 +45,8 @@ export function OrderSheet({ open, publicCode, products, quantities, onQuantitie
   const debouncedIdentification = useDebounce(identification, 500)
   const inFlight = useRef(false)
   const requestId = useRef<string | null>(null)
+  const callbacks = useRef({ onCustomerOrders, onCustomerLookup })
+  useEffect(() => { callbacks.current = { onCustomerOrders, onCustomerLookup } }, [onCustomerOrders, onCustomerLookup])
   const changeStep = (next: 'cart' | 'identification' | 'name' | 'confirm', direction: 'forward' | 'back') => {
     setStepDirection(direction)
     setStep(next)
@@ -62,15 +66,21 @@ export function OrderSheet({ open, publicCode, products, quantities, onQuantitie
     setName(storedIdentity?.name ?? '')
     setIdentificationTouched(false)
     setNameTouched(false)
+    setHistoryError(null)
     if (!storedIdentity) {
       setHistory([])
+      setHistoryLoading(false)
       setView('new')
       return
     }
+    let active = true
     setHistoryLoading(true)
-    setHistoryError(null)
-    void onCustomerOrders(storedIdentity.identification)
+    setHistory([])
+    setView('history')
+    const loadOrders = callbacks.current.onCustomerOrders
+    void Promise.resolve().then(() => loadOrders(storedIdentity.identification))
       .then((orders) => {
+        if (!active) return
         setHistory(orders)
         const knownName = orders[0]?.customerName?.trim()
         if (knownName && knownName !== storedIdentity.name) {
@@ -81,31 +91,43 @@ export function OrderSheet({ open, publicCode, products, quantities, onQuantitie
         }
         setView(orders.length ? 'history' : 'new')
       })
-      .catch((cause) => { setHistoryError(cause instanceof Error ? cause.message : 'No se pudieron cargar tus pedidos.'); setView('history') })
-      .finally(() => setHistoryLoading(false))
+      .catch((cause) => {
+        if (!active) return
+        setHistoryError(cause instanceof Error ? cause.message : 'No se pudieron cargar tus pedidos.')
+        setView('history')
+      })
+      .finally(() => { if (active) setHistoryLoading(false) })
+    return () => { active = false }
   }, [open, publicCode])
   useEffect(() => {
-    if (!open || step !== 'identification') return
+    if (!open || step !== 'identification' || view !== 'new' || receipt) return
     const normalized = debouncedIdentification.trim().replace(/[.\s-]/g, '')
-    if (!/^\d{5,12}$/.test(normalized)) {
+    const currentIdentification = identification.trim().replace(/[.\s-]/g, '')
+    if (!/^\d{5,12}$/.test(normalized) || currentIdentification !== normalized) {
       setCustomerLookup(null)
       setCustomerLookupError(null)
       setCustomerLookupLoading(false)
       return
     }
+    let active = true
     setCustomerLookupLoading(true)
     setCustomerLookupError(null)
-    void onCustomerLookup(normalized)
+    setCustomerLookup(null)
+    const lookupCustomer = callbacks.current.onCustomerLookup
+    void Promise.resolve().then(() => lookupCustomer(normalized))
       .then((result) => {
+        if (!active) return
         setCustomerLookup(result)
         if (result.exists && result.name?.trim()) setName(result.name.trim())
       })
       .catch((cause) => {
+        if (!active) return
         setCustomerLookup(null)
         setCustomerLookupError(cause instanceof Error ? cause.message : 'No se pudo consultar la cédula.')
       })
-      .finally(() => setCustomerLookupLoading(false))
-  }, [open, step, debouncedIdentification, onCustomerLookup])
+      .finally(() => { if (active) setCustomerLookupLoading(false) })
+    return () => { active = false }
+  }, [open, step, view, receipt, identification, debouncedIdentification])
   const goBack = () => {
     if (step !== 'cart') {
       changeStep(step === 'name' || step === 'confirm' ? 'identification' : 'cart', 'back')
@@ -117,6 +139,8 @@ export function OrderSheet({ open, publicCode, products, quantities, onQuantitie
   const selected = products.filter((product) => (quantities[product.id] ?? 0) > 0)
   const count = selected.reduce((sum, product) => sum + quantities[product.id], 0)
   const totals = calculateOrderTotals(products, quantities)
+  const needsCustomerName = step === 'name' || (step === 'identification' && customerLookup?.exists === false)
+  const validCustomerName = isValidCustomerName(name)
   const filteredProducts = products.filter((product) => {
     const query = search.trim().toLocaleLowerCase()
     return !query || `${product.name} ${product.categoria}`.toLocaleLowerCase().includes(query)
@@ -149,10 +173,10 @@ export function OrderSheet({ open, publicCode, products, quantities, onQuantitie
         return
       }
       if (!selected.length) throw new Error('Selecciona al menos un producto o servicio.')
-      const isNewCustomer = step === 'name' || (step === 'identification' && customerLookup?.exists === false)
+      const isNewCustomer = needsCustomerName
       if (isNewCustomer) {
         setNameTouched(true)
-        if (name.trim().length < 3 || name.trim().length > 160) return
+        if (!validCustomerName) return
       }
       inFlight.current = true
       setBusy(true)
@@ -175,8 +199,8 @@ export function OrderSheet({ open, publicCode, products, quantities, onQuantitie
       const savedName = isNewCustomer
         ? name.trim()
         : customerLookup?.name?.trim() || identity?.name || name.trim()
-      saveCustomerIdentity(publicCode, { name: savedName, identification })
-      setIdentity({ name: savedName, identification })
+      saveCustomerIdentity(publicCode, { name: savedName, identification: cedula })
+      setIdentity({ name: savedName, identification: cedula })
       setView('history')
       setReceipt(result)
       onQuantities({})
@@ -201,7 +225,7 @@ export function OrderSheet({ open, publicCode, products, quantities, onQuantitie
           <span className="rounded-full bg-purple-soft px-2.5 py-1 text-xs font-semibold">Solicitado</span>
         </div>
         <p className="mt-4 text-sm text-muted">{order.lines.map((line) => `${line.quantity} × ${line.name}`).join(' · ')}</p>
-        <div className="mt-3 font-display font-bold">{Object.entries(order.totals).map(([currency, amount]) => <p key={currency}>{formatOrderAmount(amount, currency)}</p>)}</div>
+        <div className="mt-3 font-display font-bold">{Object.entries(order.totals).map(([currency, amount]) => <p key={currency}><OrderAmount amount={amount} currency={currency} showExchangeRate={showExchangeRate} /></p>)}</div>
       </article>)}</div>
     </div>
     <button type="button" onClick={startNewOrder} className="mt-4 flex min-h-12 w-full flex-shrink-0 items-center justify-center gap-2 rounded-xl bg-ink px-5 py-3 text-sm font-semibold text-paper">
@@ -232,7 +256,7 @@ export function OrderSheet({ open, publicCode, products, quantities, onQuantitie
               <h3 className="font-display text-sm font-bold">{items[0].categoria || (items[0].tipo === 'PRODUCT' ? 'Productos' : 'Servicios')}</h3>
               <div className="divide-y divide-border">
                 {items.map((product) => <div key={product.id} className="flex items-center justify-between gap-4 py-5">
-                  <div className="min-w-0"><p className="break-words text-sm font-semibold">{product.name}</p><p className="mt-1 text-sm font-bold text-creative-purple">{formatOrderAmount(product.price, product.currency)}</p></div>
+                  <div className="min-w-0"><p className="break-words text-sm font-semibold">{product.name}</p><p className="mt-1 text-sm font-bold text-creative-purple"><OrderAmount amount={product.price} currency={product.currency} showExchangeRate={showExchangeRate} /></p></div>
                   <div className="flex shrink-0 items-center rounded-xl border border-border" aria-label={`Cantidad de ${product.name}`}>
                     <button type="button" aria-label={`Quitar uno de ${product.name}`} disabled={!quantities[product.id]} onClick={() => changeQuantity(product.id, -1)} className="flex h-11 w-10 items-center justify-center rounded-l-xl hover:bg-neutral disabled:opacity-35"><Minus size={16} weight="Outline" aria-hidden /></button>
                     <output className="min-w-6 text-center text-sm font-semibold" aria-live="polite">{quantities[product.id] ?? 0}</output>
@@ -261,9 +285,9 @@ export function OrderSheet({ open, publicCode, products, quantities, onQuantitie
             {step === 'confirm' && <label className="block text-sm font-semibold">Nombre y apellido
               <input type="text" readOnly value={identity?.name || name} className="mt-2 h-12 w-full rounded-xl border border-border bg-neutral px-4 font-normal text-ink outline-none" />
             </label>}
-            {(step === 'name' || (step === 'identification' && customerLookup?.exists === false)) && <label className="block text-sm font-semibold">Nombre y apellido
-              <ValidatedInput type="text" autoComplete="name" maxLength={160} value={name} valid={name.trim().length >= 3 && name.trim().length <= 160} touched={nameTouched}
-                error="Ingresa tu nombre y apellido en un solo campo."
+            {needsCustomerName && <label className="block text-sm font-semibold">Nombre y apellido
+              <ValidatedInput autoFocus required type="text" autoComplete="name" minLength={3} maxLength={160} value={name} valid={validCustomerName} touched={nameTouched}
+                error={CUSTOMER_NAME_ERROR} onBlur={() => setNameTouched(true)}
                 onChange={(event) => { setName(event.target.value); setNameTouched(true) }} placeholder="Tu nombre y apellido" />
             </label>}
           </form></div>}
@@ -271,9 +295,9 @@ export function OrderSheet({ open, publicCode, products, quantities, onQuantitie
         <footer className="relative z-10 mt-4 flex-shrink-0 border-t border-border bg-paper pb-1 pt-4">
           <div className="mb-4 flex items-start justify-between gap-4">
             <div><p className="text-sm text-muted">Total estimado</p><p className="mt-1 text-xs text-muted">{count} {count === 1 ? 'unidad' : 'unidades'}</p></div>
-            <div className="text-right font-display text-xl font-bold">{Object.entries(totals).map(([currency, amount]) => <p key={currency}>{formatOrderAmount(amount, currency)}</p>)}{!count && <p>—</p>}</div>
+            <div className="text-right font-display text-xl font-bold">{Object.entries(totals).map(([currency, amount]) => <p key={currency}><OrderAmount amount={amount} currency={currency} showExchangeRate={showExchangeRate} /></p>)}{!count && <p>—</p>}</div>
           </div>
-          {(step !== 'identification' || customerLookup) && <button type={step === 'cart' ? 'button' : 'submit'} form={step === 'cart' ? undefined : 'customer-order-form'} disabled={!count || busy || (step === 'identification' && customerLookupLoading)}
+          {(step !== 'identification' || customerLookup) && <button type={step === 'cart' ? 'button' : 'submit'} form={step === 'cart' ? undefined : 'customer-order-form'} disabled={!count || busy || (step === 'identification' && customerLookupLoading) || (needsCustomerName && !validCustomerName)}
             onClick={step === 'cart' ? () => { setError(null); changeStep('identification', 'forward') } : undefined}
              className="min-h-12 w-full rounded-xl bg-ink px-5 py-3 text-sm font-semibold text-paper disabled:opacity-40">{step === 'identification' ? (customerLookup?.exists ? 'Soy yo, continuar' : 'Solicitar pedido') : 'Solicitar pedido'}</button>}
         </footer>

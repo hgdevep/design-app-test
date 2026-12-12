@@ -97,6 +97,8 @@ export interface TemplateDocument {
   layers: TemplateLayer[]
   inventoryLimits?: TemplateInventoryLimits
   brandOverrides?: TemplateBrandOverrides
+  /** Public order amounts show the USD/Bs. reference unless explicitly disabled. */
+  showExchangeRate?: boolean
 }
 
 export interface TemplateCategory {

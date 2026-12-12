@@ -5,7 +5,7 @@ export class HttpError extends Error {
 export class HttpClient {
   constructor(private readonly baseUrl = import.meta.env.VITE_API_URL ?? '') {}
 
-  get<T>(path: string): Promise<T> { return this.request<T>(path, { method: 'GET' }) }
+  get<T>(path: string, signal?: AbortSignal): Promise<T> { return this.request<T>(path, { method: 'GET', signal }) }
   post<T>(path: string, body: unknown): Promise<T> { return this.request<T>(path, { method: 'POST', body: JSON.stringify(body) }) }
   put<T>(path: string, body: unknown): Promise<T> { return this.request<T>(path, { method: 'PUT', body: JSON.stringify(body) }) }
   delete<T>(path: string): Promise<T> { return this.request<T>(path, { method: 'DELETE' }) }

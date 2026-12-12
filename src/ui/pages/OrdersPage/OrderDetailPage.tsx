@@ -1,6 +1,7 @@
 import { ArrowLeft2, User } from 'reicon-react'
 import type { Order } from '@/data/entities/Order'
-import { formatOrderAmount, formatOrderNumber } from '@/helpers/orders'
+import { formatOrderNumber } from '@/helpers/orders'
+import { OrderAmount } from '@/ui/components/OrderAmount'
 
 export function OrderDetailPage({ order, onBack }: { order: Order; onBack: () => void }) {
   return <main className="mx-auto min-h-screen max-w-3xl bg-paper px-5 py-5 text-ink">
@@ -13,10 +14,10 @@ export function OrderDetailPage({ order, onBack }: { order: Order; onBack: () =>
     <section className="mt-8">
       <h2 className="font-display text-lg font-bold">Productos y servicios solicitados</h2>
       <div className="mt-3 divide-y divide-border border-y border-border">{order.lines.map((line) => <article key={line.id} className="flex items-start justify-between gap-4 py-5">
-        <div className="min-w-0"><p className="break-words text-sm font-semibold">{line.name}</p><p className="mt-1 text-xs text-muted">{line.type === 'PRODUCT' ? 'Producto' : 'Servicio'}</p><p className="mt-2 text-sm text-muted">{line.quantity} × {formatOrderAmount(line.unitPrice, line.currency)}</p></div>
-        <p className="shrink-0 text-sm font-semibold text-creative-purple">{formatOrderAmount(line.subtotal, line.currency)}</p>
+        <div className="min-w-0"><p className="break-words text-sm font-semibold">{line.name}</p><p className="mt-1 text-xs text-muted">{line.type === 'PRODUCT' ? 'Producto' : 'Servicio'}</p><p className="mt-2 text-sm text-muted">{line.quantity} × <OrderAmount amount={line.unitPrice} currency={line.currency} /></p></div>
+        <p className="shrink-0 text-right text-sm font-semibold text-creative-purple"><OrderAmount amount={line.subtotal} currency={line.currency} /></p>
       </article>)}</div>
-      <div className="mt-5 flex items-start justify-between gap-4"><h3 className="font-semibold">Total solicitado</h3><div className="text-right font-display text-2xl font-bold">{Object.entries(order.totals).map(([currency, amount]) => <p key={currency}>{formatOrderAmount(amount, currency)}</p>)}</div></div>
+      <div className="mt-5 flex items-start justify-between gap-4"><h3 className="font-semibold">Total solicitado</h3><div className="text-right font-display text-2xl font-bold">{Object.entries(order.totals).map(([currency, amount]) => <p key={currency}><OrderAmount amount={amount} currency={currency} prominent /></p>)}</div></div>
     </section>
   </main>
 }

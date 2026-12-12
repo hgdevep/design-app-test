@@ -141,6 +141,7 @@ export function parseTemplateDocument(value: unknown): TemplateDocument {
     }
   }
   if (value.background !== undefined && typeof value.background !== 'string') throw new Error('background debe ser un color o metatag.')
+  if (value.showExchangeRate !== undefined && typeof value.showExchangeRate !== 'boolean') throw new Error('showExchangeRate debe ser booleano.')
   const ids = new Set<string>()
   let count = 0
   const parseLayers = (layers: unknown, depth: number, scopeIds = ids): TemplateLayer[] => {
@@ -219,6 +220,7 @@ export function parseTemplateDocument(value: unknown): TemplateDocument {
     layers: parseLayers(value.layers, 0),
     ...(value.inventoryLimits !== undefined ? { inventoryLimits: parseTemplateInventoryLimits(value.inventoryLimits) } : {}),
     ...(value.brandOverrides !== undefined ? { brandOverrides: parseTemplateBrandOverrides(value.brandOverrides) } : {}),
+    ...(value.showExchangeRate !== undefined ? { showExchangeRate: value.showExchangeRate } : {}),
   })
 }
 

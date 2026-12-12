@@ -2,51 +2,62 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { supabase } from '@/data/config/supabase/SupabaseConfig'
 import type { OrderRepository } from '@/data/repositories/OrderRepository'
 import type { CustomerLookup, CustomerOrderSummary, RequestOrderInput } from '@/data/entities/Order'
-import { OrderMapper, type OrderSupabaseRow } from '@/data/mappers/supabase/OrderMapper'
+import { OrderMapper, type CustomerOrderSupabaseRow, type OrderSupabaseRow } from '@/data/mappers/supabase/OrderMapper'
 
-const orderSelect = '*, detalle:PedidosDetalle(*)'
+const orderSelect = 'id,numero,negocioId,disenoId,clienteNombre,clienteCedula,estado,fechaRegistro,totales,detalle:PedidosDetalle(id,productoServicioId,nombre,tipo,cantidad,precioUnitario,moneda,subtotal,orden)'
+const customerOrderSelect = 'id,numero,clienteNombre,clienteCedula,estado,fechaRegistro,totales,detalle:PedidosDetalle(nombre,cantidad,orden)'
+const publicContext = (publicCode: string, identification: string, requestId?: string) =>
+  JSON.stringify({ code: publicCode, identification, ...(requestId ? { requestId } : {}) })
 
 export class SupabaseOrderRepository implements OrderRepository {
   constructor(private readonly client: SupabaseClient = supabase) {}
 
   async customerExists(publicCode: string, identification: string): Promise<boolean> {
-    const { data, error } = await this.client.rpc('existeClientePedido', { p_codigo: publicCode, p_cedula: identification })
-    if (error) throw new Error('No se pudo verificar la cédula. Inténtalo de nuevo.', { cause: error })
-    return data === true
+    return (await this.lookupCustomer(publicCode, identification)).exists
   }
 
   async lookupCustomer(publicCode: string, identification: string): Promise<CustomerLookup> {
-    const { data, error } = await this.client.rpc('obtenerClientePedido', {
-      p_codigo: publicCode, p_cedula: identification,
-    })
+    const { data, error } = await this.client.from('Clientes').select('nombresApellidos').limit(1).maybeSingle()
+      .setHeader('x-order-context', publicContext(publicCode, identification))
     if (error) throw new Error('No se pudo consultar la cédula. Inténtalo de nuevo.', { cause: error })
-    const result = data as { exists?: boolean; name?: string | null } | null
-    return { exists: result?.exists === true, name: result?.name ?? null }
+    return OrderMapper.toCustomerLookup(data as { nombresApellidos: string } | null)
   }
 
   async request(input: RequestOrderInput) {
-    const { data, error } = await this.client.rpc('solicitarPedido', {
-      p_codigo: input.publicCode, p_cedula: input.identification, p_nombre: input.customerName ?? null,
-      p_solicitud_id: input.requestId,
-      p_items: input.items.map((item) => ({ productoServicioId: item.itemId, cantidad: item.quantity })),
-    })
+    const context = publicContext(input.publicCode, input.identification, input.requestId)
+    const { data, error } = await this.client.from('Pedidos').insert(OrderMapper.toRequestRow(input))
+      .select('id,numero').maybeSingle()
+      .setHeader('x-order-context', context)
     if (error) {
       const messages = [
         'Este diseño no admite pedidos.',
         'Un producto o servicio ya no está disponible. Actualiza el menú.',
         'Ingresa tu nombre y apellido para completar el pedido.',
+        'La solicitud ya fue utilizada.',
       ]
       throw new Error(messages.includes(error.message) ? error.message : 'No se pudo guardar el pedido. Inténtalo de nuevo.', { cause: error })
     }
-    return OrderMapper.toReceipt(data as { id: string; numero: number })
+    if (data) return OrderMapper.toReceipt(data as { id: string; numero: number })
+    // A BEFORE INSERT trigger skips an already-processed UUID. Read its receipt
+    // under the same RLS scope instead of updating or duplicating the order.
+    const retry = await this.client.from('Pedidos').select('id,numero').eq('solicitudId', input.requestId).maybeSingle()
+      .setHeader('x-order-context', context)
+    if (retry.error || !retry.data) throw new Error('No se pudo confirmar el pedido. Inténtalo de nuevo.', { cause: retry.error })
+    return OrderMapper.toReceipt(retry.data as { id: string; numero: number })
   }
 
   async getCustomerOrders(publicCode: string, identification: string): Promise<CustomerOrderSummary[]> {
-    const { data, error } = await this.client.rpc('obtenerPedidosCliente', {
-      p_codigo: publicCode, p_cedula: identification,
-    })
-    if (error) throw new Error('No se pudieron cargar tus pedidos.', { cause: error })
-    return Array.isArray(data) ? data as CustomerOrderSummary[] : []
+    const orders: CustomerOrderSummary[] = []
+    const pageSize = 100
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await this.client.from('Pedidos').select(customerOrderSelect)
+        .order('fechaRegistro', { ascending: false }).order('id', { ascending: false }).range(offset, offset + pageSize - 1)
+        .setHeader('x-order-context', publicContext(publicCode, identification))
+      if (error) throw new Error('No se pudieron cargar tus pedidos.', { cause: error })
+      const rows = (data ?? []) as CustomerOrderSupabaseRow[]
+      orders.push(...rows.map(OrderMapper.toCustomerSummary))
+      if (rows.length < pageSize) return orders
+    }
   }
 
   async getPage(businessId: string, page: number, pageSize: number) {

@@ -17,13 +17,22 @@ import type { BusinessProfile } from '@/data/entities/BusinessProfile'
 import type { Design } from '@/data/entities/Design'
 import { UserMenuSheet } from '@/ui/components/UserMenuSheet'
 import { DesignListRow } from '@/ui/components/DesignListRow'
+import type { Order } from '@/data/entities/Order'
+import { OrderCard } from '@/ui/pages/OrdersPage/OrderCard'
 
-type DashboardPageProps = { profile: BusinessProfile; designs: Design[]; onDesigns: () => void; onOpenDesign: (id: string) => void; onInventory: () => void; onBusiness: () => void; onSignOut: () => Promise<void> }
+type DashboardPageProps = { profile: BusinessProfile; designs: Design[]; orders: Order[]; ordersLoading: boolean; ordersError: string | null; onRetryOrders: () => void; onOrders: () => void; onOpenOrder: (id: string) => void; onDesigns: () => void; onOpenDesign: (id: string) => void; onInventory: () => void; onBusiness: () => void; onSignOut: () => Promise<void> }
 
-export function DashboardPage({ profile, designs, onDesigns, onOpenDesign, onInventory, onBusiness, onSignOut }: DashboardPageProps) {
+export function DashboardPage({ profile, designs, orders, ordersLoading, ordersError, onRetryOrders, onOrders, onOpenOrder, onDesigns, onOpenDesign, onInventory, onBusiness, onSignOut }: DashboardPageProps) {
   const [activeTab, setActiveTab] = useState('Inicio')
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false)
   const recentDesigns = designs
+  const recentOrders = orders
+    .filter((order) => {
+      const age = Date.now() - new Date(order.createdAt).getTime()
+      return age >= 0 && age <= 2 * 24 * 60 * 60 * 1000
+    })
+    .sort((first, second) => new Date(second.createdAt).getTime() - new Date(first.createdAt).getTime())
+    .slice(0, 3)
 
   return (
     <main className="min-h-screen bg-paper pb-24 text-ink md:pb-8">
@@ -48,6 +57,10 @@ export function DashboardPage({ profile, designs, onDesigns, onOpenDesign, onInv
           </div>
         </header>
 
+         {recentOrders.length > 0 ? <section className="mt-8">
+           <div className="flex items-center justify-between gap-3"><h1 className="font-display text-xl font-bold">Últimos pedidos</h1><button type="button" onClick={onOrders} className="min-h-11 text-sm font-semibold text-creative-purple underline underline-offset-4">Ver todos</button></div>
+           <div className="order-list-scroll mt-3 flex gap-3 overflow-x-auto pb-1">{recentOrders.map((order) => <OrderCard key={order.id} order={order} compact onOpen={() => onOpenOrder(order.id)} />)}</div>
+        </section> : ordersLoading ? <p role="status" className="mt-8 text-sm text-muted">Cargando últimos pedidos…</p> : ordersError ? <div role="alert" className="mt-8 rounded-2xl border border-border p-4"><p className="text-sm">{ordersError}</p><button type="button" onClick={onRetryOrders} className="mt-2 min-h-11 text-sm font-semibold underline">Reintentar</button></div> : <>
         <section className="mt-8">
           <p className="text-sm font-semibold text-creative-purple">Tu presencia física y digital</p>
           <h1 className="mt-1 text-3xl font-bold tracking-[-0.04em] sm:text-4xl">Haz crecer tu imagen.</h1>
@@ -74,6 +87,7 @@ export function DashboardPage({ profile, designs, onDesigns, onOpenDesign, onInv
              <p className="mt-2 max-w-md text-sm sm:text-base">Explora los diseños preparados para tu negocio y revisa cómo están funcionando.</p>
           </div>
         </section>
+        </>}
 
         <section className="mt-7">
           <div className="flex items-center justify-between">
@@ -81,6 +95,7 @@ export function DashboardPage({ profile, designs, onDesigns, onOpenDesign, onInv
             <button className="hidden text-[9px] font-bold text-creative-purple underline underline-offset-4 sm:block">Ver todos</button>
           </div>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            {orders.length > 0 && <QuickLink onClick={onOrders} icon={<FileText size={20} weight="Outline" />} title="Pedidos" description="Consulta las solicitudes de tus clientes" />}
             <QuickLink onClick={onInventory} icon={<Box size={20} weight="Outline" />} title="Productos y servicios" description="Crea, edita o elimina productos y servicios" />
             <QuickLink onClick={onBusiness} icon={<Palette size={20} weight="Outline" />} title="Marca del negocio" description="Configura la identidad de tu negocio" purple />
           </div>

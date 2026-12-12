@@ -42,7 +42,7 @@ const fixture = document.getElementById('fixture')!
 const root = createRoot(fixture)
 const render = (document = initial) => root.render(<BasicEditor key={saved.length} design={{ ...design, document }} business={business}
   products={products} inventoryItems={products} onSave={async (value) => { saved.push(structuredClone(value)) }}
-  onSaveInventory={async () => {}} onSavePaymentMethodsVisibility={async () => {}}
+  onSaveInventory={async () => {}} onSavePaymentMethodsVisibility={async () => {}} onSaveOrderRequests={async () => {}}
   onBack={() => {}} onPreview={() => {}} onExport={() => {}} />)
 render()
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))

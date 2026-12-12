@@ -57,7 +57,7 @@ let generation = 0
 function render(document = initial) {
   root.render(<BasicEditor key={generation++} design={{ ...design, document, fonts: savedFonts }} business={business} products={[]} inventoryItems={[]} loadFonts={loadFonts}
     onSave={async (value, resolvedFonts) => { saved.push(parseTemplateDocument(JSON.parse(JSON.stringify(value)))); savedFonts = resolvedFonts ?? [] }}
-    onSaveInventory={async () => {}} onSavePaymentMethodsVisibility={async () => {}}
+    onSaveInventory={async () => {}} onSavePaymentMethodsVisibility={async () => {}} onSaveOrderRequests={async () => {}}
     onBack={() => {}} onPreview={() => {}} onExport={() => {}} />)
 }
 render()

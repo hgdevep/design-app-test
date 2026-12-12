@@ -407,6 +407,61 @@ disponibilidad. No modifica métodos existentes ni la baseline consolidada.
 `paymentPointOfSale.integration.sql` cubre conservación de datos, constraints,
 unicidad, aislamiento entre negocios y lectura pública, en PostgreSQL descartable.
 
+## Solicitudes públicas de pedidos
+
+`Disenos.solicitarPedidos` (booleano no nulo, desactivado por defecto) se mapea a
+`Design.allowOrderRequests`. `SaveDesignOrderRequests` guarda únicamente esa opción
+para el negocio/diseño, con las RLS existentes. No se guarda en el JSON de marca.
+
+El flujo es UI → `ManageOrders` → `OrderRepository` → `SupabaseOrderRepository` →
+`OrderMapper`. `App.tsx` inyecta el cliente privado para consultas del negocio y
+`publicSupabase` para solicitudes públicas, aunque el visitante tenga sesión.
+Las rutas privadas son `/manage/orders` y `/manage/orders/:id`.
+
+- `Clientes`: identidad global, UUIDv7, nombre completo, cédula única normalizada
+  (5–12 dígitos), fecha y estado `ACTIVE`.
+- `ClientesNegocios`: UUIDv7, negocio, fecha/estado y `clienteNegocioId`, que por
+  nomenclatura del dominio referencia **Clientes.id**. La pareja negocio/cliente
+  es única; un mismo cliente puede solicitar en varios negocios.
+- `Pedidos`: UUIDv7, número correlativo por negocio, diseño de origen, relación
+  con ClientesNegocios, token idempotente de solicitud, snapshot de nombre/cédula,
+  fecha, estado `NEW` y totales separados por moneda.
+- `PedidosDetalle`: snapshot de nombre, tipo, cantidad, precio unitario y moneda,
+  subtotal generado y orden. Las FK restringen borrar datos históricos; el
+  borrado lógico del inventario no altera pedidos existentes.
+
+`existeClientePedido` devuelve solo un booleano, nunca nombre, cédula ni UUID.
+`solicitarPedido` registra cliente nuevo si hace falta, asociación, cabecera y
+líneas en **una transacción** `SECURITY DEFINER`, con search path fijo. Son
+ejecutables solo por `anon`; no conceden acceso directo público a las tablas.
+Validan un diseño activo/digital habilitado, inventario seleccionado del mismo
+negocio, tipo/elemento único, cantidades enteras de 1–999 y máximo 100 líneas
+sin duplicados. Los precios y totales se calculan en SQL, no se aceptan del
+navegador. Un bloqueo por negocio serializa correlativos y reintentos; el token
+se conserva tras errores y cambia al editar cédula/cantidades.
+
+Las cuatro tablas tienen RLS. Miembros autenticados solo leen datos asociados a
+sus negocios; no hay mutaciones directas desde la aplicación. Las solicitudes
+no confirman pagos ni requieren cuenta Auth del cliente. La cédula identifica,
+**no autentica ni demuestra titularidad**. La búsqueda pública de existencia
+es un requisito funcional; un despliegue abierto a abuso debe incorporar
+rate limiting/CAPTCHA a nivel servidor, no controles solo de UI.
+
+El cliente guarda únicamente nombre y cédula en una clave global de `localStorage`
+(`design-app:customer`), compartida por el dispositivo. Es una conveniencia del dispositivo,
+no fuente de verdad ni mecanismo de autenticación. Al abrir **Mi pedido**, el
+cliente consulta `obtenerPedidosCliente` usando esa cédula; la RPC filtra por
+negocio y diseño y devuelve los pedidos reales para mostrar el listado y
+permitir **Nuevo pedido**. El servidor sigue siendo la única fuente de verdad
+del pedido y sus precios.
+
+El perfil público añade actividad, eslogan, descripción y enlaces sociales
+validados, reutilizando la lectura pública existente de Negocios. Nunca se
+consulta el perfil privado completo desde `/v/`.
+
+Pruebas: `npm run test:orders`, `customerOrders.integration.sql` con `test:db`, y
+`tests/browser/orders.html` con Vite (clientes simulados, sin escrituras remotas).
+
 ## Autenticación
 
 - Las credenciales y sesiones se gestionan con Supabase Auth.

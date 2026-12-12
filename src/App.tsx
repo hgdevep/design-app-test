@@ -73,6 +73,11 @@ import { PublicDesignPage } from '@/ui/pages/PublicDesignPage/PublicDesignPage'
 import { SupabaseDesignTemplateRepository } from '@/data/repositories/supabase/SupabaseDesignTemplateRepository'
 import { ManageDesignTemplates } from '@/data/useCases/ManageDesignTemplates'
 import { publicSupabase } from '@/data/config/supabase/SupabaseConfig'
+import { SupabaseOrderRepository } from '@/data/repositories/supabase/SupabaseOrderRepository'
+import { ManageOrders } from '@/data/useCases/ManageOrders'
+import { SaveDesignOrderRequests } from '@/data/useCases/SaveDesignOrderRequests'
+import { OrdersPage } from '@/ui/pages/OrdersPage/OrdersPage'
+import { OrderDetailPage } from '@/ui/pages/OrdersPage/OrderDetailPage'
 
 const AdminEditor = lazy(() => import('@/ui/pages/AdminEditor'))
 const manageDesignTemplates = new ManageDesignTemplates(new SupabaseDesignTemplateRepository())
@@ -104,6 +109,9 @@ const designRepository = new SupabaseDesignRepository()
 const publicDesignRepository = new SupabaseDesignRepository(publicSupabase)
 const getPublicDesignInventory = new GetDesignInventory(publicDesignRepository)
 const getPublicPaymentMethods = new GetPaymentMethods(new SupabasePaymentMethodRepository(publicSupabase))
+const publicOrders = new ManageOrders(new SupabaseOrderRepository(publicSupabase))
+const manageOrders = new ManageOrders(new SupabaseOrderRepository())
+const saveDesignOrderRequests = new SaveDesignOrderRequests(designRepository)
 const publicMetricEvents = new Set<string>()
 const getDesigns = new GetDesigns(designRepository)
 const getDesign = new GetDesign(designRepository)
@@ -145,6 +153,7 @@ function App() {
 
   const [path, setPath] = useState(router.currentPath())
   const [screenKey, setScreenKey] = useState(window.location.pathname)
+  const [ordersRevision, setOrdersRevision] = useState(0)
   const [session, setSession] = useState<Session | null>(null)
   const [isAuthLoading, setIsAuthLoading] = useState(true)
   const isPublicDesignPath = path === RoutePath.PublicDesign
@@ -154,6 +163,7 @@ function App() {
     const updateScreen = () => {
       setPath(router.currentPath())
       setScreenKey(window.location.pathname)
+      if (router.currentPath() === RoutePath.Home) setOrdersRevision((revision) => revision + 1)
     }
     const onPopState = () => {
       const viewTransitionDocument = document as Document & {
@@ -202,7 +212,8 @@ function App() {
     else updateScreen()
   }
 
-  const shouldFetchBusiness = Boolean(session && (path === RoutePath.Home || businessPaths.has(path) || inventoryPaths.has(path) || designPaths.has(path)))
+  const isOrdersPath = path === RoutePath.Orders || path === RoutePath.Order
+  const shouldFetchBusiness = Boolean(session && (path === RoutePath.Home || isOrdersPath || businessPaths.has(path) || inventoryPaths.has(path) || designPaths.has(path)))
   const businessProfileFetch = useFetch(() => getBusinessProfile.execute(), {
     enabled: shouldFetchBusiness,
     cacheKey: `${session?.user.id ?? 'anonymous'}:business-profile`,
@@ -212,6 +223,15 @@ function App() {
     cacheKey: `${session?.user.id ?? 'anonymous'}:business-types`,
   })
   const businessProfile = businessProfileFetch.data
+  const recentOrdersFetch = useFetch(
+    () => manageOrders.getPage(businessProfile?.id ?? '', 0, 3),
+    { enabled: Boolean(session && businessProfile && path === RoutePath.Home), cacheKey: `${session?.user.id ?? 'anonymous'}:${businessProfile?.id ?? 'none'}:recent-orders:${ordersRevision}` },
+  )
+  const currentOrderId = path === RoutePath.Order ? window.location.pathname.split('/')[3] : null
+  const orderFetch = useFetch(
+    () => manageOrders.getById(businessProfile?.id ?? '', currentOrderId ?? ''),
+    { enabled: Boolean(session && businessProfile && path === RoutePath.Order && currentOrderId), cacheKey: `${session?.user.id ?? 'anonymous'}:${businessProfile?.id ?? 'none'}:order:${currentOrderId ?? 'none'}` },
+  )
   const loadBusinessFonts = useCallback(
     (search: string, page: number, pageSize: number) => getBusinessFontPage.execute(businessProfile?.id ?? '', search, page, pageSize),
     [businessProfile?.id],
@@ -386,13 +406,13 @@ function App() {
     if (publicDesign.hasInventory && (publicItemsFetch.isLoading || publicItemsFetch.data?.designId !== publicDesign.id)) return <DesignsSkeleton />
     if (publicBrandingFetch.error) return <DataError title="No se pudo cargar la identidad del diseño" message={publicBrandingFetch.error.message} />
     if (publicPaymentMethodsFetch.error) return <DataError title="No se pudieron cargar los métodos de pago" message={publicPaymentMethodsFetch.error.message} />
-    return <PublicDesignPage design={publicDesign} products={publicDesign.hasInventory && publicItemsFetch.data?.designId === publicDesign.id ? publicItemsFetch.data.items : []} paymentMethods={publicPaymentMethodsFetch.data ?? []} branding={publicBrandingFetch.data ?? { fonts: [], colors: [], businessName: '', logoUrl: null, typography: { titleFontId: null, subtitleFontId: null, bodyFontId: null } }} onPaymentMethods={() => void publicDesignRepository.recordPublicEvent(publicDesignCode ?? '', 'CTA_CLICK')} />
+    return <PublicDesignPage key={publicDesign.id} design={publicDesign} products={publicDesign.hasInventory && publicItemsFetch.data?.designId === publicDesign.id ? publicItemsFetch.data.items : []} paymentMethods={publicPaymentMethodsFetch.data ?? []} branding={publicBrandingFetch.data ?? { fonts: [], colors: [], businessName: '', logoUrl: null, typography: { titleFontId: null, subtitleFontId: null, bodyFontId: null } }} onPaymentMethods={() => void publicDesignRepository.recordPublicEvent(publicDesignCode ?? '', 'CTA_CLICK').catch(() => undefined)} onCustomerLookup={(identification) => publicOrders.lookupCustomer(publicDesign.publicCode, identification)} onCustomerOrders={(identification) => publicOrders.getCustomerOrders(publicDesign.publicCode, identification)} onRequestOrder={(input) => publicOrders.request(input)} />
   }
   if (isAuthLoading || (!session && !authPaths.has(path)) || (session && authPaths.has(path))) {
     return <SplashScreen />
   }
 
-  const isBusinessDataPath = path === RoutePath.Home || businessPaths.has(path) || inventoryPaths.has(path) || designPaths.has(path)
+  const isBusinessDataPath = path === RoutePath.Home || isOrdersPath || businessPaths.has(path) || inventoryPaths.has(path) || designPaths.has(path)
   if (isInventoryPath && isBusinessLoading) return <InventorySkeleton />
   if (isDesignPath && isBusinessLoading) return <DesignsSkeleton />
   if (isBusinessDataPath && isBusinessLoading && path === RoutePath.Home) return <DashboardSkeleton />
@@ -406,7 +426,11 @@ function App() {
     if (path === RoutePath.Home) return <DashboardSkeleton />
     return <BusinessProfileSkeleton variant={path === RoutePath.BusinessProfile ? 'profile' : 'edit'} />
   }
+  if (path === RoutePath.Home && recentOrdersFetch.isLoading) return <DashboardSkeleton />
   if (isPaymentPath && paymentBanksFetch.error) return <DataError title="No se pudieron cargar los bancos" message={paymentBanksFetch.error.message} />
+  if (path === RoutePath.Order && orderFetch.isLoading) return <DesignsSkeleton />
+  if (path === RoutePath.Order && orderFetch.error) return <DataError title="No se pudo cargar el pedido" message={orderFetch.error.message} />
+  if (path === RoutePath.Order && !orderFetch.data) return <DataError title="Pedido no disponible" message="Este pedido no existe o no pertenece a tu negocio." />
   if (isPaymentPath && paymentMethodsFetch.error) return <DataError title="No se pudieron cargar los métodos de pago" message={paymentMethodsFetch.error.message} />
   if (isPaymentPath && (paymentBanksFetch.isLoading || paymentMethodsFetch.isLoading)) return <BusinessProfileSkeleton variant="edit" />
   if (isDesignDocumentPath && viewedDesignFetch.error) return <DataError title="No se pudo cargar el diseño" message={viewedDesignFetch.error.message} />
@@ -500,7 +524,9 @@ function App() {
 
   return (
     <div key={screenKey} className="screen-transition min-h-screen bg-paper">
-        {path === RoutePath.Home && businessProfile && <DashboardPage profile={businessProfile} designs={recentDesignsFetch.data ?? []} onDesigns={() => navigate(RoutePath.Designs)} onOpenDesign={(id) => navigate(`/designs/${id}` as RoutePath)} onInventory={() => navigate(RoutePath.Inventory)} onBusiness={() => navigate(RoutePath.BusinessProfile)} onSignOut={handleSignOut} />}
+        {path === RoutePath.Home && businessProfile && <DashboardPage profile={businessProfile} designs={recentDesignsFetch.data ?? []} orders={recentOrdersFetch.data ?? []} ordersLoading={recentOrdersFetch.isLoading} ordersError={recentOrdersFetch.error?.message ?? null} onRetryOrders={recentOrdersFetch.refetch} onOrders={() => navigate(RoutePath.Orders)} onOpenOrder={(id) => navigate(`/manage/orders/${id}` as RoutePath)} onDesigns={() => navigate(RoutePath.Designs)} onOpenDesign={(id) => navigate(`/designs/${id}` as RoutePath)} onInventory={() => navigate(RoutePath.Inventory)} onBusiness={() => navigate(RoutePath.BusinessProfile)} onSignOut={handleSignOut} />}
+        {path === RoutePath.Orders && businessProfile && <OrdersPage key={businessProfile.id} businessId={businessProfile.id} loadPage={(page) => manageOrders.getPage(businessProfile.id, page, 20)} onOpen={(id) => navigate(`/manage/orders/${id}` as RoutePath)} onBack={() => navigate(RoutePath.Home)} />}
+        {path === RoutePath.Order && orderFetch.data && <OrderDetailPage order={orderFetch.data} onBack={() => navigate(RoutePath.Orders)} />}
        {path === RoutePath.SignStart && <SignStartPage onSignIn={() => navigate(RoutePath.SignIn)} onSignUp={() => navigate(RoutePath.SignUp)} />}
         {path === RoutePath.SignIn && <SignInPage onBack={() => navigate(RoutePath.SignStart)} onCheckEmail={handleCheckEmail} onSubmit={handleSignIn} />}
        {path === RoutePath.SignUp && <SignUpPage onBack={() => navigate(RoutePath.SignStart)} onCheckEmail={handleCheckEmail} onSubmit={handleSignUp} />}
@@ -524,11 +550,18 @@ function App() {
                viewedDesignFetch.setData({ ...currentDesign, document: currentDesign.document, inventoryProductIds: items.map((item) => item.id), hasInventory: items.length > 0 })
                viewedInventoryFetch.setData({ designId: currentDesign.id, items })
               }}
-              onSavePaymentMethodsVisibility={async (visible) => {
+               onSavePaymentMethodsVisibility={async (visible) => {
                 await designRepository.savePaymentMethodsVisibility(currentDesign.id, businessProfile.id, visible)
                 viewedDesignFetch.setData({ ...currentDesign, document: currentDesign.document, showPaymentMethods: visible })
-                if (designsFetch.data) designsFetch.setData(designsFetch.data.map((design) => design.id === currentDesign.id ? { ...design, showPaymentMethods: visible } : design))
-              }}
+                 if (designsFetch.data) designsFetch.setData(designsFetch.data.map((design) => design.id === currentDesign.id ? { ...design, showPaymentMethods: visible } : design))
+                 publicDesignFetch.refetch()
+               }}
+               onSaveOrderRequests={async (enabled) => {
+                 await saveDesignOrderRequests.execute(businessProfile.id, currentDesign.id, enabled)
+                 viewedDesignFetch.setData({ ...currentDesign, document: currentDesign.document, allowOrderRequests: enabled })
+                 if (designsFetch.data) designsFetch.setData(designsFetch.data.map((design) => design.id === currentDesign.id ? { ...design, allowOrderRequests: enabled } : design))
+                 publicDesignFetch.refetch()
+               }}
               onSave={async (document, fonts) => {
                 const updated = { ...currentDesign, document, fonts: fonts ?? currentDesign.fonts }
                 const documentMiniatures = buildDesignMiniatures(updated, currentDesignItems)

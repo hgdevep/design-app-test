@@ -128,10 +128,43 @@ ejecutó la baseline ni se reparó su historial. Se verificó POS sin banco,
 rechazo de duplicados y requisitos bancarios mediante escrituras de prueba
 revertidas; los tres métodos existentes, sus datos y las ACL/RLS quedaron intactos.
 
+## Migración incremental — Clientes y pedidos (2026-12-12)
+
+`20261212120000_customer_orders.sql` añade `Disenos.solicitarPedidos`, desactivado
+por defecto, y las tablas `Clientes`, `ClientesNegocios`, `Pedidos` y
+`PedidosDetalle`, con PK UUIDv7, índices, constraints, FK, RLS y permisos
+explícitos. Las RPC públicas verifican existencia de cliente sin revelar datos
+personales y crean toda la solicitud atómicamente, calculando precios en SQL.
+No se permiten lecturas ni escrituras públicas directas en esas tablas.
+
+Aplicada en desarrollo `retgmcesiglnprzkildb` el 2026-12-12 mediante una
+transacción administrativa y registrada como `20261212120000`, sin ejecutar
+la baseline ni reparar el historial anterior. No se activaron pedidos en diseños
+existentes. Se verificaron RLS de las cuatro tablas y ausencia de SELECT anónimo.
+Una prueba transaccional sobre el diseño solicitado comprobó alta de cliente,
+solicitud, detalle y reintento idempotente con rol anon; terminó en ROLLBACK,
+sin conservar clientes ni pedidos ficticios.
+
+Para otros entornos aplicar solo esta incremental después de verificar el
+historial, no ejecutar un `db push` indiscriminado sobre la base de desarrollo.
+
+## Migración incremental — Consulta pública de pedidos (2026-12-12)
+
+`20261212150000_customer_order_history.sql` añade la RPC
+`obtenerPedidosCliente(codigo, cedula)`. La función devuelve únicamente los
+pedidos del cliente para el negocio y diseño del enlace público, incluyendo
+líneas y totales almacenados; no concede SELECT anónimo sobre tablas. La
+migración fue aplicada en desarrollo y verificada con RLS y permisos.
+
+`20261212153000_customer_lookup.sql` añade `obtenerClientePedido(codigo,
+cedula)`, que devuelve únicamente si existe el cliente y su nombre para la
+confirmación pública. No expone SELECT anónimo sobre `Clientes`.
+
 ## Pruebas sin acceso remoto
 
 ```bash
 npm run test:db
+npm run test:orders
 node --test tests/baselineAssets.test.mjs
 npm run build
 npm run lint

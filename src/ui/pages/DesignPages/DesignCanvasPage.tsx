@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowLeft2, Bank as BankIcon, CardPos, CheckCircle, Copy, X } from 'reicon-react'
+import { ArrowLeft2, Bank as BankIcon, CardPos, CheckCircle, Copy } from 'reicon-react'
 import type { Design } from '@/data/entities/Design'
 import type { Item } from '@/data/entities/Item'
 import type { PaymentMethod } from '@/data/entities/PaymentMethod'
@@ -7,6 +7,7 @@ import type { BusinessFont, BusinessTypography } from '@/data/entities/BusinessF
 import { contrastTextColor } from '@/helpers/imageTone'
 import { buildDesignDocument } from '@/helpers/designDocument'
 import { pointOfSaleDescription } from '@/helpers/paymentMethods'
+import { BottomSheetMenu } from '@/ui/components/BottomSheetMenu'
 
 export type PaymentMethodsTheme = {
   backgroundColor?: string
@@ -50,19 +51,11 @@ export function DesignCanvasPage({ design, products, paymentMethods, businessNam
 }
 
 export function PaymentMethodsSheet({ methods, businessName, onClose, theme }: { methods: PaymentMethod[]; businessName: string; onClose: () => void; theme?: PaymentMethodsTheme }) {
-  return (
-    <div className="fixed inset-0 z-30 flex items-end bg-ink/40" role="presentation" onClick={onClose}>
-      <section className="max-h-[85dvh] w-full overflow-y-auto rounded-t-3xl bg-paper px-5 pb-8 pt-5 text-ink shadow-2xl" style={{ backgroundColor: theme?.backgroundColor, color: theme?.textColor, fontFamily: theme?.bodyFontFamily }} role="dialog" aria-modal="true" aria-labelledby="design-payment-methods-title" onClick={(event) => event.stopPropagation()}>
-        <header className="flex items-center justify-between">
-          <h2 id="design-payment-methods-title" className="text-xl font-bold" style={{ color: theme?.titleColor, fontFamily: theme?.titleFontFamily }}>Métodos de pago</h2>
-          <button type="button" onClick={onClose} aria-label="Cerrar" className="rounded-full border border-ink/30 p-2"><X size={20} weight="Outline" aria-hidden /></button>
-        </header>
-        <div className="mt-5 space-y-3">
-          {methods.map((method) => <PaymentMethodCard key={method.id} method={method} businessName={businessName} theme={theme} />)}
-        </div>
-      </section>
+  return <BottomSheetMenu title="Métodos de pago" onClose={onClose} className="text-ink" >
+    <div className="mt-5 space-y-3" style={{ backgroundColor: theme?.backgroundColor, color: theme?.textColor, fontFamily: theme?.bodyFontFamily }}>
+      {methods.map((method) => <PaymentMethodCard key={method.id} method={method} businessName={businessName} theme={theme} />)}
     </div>
-  )
+  </BottomSheetMenu>
 }
 
 function PaymentMethodCard({ method, businessName, theme }: { method: PaymentMethod; businessName: string; theme?: PaymentMethodsTheme }) {

@@ -45,6 +45,7 @@ export interface Design {
   fonts?: BusinessFont[]
   previewDocument: PublishedTemplatePreview | null
   showPaymentMethods: boolean | null
+  allowOrderRequests?: boolean
   thumbnailUrl: string | null
   documentMiniatures: DesignDocumentMiniatures
   publishedAt: string | null

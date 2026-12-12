@@ -41,6 +41,7 @@ export type DesignSupabaseRow = {
   documento: Design['document']
   documentoVistaPrevia: Design['previewDocument']
   mostrarMetodosPagos: boolean | null
+  solicitarPedidos?: boolean
   miniaturaUrl: string | null
   documentoMiniaturas: DesignDocumentMiniatures | null
   fechaPublicacion: string | null
@@ -112,6 +113,7 @@ export class DesignMapper {
       document: row.documento,
       previewDocument: row.documentoVistaPrevia,
       showPaymentMethods: row.mostrarMetodosPagos,
+      allowOrderRequests: row.solicitarPedidos === true,
       thumbnailUrl: row.miniaturaUrl,
       documentMiniatures: miniatures(row.documentoMiniaturas),
       publishedAt: row.fechaPublicacion,

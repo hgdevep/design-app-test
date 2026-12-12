@@ -10,6 +10,7 @@ import { loadDesignInventory } from './designInventoryQuery'
 import { buildDesignMiniatures } from '@/helpers/designMiniatures'
 import { parseTemplateExportConfiguration } from '@/helpers/templateExportConfiguration'
 import type { TemplateExportConfiguration } from '@/data/entities/TemplateExportConfiguration'
+import { businessSocialUrl } from '@/helpers/businessSocialLinks'
 
 const designViewSelect = '*, categoria:CategoriasDisenos(id, slug, nombre), estadisticas:EstadisticasDisenos(*)'
 const designSelect = `${designViewSelect}, inventario:DisenosInventario(productoServicioId, orden, estado)`
@@ -133,10 +134,19 @@ export class SupabaseDesignRepository implements DesignRepository {
   async getPublicBranding(businessId: string): Promise<PublicDesignBranding> {
     const { data: business, error: businessError } = await this.client
       .from('Negocios')
-      .select('nombre')
+      .select('nombre, actividadComercial, eslogan, descripcion, whatsapp, instagram, facebook, tiktok')
       .eq('id', businessId)
       .maybeSingle()
     if (businessError) throw businessError
+    const businessDetails = {
+      activity: business?.actividadComercial ?? '',
+      slogan: business?.eslogan ?? '',
+      description: business?.descripcion ?? '',
+      socialLinks: (['whatsapp', 'instagram', 'facebook', 'tiktok'] as const).flatMap((network) => {
+        const url = businessSocialUrl(network, business?.[network] ?? null)
+        return url ? [{ network, url }] : []
+      }),
+    }
 
     const { data: visual, error: visualError } = await this.client
       .from('IdentidadesVisualesNegocios')
@@ -177,6 +187,7 @@ export class SupabaseDesignRepository implements DesignRepository {
           : [visual?.colorPrincipal, visual?.colorSecundario, visual?.colorAdicional]
             .filter((color): color is string => Boolean(color?.trim())),
         businessName: business?.nombre ?? '',
+        ...businessDetails,
         logoUrl,
       }
     }
@@ -200,6 +211,7 @@ export class SupabaseDesignRepository implements DesignRepository {
         : [visual?.colorPrincipal, visual?.colorSecundario, visual?.colorAdicional]
           .filter((color): color is string => Boolean(color?.trim())),
       businessName: business?.nombre ?? '',
+      ...businessDetails,
       logoUrl,
     }
   }
@@ -280,6 +292,13 @@ export class SupabaseDesignRepository implements DesignRepository {
       .eq('id', designId)
       .eq('negocioId', businessId)
     if (error) throw error
+  }
+
+  async saveOrderRequests(designId: string, businessId: string, enabled: boolean): Promise<void> {
+    const { error } = await this.client.from('Disenos')
+      .update({ solicitarPedidos: enabled, fechaActualizacion: new Date().toISOString() })
+      .eq('id', designId).eq('negocioId', businessId).neq('estado', 'DELETED').select('id').single()
+    if (error) throw new Error('No se pudo guardar la configuración de pedidos.', { cause: error })
   }
 
   async delete(designId: string, businessId: string): Promise<void> {

@@ -32,12 +32,13 @@ type Props = {
   onSave: (document: TemplateDocument, fonts?: BusinessFont[]) => Promise<void>
   onSaveInventory: (items: Item[]) => Promise<void>
   onSavePaymentMethodsVisibility: (visible: boolean) => Promise<void>
+  onSaveOrderRequests: (enabled: boolean) => Promise<void>
   onBack: () => void
   onPreview: () => void
   onExport: () => void
 }
 
-export function BasicEditor({ design, business, products, inventoryItems, loadFonts, onSave, onSaveInventory, onSavePaymentMethodsVisibility, onBack, onPreview, onExport }: Props) {
+export function BasicEditor({ design, business, products, inventoryItems, loadFonts, onSave, onSaveInventory, onSavePaymentMethodsVisibility, onSaveOrderRequests, onBack, onPreview, onExport }: Props) {
   const [panel, setPanel] = useState<'brand' | 'text' | 'images' | 'position' | 'inventory' | 'more' | 'share' | 'settings' | 'qr' | null>(null)
   const [leaving, setLeaving] = useState(false)
   const [controlsVisible, setControlsVisible] = useState(true)
@@ -161,7 +162,7 @@ export function BasicEditor({ design, business, products, inventoryItems, loadFo
       {panel === 'inventory' && <InventorySheet design={design} items={inventoryItems} selectedItemIds={products.map((item) => item.id)} onSave={onSaveInventory} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
       {panel === 'share' && isDigital && design.publicCode && <ShareSheet url={`${window.location.origin}/v/${design.publicCode}?shared=true`} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
       {panel === 'qr' && isDigital && design.publicCode && <QrSheet url={`${window.location.origin}/v/${design.publicCode}?shared=true`} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
-      {panel === 'settings' && <SettingsSheet showPaymentMethods={design.showPaymentMethods === true} onPaymentMethods={(visible) => void onSavePaymentMethodsVisibility(visible)} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
+      {panel === 'settings' && <SettingsSheet showPaymentMethods={design.showPaymentMethods === true} allowOrderRequests={design.allowOrderRequests === true} onPaymentMethods={onSavePaymentMethodsVisibility} onOrderRequests={onSaveOrderRequests} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
       {panel === 'more' && (
         <section role="dialog" aria-modal="false" aria-labelledby="basic-more-title" className="be-sheet be-more-sheet">
            <header className="flex items-center justify-between px-5 py-3"><h2 id="basic-more-title" className="font-display text-lg font-semibold">Más opciones</h2><button type="button" onClick={() => setPanel(null)} aria-label="Cerrar Más opciones" className="rounded-full border border-ink/30 p-2 transition hover:bg-neutral"><X size={21} weight="Outline" aria-hidden /></button></header>

@@ -9,6 +9,10 @@ export type PublicDesignBranding = {
   colors: string[]
   businessName: string
   logoUrl?: string | null
+  activity?: string
+  slogan?: string
+  description?: string
+  socialLinks?: { network: 'whatsapp' | 'instagram' | 'facebook' | 'tiktok'; url: string }[]
 }
 
 export type DesignInventoryQuery = {
@@ -32,5 +36,6 @@ export interface DesignRepository {
   recordPublicEvent(code: string, type: 'VIEW' | 'SHARE' | 'CTA_CLICK'): Promise<void>
   saveInventory(designId: string, businessId: string, items: Item[]): Promise<void>
   savePaymentMethodsVisibility(designId: string, businessId: string, visible: boolean): Promise<void>
+  saveOrderRequests(designId: string, businessId: string, enabled: boolean): Promise<void>
   delete(designId: string, businessId: string): Promise<void>
 }

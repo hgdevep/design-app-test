@@ -185,6 +185,33 @@ The saved card/detail and customer payment sheet explain: “Este negocio tiene
 punto de venta. Acércate a la caja para pagar.” Do not show banking details or
 copy controls for POS. The owner can remove it through the existing confirmation.
 
+## Pedidos y navegación del diseño público
+
+`/v/:code` muestra una barra inferior con la paleta/tipografía del diseño:
+Menú, Mi pedido (solo si Solicitar pedidos está habilitado y hay inventario),
+Pagar (solo si está habilitado y hay métodos), y Negocio con el icono Shop.
+Se reserva espacio inferior en el documento y se respeta el safe area.
+La identidad del negocio se limita al arte/barra: los sheets usan paper, ink,
+neutral, Space Grotesk e Inter de la aplicación, como el sheet de pagos existente.
+
+Mi pedido agrupa productos/servicios por categoría, con controles −/cantidad/+,
+totales estimados separados por moneda y Solicitar pedido. No ofrece limpiar
+ni copiar. La identificación se pide después de seleccionar; un cliente nuevo
+completa nombre y apellido en un único campo. El guardado bloquea cierre y doble
+envío y reutiliza LoadingBackdrop con el texto Guardando pedido. Los errores
+conservan la selección; el éxito muestra el número y confirma solo la solicitud.
+
+Negocio muestra logo principal, nombre, actividad, eslogan, descripción y solo
+los iconos de redes disponibles. Los nuevos sheets inferiores bloquean scroll,
+permiten Escape/cerrar, contienen el foco y restauran el foco al salir.
+
+En Inicio, Pedidos precede a Productos y servicios en Accesos rápidos.
+Cuando hay pedidos, Últimos pedidos y Ver todos sustituyen al texto promocional
+y al card verde; sin pedidos se conserva la bienvenida. Las tarjetas de pedidos
+usan paper/border, resumen de cantidades y nombres, totales y estado Nuevo en
+purple-soft. Toda la tarjeta abre un detalle con nombre y cédula del cliente y
+líneas solicitadas. No se ofrece Marcar como recibido.
+
 ## Export progress
 
 Paginated PDF settings include **Distribución del texto**, with the existing

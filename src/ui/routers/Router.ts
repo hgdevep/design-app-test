@@ -16,6 +16,8 @@ export enum RoutePath {
   Kit = '/designs/kits/:id',
   PublicDesign = '/v/:code',
   Inventory = '/manage/inventory',
+  Orders = '/manage/orders',
+  Order = '/manage/orders/:id',
   InventoryAdd = '/manage/inventory/add',
   InventoryItem = '/manage/inventory/item/:id',
   InventoryItemEdit = '/manage/inventory/item/:id/edit/:section',
@@ -41,6 +43,7 @@ export class Router {
 
   currentPath(): RoutePath {
     if (window.location.pathname.startsWith('/v/')) return RoutePath.PublicDesign
+    if (/^\/manage\/orders\/[^/]+\/?$/.test(window.location.pathname)) return RoutePath.Order
     if (window.location.pathname.startsWith('/business/profile/payment-method/') && window.location.pathname.endsWith('/edit')) return RoutePath.BusinessProfilePaymentMethodEdit
     if (window.location.pathname.startsWith('/business/profile/payment-method/')) return RoutePath.BusinessProfilePaymentMethod
     const editor = window.location.pathname.match(/^\/designs\/([^/]+)\/(editor|view)\/?$/)

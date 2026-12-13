@@ -52,10 +52,10 @@ export const exampleDocument: TemplateDocument = {
 export const tagCatalog = [
   'brand.name', 'brand.color0', 'brand.color1', 'brand.color2', 'brand.logo', 'brand.contactInfo',
   'brand.titleFont', 'brand.subtitleFont', 'brand.bodyFont',
-  'product.name', 'product.title', 'product.price', 'product.image', 'product.description',
-  'service.name', 'service.title', 'service.price', 'service.description',
+  'product.name', 'product.title', 'product.price', 'product.priceLocal', 'product.image', 'product.description',
+  'service.name', 'service.title', 'service.price', 'service.priceLocal', 'service.description',
   'product.productList', 'product.productLists', 'product.productWithCategories', 'service.serviceList', 'service.serviceLists', 'inventory.inventoryLists',
-  'item.name', 'item.price', 'item.image', 'item.description', 'item.products', 'category.name',
+  'item.name', 'item.price', 'item.priceLocal', 'item.image', 'item.description', 'item.products', 'category.name',
 ]
 
 export function createEditorLayer(type: TemplateLayerType): TemplateLayer {

@@ -194,6 +194,13 @@ real vacía nunca recupera productos dummy. `helpers/templateRenderer.ts` convie
 las capas declarativas en SVG sin scripts, con texto/atributos escapados,
 fuentes de imagen restringidas, grupos, listas, formas, recortes y transformaciones.
 Dispositivo, enlace público y vistas de exportación comparten este renderer.
+El SVG declara `font-synthesis: none` y `text-rendering: optimizeLegibility`
+en su propia raíz, no solo en el CSS de la app. Así el iframe público no fabrica
+negrita/cursiva para fuentes sin esa variante (por ejemplo, Anton solo 400),
+mientras el SVG inline del BasicEditor usa los mismos glifos. Se conservan los
+pesos/estilos del documento y sus variantes reales; no se cambia el catálogo ni
+el JSON para compensar diferencias del host. `tests/browser/typographyParity.html`
+compara ambos contextos con Anton y una fuente con negrita real.
 En dispositivo el SVG crece verticalmente; las exportaciones pueden usar
 `pagination` de las capacidades de plantilla para componer páginas independientes.
 La paginación se aplica después de resolver marca, overrides y listas, sin
@@ -437,6 +444,36 @@ siempre muestran la referencia disponible. `OrderAmount` comparte presentación:
 solo USD se convierte; otras monedas y los snapshots/totales SQL no cambian.
 Las referencias usan la tasa actual disponible, no una tasa histórica del pedido.
 
+El mismo provider se inyecta al builder del arte mediante `exchangeRate` desde
+BasicEditor y `/v/`, sin leer storage ni consultar la API desde el renderer.
+`applyCategoryInventory` calcula `priceLocal` con el precio numérico real y
+`formatBolivarEquivalent`, antes de crear listas, categorías y alias de elemento
+único. La plantilla debe contener `{{product.priceLocal}}` (también disponible
+como `service.priceLocal` / `item.priceLocal`). Sin tasa válida, con el switch
+apagado o para monedas distintas de USD, el valor es vacío; no se analiza un
+precio ya formateado ni se congela el equivalente en el documento. Las capas
+de texto `hideIfEmpty` se omiten antes de medir/maquetar; el modo de autoría
+conserva el metatag seleccionable.
+En AdminEditor, arrastrar/transformar un hijo de `layout: flow` usa el helper
+compartido `designPositionPatch`: guarda offsets en lugar de coordenadas que el
+flujo descartaría al volver a medir. Los contenedores absolutos conservan su
+comportamiento de edición previo.
+AdminEditor consume también ese provider. Conserva los registros numéricos del
+catálogo dummy en estado efímero y `applyPreviewExchangeRate` crea únicamente el
+contexto del lienzo en Vista previa, enlazando las filas por ID y precio original.
+No modifica las ediciones de prueba ni adivina importes desde textos arbitrarios.
+Cambiar de tasa o de modo no altera el input de autoguardado, recuperación o
+publicación; los equivalentes no quedan congelados en `sampleData`.
+
+Excepción puntual a la independencia de copias:
+`20261213000000_menu_local_price.sql` añade una columna vertical con las capas
+`product-price` y `product-price-local` al menú de comida rápida
+`01a25699-75a0-7592-b78e-970f28857b7f` y sus diseños derivados. Actualiza el
+documento editable y el `templateDocument` publicado, conserva marca, inventario,
+switch, transformaciones, snapshots resueltos y versiones históricas. Es
+idempotente y respeta una variable local ya personalizada; no introduce
+sincronización automática de futuras ediciones de plantilla ni amplía permisos.
+
 Excepción temporal local: `.env` declara `VITE_ENVIRONMENT=development`; producción
 debe configurar `VITE_ENVIRONMENT=production` antes del build. Vite la expone
 mediante su prefijo estándar como `import.meta.env.VITE_ENVIRONMENT`, sin publicar
@@ -449,6 +486,7 @@ ficticia al pasar a producción ni heredar un fallo de API cacheado antes del ca
 Producción mantiene la API real y el respaldo de su último valor válido.
 
 Pruebas de caché, errores, API y persistencia: `npm run test:exchange-rate`.
+Arte y migración: `npm run test:designs` y `menuLocalPrice.integration.sql`.
 `tests/browser/orders.html` comprueba también referencias en todas las pantallas,
 switch on/off y autoguardado/reapertura del BasicEditor sin escrituras remotas.
 

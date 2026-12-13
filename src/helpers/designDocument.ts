@@ -8,9 +8,11 @@ import { applyCategoryInventory } from './templatePublication.ts'
 import { escapeMarkup, renderTemplateDocument } from './templateRenderer.ts'
 import { applyDesignImageOverrides } from './designImages.ts'
 import { mergeDesignFonts, resolveDesignTextVariants } from './designText.ts'
+import type { ExchangeRate } from '../data/entities/ExchangeRate.ts'
 
 type DesignDocumentOptions = {
   products?: Item[]
+  exchangeRate?: ExchangeRate | null
   hideScroll?: boolean
   includePaymentSpace?: boolean
   fonts?: BusinessFont[]
@@ -120,7 +122,7 @@ export function buildDesignArtwork(design: Design, options: DesignDocumentOption
       images: [...item.images].sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary) || a.order - b.order).map((image) => image.url),
       order: index,
     }))
-    data = applyCategoryInventory(data, items, design)
+    data = applyCategoryInventory(data, items, design, document.showExchangeRate !== false ? options.exchangeRate ?? null : null)
   }
   const overrides = !options.preview ? parseTemplateBrandOverrides(document.brandOverrides ?? {}) : null
   try {

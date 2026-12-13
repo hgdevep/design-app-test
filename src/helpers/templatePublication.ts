@@ -2,16 +2,20 @@ import type { DesignTemplateInput, PublishedTemplatePreview, TemplateValue, Temp
 import { expandTemplateLayers, isRecord, parseTemplateData, parseTemplateDocument, parseTemplateInventoryLimits, resolveTemplateString, templateValue } from './templateDocument.ts'
 import { hasExportTargets, parseTemplateExportConfiguration } from './templateExportConfiguration.ts'
 import { validatePaginationLayers } from './templatePagination.ts'
+import type { ExchangeRate } from '../data/entities/ExchangeRate.ts'
+import { formatBolivarEquivalent } from './exchangeRate.ts'
+
+function formatInventoryPrice(item: TemplateInventoryItem): string {
+  try { return new Intl.NumberFormat('en-US', { style: 'currency', currency: item.currency }).format(item.price) }
+  catch { return `${item.price.toFixed(2)} ${item.currency}` }
+}
 
 /** Copy a category catalog into preview data. Never mutate the shared records. */
-export function applyCategoryInventory(data: TemplateData, items: TemplateInventoryItem[], config: Pick<DesignTemplateInput, 'hasInventory' | 'inventoryType' | 'uniqueItemType'>): TemplateData {
+export function applyCategoryInventory(data: TemplateData, items: TemplateInventoryItem[], config: Pick<DesignTemplateInput, 'hasInventory' | 'inventoryType' | 'uniqueItemType'>, rate: ExchangeRate | null = null): TemplateData {
   const rows = items.map((item) => {
-    let price: string
-    try { price = new Intl.NumberFormat('en-US', { style: 'currency', currency: item.currency }).format(item.price) }
-    catch { price = `${item.price.toFixed(2)} ${item.currency}` }
     return {
       id: item.id ?? '', type: item.type, name: item.name, title: item.name,
-      category: item.category, price, currency: item.currency,
+      category: item.category, price: formatInventoryPrice(item), priceLocal: formatBolivarEquivalent(item.price, item.currency, rate) ?? '', currency: item.currency,
       characteristics: [...item.characteristics], features: item.characteristics.join('\n'),
       description: item.characteristics.join('. '), images: [...item.images], image: item.images[0] ?? '',
     }
@@ -25,6 +29,24 @@ export function applyCategoryInventory(data: TemplateData, items: TemplateInvent
   // Legacy flat keys must not shadow data from the newly selected category.
   for (const key of Object.keys(next)) if (/^(product|service|inventory)\./.test(key)) delete next[key]
   return configureTemplateInventory(next, config)
+}
+
+/** Ephemeral canvas context. Never persist the current rate or overwrite preview edits. */
+export function applyPreviewExchangeRate(data: TemplateData, items: TemplateInventoryItem[], rate: ExchangeRate | null): TemplateData {
+  const byId = new Map(items.filter((item) => item.id).map((item) => [item.id, item]))
+  const visit = (value: TemplateValue): TemplateValue => {
+    if (Array.isArray(value)) return value.map(visit)
+    if (!isRecord(value)) return value
+    const next: TemplateData = Object.fromEntries(Object.entries(value).map(([key, child]) => [key, visit(child as TemplateValue)]))
+    if (value.price !== undefined) {
+      const item = typeof value.id === 'string' ? byId.get(value.id) : undefined
+      // Use numeric catalog prices, not guesses from arbitrary edited currency text.
+      const matches = item && (value.price === item.price || value.price === formatInventoryPrice(item))
+      next.priceLocal = matches ? formatBolivarEquivalent(item.price, item.currency, rate) ?? '' : ''
+    }
+    return next
+  }
+  return visit(data) as TemplateData
 }
 
 export function configureTemplateInventory(data: TemplateData, config: Pick<DesignTemplateInput, 'hasInventory' | 'inventoryType' | 'uniqueItemType'>, limits?: TemplateInventoryLimits): TemplateData {

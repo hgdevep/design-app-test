@@ -260,7 +260,9 @@ function renderExpandedTemplate(document: TemplateDocument, idPrefix: string, te
     return `<g${metadata} transform="${transform}" opacity="${number(layer.opacity, 1)}">${content}</g>`
   }
   const sourceSize = canvasSize ? ` data-artwork-width="${document.width}" data-artwork-height="${contentHeight}"` : ''
-  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="${viewportX} ${viewportY} ${viewportWidth} ${viewportHeight}" width="${canvasSize?.width ?? document.width}" height="${canvasSize?.height ?? contentHeight}"${sourceSize} role="img" aria-label="Diseño" style="display:block;width:100%;height:auto"><rect x="${viewportX}" y="${viewportY}" width="${viewportWidth}" height="${viewportHeight}" fill="${paint(document.background, '#FFFFFF')}"/>${layers.map((layer) => render(layer, document.width)).join('')}</svg>`
+  // Own typography inside the artwork: an iframe cannot inherit the app's
+  // font-synthesis:none, otherwise single-weight fonts acquire fake bold/italic.
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="${viewportX} ${viewportY} ${viewportWidth} ${viewportHeight}" width="${canvasSize?.width ?? document.width}" height="${canvasSize?.height ?? contentHeight}"${sourceSize} role="img" aria-label="Diseño" style="display:block;width:100%;height:auto;font-synthesis:none;text-rendering:optimizeLegibility"><rect x="${viewportX}" y="${viewportY}" width="${viewportWidth}" height="${viewportHeight}" fill="${paint(document.background, '#FFFFFF')}"/>${layers.map((layer) => render(layer, document.width)).join('')}</svg>`
 }
 
 function fitMobileInventoryWidth(layers: TemplateLayer[], documentWidth: number): void {

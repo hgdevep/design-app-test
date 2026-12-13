@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applyCategoryInventory, configureTemplateInventory, createPublishedTemplatePreview, validateTemplateConfiguration } from '../src/helpers/templatePublication.ts'
+import { applyCategoryInventory, applyPreviewExchangeRate, configureTemplateInventory, createPublishedTemplatePreview, validateTemplateConfiguration } from '../src/helpers/templatePublication.ts'
 import {
   collectTemplateImageBindings, collectTemplateTags, expandTemplateLayers, fitTemplateBackground, mapTemplateLayer, moveTemplateLayer, reorderTemplateLayer, parseTemplateData,
   parseTemplateDocument, repeatItems, resolveTemplateString, safeImageSource, templateValue,
@@ -9,6 +9,43 @@ import { renderTemplateDocument } from '../src/helpers/templateRenderer.ts'
 
 const text = (id, content = '{{product.price}}') => ({ id, type: 'text', x: 0, y: 0, text: content, fontSize: 32 })
 const doc = (layers = [text('title')]) => ({ width: 1080, height: 1920, layers })
+
+test('admin preview adds current Bs. to all inventory aliases without changing saved data or local edits', () => {
+  const config = { hasInventory: true, inventoryType: 'BOTH', uniqueItemType: null }
+  const items = [
+    { id: 'p', type: 'PRODUCTO', category: 'Combos', name: 'Hamburguesa', price: 5, currency: 'USD', characteristics: [], images: [], order: 0 },
+    { id: 's', type: 'SERVICIO', category: 'Entrega', name: 'Delivery', price: 2, currency: 'USD', characteristics: [], images: [], order: 1 },
+  ]
+  const source = applyCategoryInventory({ brand: { name: 'Mi marca' }, assets: { photo: '/local.png' } }, items, config)
+  source.product.productList[0].title = 'Nombre de prueba editado'
+  const original = structuredClone(source)
+  const preview = applyPreviewExchangeRate(source, items, { currency: 'usd', amount: 939.55 })
+  for (const path of ['product.productList', 'product.productLists', 'inventory.inventoryList', 'inventory.inventoryLists']) {
+    assert.equal(templateValue(preview, path)[0].priceLocal, 'Bs. 4.697,75')
+  }
+  assert.equal(preview.product.productWithCategories[0].products[0].priceLocal, 'Bs. 4.697,75')
+  assert.equal(preview.service.serviceList[0].priceLocal, 'Bs. 1.879,10')
+  assert.equal(preview.product.productList[0].title, 'Nombre de prueba editado')
+  assert.deepEqual(preview.brand, source.brand)
+  assert.deepEqual(preview.assets, source.assets)
+  assert.deepEqual(source, original)
+  const single = configureTemplateInventory(source, { ...config, uniqueItemType: 'PRODUCT' })
+  assert.equal(applyPreviewExchangeRate(single, items, { currency: 'usd', amount: 100 }).product.priceLocal, 'Bs. 500,00')
+})
+
+test('admin preview hides local prices without a valid rate or matching numeric catalog price', () => {
+  const config = { hasInventory: true, inventoryType: 'PRODUCTS', uniqueItemType: null }
+  const items = [{ id: 'p', type: 'PRODUCTO', category: 'Combos', name: 'Hamburguesa', price: 5, currency: 'USD', characteristics: [], images: [], order: 0 }]
+  const source = applyCategoryInventory({}, items, config, { currency: 'usd', amount: 939.55 })
+  for (const rate of [null, { currency: 'usd', amount: 0 }, { currency: 'usd', amount: NaN }]) {
+    assert.equal(applyPreviewExchangeRate(source, items, rate).product.productList[0].priceLocal, '')
+  }
+  assert.equal(applyPreviewExchangeRate(source, [], { currency: 'usd', amount: 100 }).product.productList[0].priceLocal, '')
+  source.product.productList[0].price = 'Precio de prueba arbitrario'
+  assert.equal(applyPreviewExchangeRate(source, items, { currency: 'usd', amount: 100 }).product.productList[0].priceLocal, '')
+  const local = items.map((item) => ({ ...item, currency: 'VES' }))
+  assert.equal(applyPreviewExchangeRate(applyCategoryInventory({}, local, config), local, { currency: 'usd', amount: 100 }).product.productList[0].priceLocal, '')
+})
 
 test('upload slots are detected from actual image sources, including groups and list blueprints', () => {
   const document = parseTemplateDocument(doc([

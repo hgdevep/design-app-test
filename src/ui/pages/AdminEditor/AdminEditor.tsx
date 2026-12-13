@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type Konva from 'konva'
 import type { BusinessFont } from '@/data/entities/BusinessFont'
 import type { DesignModality, DesignInventoryType, DesignUniqueItemType } from '@/data/entities/Design'
-import type { DesignTemplate, DesignTemplateInput, TemplateCategory, TemplateData, TemplateLayer, TemplateLayerType } from '@/data/entities/DesignTemplate'
+import type { DesignTemplate, DesignTemplateInput, TemplateCategory, TemplateData, TemplateInventoryItem, TemplateLayer, TemplateLayerType } from '@/data/entities/DesignTemplate'
 import type { ManageDesignTemplates } from '@/data/useCases/ManageDesignTemplates'
 import { useDebounce } from '@/ui/hooks/useDebounce'
 import { collectTemplateTags, isRecord, mapTemplateLayer, moveTemplateLayer, parseTemplateData, parseTemplateDocument, reorderTemplateLayer } from '@/helpers/templateDocument'
-import { applyCategoryInventory, configureTemplateInventory } from '@/helpers/templatePublication'
+import { applyCategoryInventory, applyPreviewExchangeRate, configureTemplateInventory } from '@/helpers/templatePublication'
+import { useExchangeRate } from '@/ui/hooks/useExchangeRate'
 import { EditorCanvas } from './components/EditorCanvas'
 import { EditorField, JsonField } from './components/EditorFields'
 import { LayerInspector } from './components/LayerInspector'
@@ -84,6 +85,7 @@ function readImport(raw: unknown): DesignTemplateInput {
 }
 
 export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { templates: ManageDesignTemplates; fonts?: BusinessFont[]; searchFonts?: (search: string) => Promise<BusinessFont[]> }) {
+  const exchangeRate = useExchangeRate()
   const history = useEditorHistory()
   const { document, reset, clear, commit, undo, redo } = history
   const [name, setName] = useState('Nueva plantilla')
@@ -125,7 +127,7 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
   const stageRef = useRef<Konva.Stage>(null)
   const documentGeneration = useRef(0)
   const [inventoryReload, setInventoryReload] = useState(0)
-  const [inventoryCatalog, setInventoryCatalog] = useState({ key: '', loading: false, error: '' })
+  const [inventoryCatalog, setInventoryCatalog] = useState<{ key: string; loading: boolean; error: string; items: TemplateInventoryItem[] }>({ key: '', loading: false, error: '', items: [] })
   const inventoryKey = `${categoryId}:${inventoryType}:${uniqueItemType}:${inventoryReload}`
   const inventoryReady = !hasInventory || !categoryId || (inventoryCatalog.key === inventoryKey && !inventoryCatalog.loading && !inventoryCatalog.error)
   const hasDocument = Boolean(document)
@@ -133,14 +135,14 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
     if (!hasDocument || !hasInventory || !categoryId || !inventoryType) return
     let cancelled = false
     const generation = documentGeneration.current
-    setInventoryCatalog({ key: inventoryKey, loading: true, error: '' })
+    setInventoryCatalog({ key: inventoryKey, loading: true, error: '', items: [] })
     void templates.getInventory(categoryId, inventoryType, uniqueItemType).then((items) => {
       if (cancelled || generation !== documentGeneration.current) return
       setSampleData((current) => applyCategoryInventory(current, items, { hasInventory, inventoryType, uniqueItemType }))
-      setInventoryCatalog({ key: inventoryKey, loading: false, error: '' })
+      setInventoryCatalog({ key: inventoryKey, loading: false, error: '', items })
     }).catch((cause) => {
       if (!cancelled && generation === documentGeneration.current) {
-        setInventoryCatalog({ key: inventoryKey, loading: false, error: messageOf(cause) })
+        setInventoryCatalog({ key: inventoryKey, loading: false, error: messageOf(cause), items: [] })
       }
     })
     return () => { cancelled = true }
@@ -150,6 +152,9 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
   const configuredSampleData = useMemo(() => inventoryReady
     ? configureTemplateInventory(sampleData, { hasInventory, inventoryType, uniqueItemType })
     : applyCategoryInventory(sampleData, [], { hasInventory, inventoryType, uniqueItemType }), [sampleData, hasInventory, inventoryType, uniqueItemType, inventoryReady])
+  const canvasSampleData = useMemo(() => preview && inventoryReady
+    ? applyPreviewExchangeRate(configuredSampleData, inventoryCatalog.items, document?.showExchangeRate !== false ? exchangeRate : null)
+    : configuredSampleData, [preview, inventoryReady, configuredSampleData, inventoryCatalog.items, document?.showExchangeRate, exchangeRate])
   const input = useMemo<DesignTemplateInput | null>(() => document ? {
     name, description, categoryId, hasInventory, uniqueProductService, modality, inventoryType, uniqueItemType, document, sampleData: configuredSampleData, exportConfiguration,
   } : null, [name, description, categoryId, hasInventory, uniqueProductService, modality, inventoryType, uniqueItemType, document, configuredSampleData, exportConfiguration])
@@ -512,7 +517,7 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
         <div className="ae-canvas-top"><span>{document ? `${document.width} × ${document.height} px` : 'Sin documento'} <span className="ae-top-divider">/</span> {preview ? 'Vista previa' : 'Lienzo de trabajo'}</span><button disabled={!document} className={preview ? 'is-active' : ''} onClick={() => setPreview(!preview)}>{preview ? 'Volver a editar' : 'Vista previa'}</button></div>
         {(error || notice) && <div className={`ae-notice ${error ? 'ae-notice-error' : ''}`} role={error ? 'alert' : 'status'}><span>{error || notice}</span><button aria-label="Cerrar aviso" onClick={() => { setError(''); setNotice('') }}>×</button></div>}
         <div className="ae-workspace" ref={workspaceRef}>
-          {document ? <div className="ae-artboard-wrap"><div className="ae-artboard-caption">{name}</div><div className="ae-artboard"><EditorCanvas document={document} sampleData={configuredSampleData} selectedId={selectedId} onSelect={setSelectedId} onPatch={patchLayer} stageRef={stageRef} scale={scale} preview={preview} /></div></div>
+          {document ? <div className="ae-artboard-wrap"><div className="ae-artboard-caption">{name}</div><div className="ae-artboard"><EditorCanvas document={document} sampleData={canvasSampleData} selectedId={selectedId} onSelect={setSelectedId} onPatch={patchLayer} stageRef={stageRef} scale={scale} preview={preview} /></div></div>
             : <div className="ae-empty"><span className="ae-empty-symbol">{'{ }'}</span><h1>Una plantilla.<br />Muchas posibilidades.</h1><p>Importa tu JSON inicial para comenzar.</p><button className="ae-primary" onClick={() => setImportOpen(true)}>Cargar documento</button></div>}
         </div>
         <div className="ae-bottom"><div className="ae-tools" aria-label="Agregar capa">

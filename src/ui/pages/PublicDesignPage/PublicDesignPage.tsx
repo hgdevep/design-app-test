@@ -11,8 +11,10 @@ import { Book, FileText, Shop, Wallet } from 'reicon-react'
 import type { CustomerLookup, CustomerOrderSummary, OrderReceipt, RequestOrderInput } from '@/data/entities/Order'
 import { BusinessSheet } from './BusinessSheet'
 import { OrderSheet } from './OrderSheet'
+import { useExchangeRate } from '@/ui/hooks/useExchangeRate'
 
 export function PublicDesignPage({ design, products, branding, paymentMethods, onPaymentMethods, onCustomerLookup, onCustomerOrders, onRequestOrder }: { design: Design; products: Item[]; branding: PublicDesignBranding; paymentMethods: PaymentMethod[]; onPaymentMethods: () => void; onCustomerLookup: (identification: string) => Promise<CustomerLookup>; onCustomerOrders: (identification: string) => Promise<CustomerOrderSummary[]>; onRequestOrder: (input: RequestOrderInput) => Promise<OrderReceipt> }) {
+  const exchangeRate = useExchangeRate()
   const [panel, setPanel] = useState<'order' | 'payments' | 'business' | null>(null)
   const [quantities, setQuantities] = useState<Record<string, number>>({})
   const overrides = design.document?.brandOverrides ? parseTemplateBrandOverrides(design.document.brandOverrides) : null
@@ -36,7 +38,7 @@ export function PublicDesignPage({ design, products, branding, paymentMethods, o
       {fontsUrl && <link rel="stylesheet" href={fontsUrl} />}
       <iframe
         title={design.name}
-        srcDoc={buildDesignDocument(design, { products, fonts: branding.fonts, typography: branding.typography, colors: branding.colors, businessName: branding.businessName, logoUrl: branding.logoUrl, useBusinessBranding: true, mobileTypography: true, fitInventoryToContainer: true, hideScroll: true, includePaymentSpace: true })}
+        srcDoc={buildDesignDocument(design, { products, exchangeRate, fonts: branding.fonts, typography: branding.typography, colors: branding.colors, businessName: branding.businessName, logoUrl: branding.logoUrl, useBusinessBranding: true, mobileTypography: true, fitInventoryToContainer: true, hideScroll: true, includePaymentSpace: true })}
         sandbox=""
         className="block h-dvh w-full border-0"
       />

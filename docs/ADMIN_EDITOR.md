@@ -339,6 +339,21 @@ Un JSON importado sin `sampleData` usa un contexto vacío: por eso
 en la previsualización. El botón **Usar JSON de ejemplo** sí agrega datos de
 prueba para mostrar imágenes y textos de demostración.
 
+`{{product.priceLocal}}` es el equivalente opcional en Bs., calculado desde el
+precio numérico USD al renderizar inventario real con una tasa válida. Se puede
+usar como una capa de texto independiente debajo de `{{product.price}}`, con
+color, fuente y posición propios; `hideIfEmpty: true` elimina la línea del flujo
+si no hay equivalente. La autoría mantiene el metatag literal y seleccionable.
+BasicEditor y `/v/` respetan Mostrar tasa de cambio; no se guarda el monto
+convertido en el documento. Los alias `service.priceLocal` e `item.priceLocal`
+usan el mismo valor para servicios y repetidores genéricos.
+En **Vista previa** del AdminEditor se usa la misma tasa disponible del provider
+para calcular los equivalentes del inventario dummy cargado desde la categoría.
+Solo se enriquece el contexto del lienzo: volver a editar conserva la variable
+literal y ni autoguardar ni recuperar/publicar guarda esos montos calculados.
+Sin tasa válida, o con Mostrar tasa desactivado en el documento, no aparece la
+línea en Bs.
+
 Contrato previsto para el adaptador de cuenta (todavía no conectado):
 
 ```json

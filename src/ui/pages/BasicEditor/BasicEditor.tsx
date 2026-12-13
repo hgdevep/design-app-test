@@ -12,6 +12,7 @@ import { changeDesignTextFont, changeDesignTextVariant, getDesignTextFont, getDe
 import { isRecord } from '@/helpers/templateDocument'
 import { getEditableDesignImages, isSvgImage } from '@/helpers/designImages'
 import { useBasicEditorDocument } from './useBasicEditorDocument'
+import { useExchangeRate } from '@/ui/hooks/useExchangeRate'
 import { BrandColorSheet } from './BrandColorSheet'
 import { TextSettingsSheet } from './TextSettingsSheet'
 import { ImageSettingsSheet } from './ImageSettingsSheet'
@@ -39,6 +40,7 @@ type Props = {
 }
 
 export function BasicEditor({ design, business, products, inventoryItems, loadFonts, onSave, onSaveInventory, onSavePaymentMethodsVisibility, onSaveOrderRequests, onBack, onPreview, onExport }: Props) {
+  const exchangeRate = useExchangeRate()
   const [panel, setPanel] = useState<'brand' | 'text' | 'images' | 'position' | 'inventory' | 'more' | 'share' | 'settings' | 'qr' | null>(null)
   const [leaving, setLeaving] = useState(false)
   const [controlsVisible, setControlsVisible] = useState(true)
@@ -91,7 +93,7 @@ export function BasicEditor({ design, business, products, inventoryItems, loadFo
   const artwork = useMemo(() => {
     const current = { ...design, document: editor.document }
     const options = {
-      products, fonts, typography: business.visualIdentity.typography,
+      products, exchangeRate, fonts, typography: business.visualIdentity.typography,
       colors: businessColors, businessName: business.name, logoUrl: business.visualIdentity.logoUrl,
       useBusinessBranding: true,
       fitInventoryToContainer: true,
@@ -101,7 +103,7 @@ export function BasicEditor({ design, business, products, inventoryItems, loadFo
       reference: buildDesignArtwork(current, { ...options, svgIdPrefix: 'basic-reference' }),
       mobile: buildDesignArtwork(current, { ...options, ...mobileDesignArtworkOptions, svgIdPrefix: 'basic-mobile' }),
     }
-  }, [design, editor.document, products, business, businessColors, fonts])
+  }, [design, editor.document, products, exchangeRate, business, businessColors, fonts])
   const leave = async (action: () => void) => {
     setLeaving(true)
     try { await editor.flush(); action() }

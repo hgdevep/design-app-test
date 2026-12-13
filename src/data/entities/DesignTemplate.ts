@@ -17,6 +17,8 @@ export interface TemplateLayer {
   height?: number | 'auto'
   radius?: number
   text?: string
+  /** Omit an empty resolved text layer from flow, but keep it in authoring mode. */
+  hideIfEmpty?: boolean
   src?: string
   /** Solid color applied to the image alpha, including SVG artwork. */
   tint?: string
@@ -97,7 +99,7 @@ export interface TemplateDocument {
   layers: TemplateLayer[]
   inventoryLimits?: TemplateInventoryLimits
   brandOverrides?: TemplateBrandOverrides
-  /** Public order amounts show the USD/Bs. reference unless explicitly disabled. */
+  /** Artwork and public order amounts show the USD/Bs. reference unless disabled. */
   showExchangeRate?: boolean
 }
 

@@ -4,7 +4,7 @@ import { fitAdaptiveTextGroup, isAdaptiveTextGroup, type MeasureTemplateText } f
 const layerTypes = new Set(['text', 'rect', 'circle', 'image', 'repeat', 'list', 'group', 'polygon', 'line'])
 const numericFields = ['x', 'y', 'width', 'height', 'radius', 'rotation', 'scaleX', 'scaleY', 'positionOffsetX', 'positionOffsetY', 'opacity', 'fontSize', 'strokeWidth', 'cornerRadius', 'lineHeight', 'letterSpacing', 'columns', 'gap', 'rowHeight', 'limit', 'shadowBlur', 'shadowOffsetX', 'shadowOffsetY', 'contentPaddingX', 'contentPaddingY']
 const stringFields = ['id', 'name', 'text', 'src', 'tint', 'fill', 'stroke', 'fontFamily', 'fontStyle', 'fontRole', 'align', 'fit', 'source', 'shadowColor']
-const booleanFields = ['visible', 'locked', 'hasShadow', 'listening', 'isLogo', 'fitText']
+const booleanFields = ['visible', 'locked', 'hasShadow', 'listening', 'isLogo', 'fitText', 'hideIfEmpty']
 const forbiddenKeys = new Set(['__proto__', 'prototype', 'constructor'])
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -276,6 +276,8 @@ function inventoryContext(data: TemplateData): TemplateData {
     if (!isRecord(value)) return value
     const record: TemplateData = Object.fromEntries(Object.entries(value).map(([key, child]) => [key, normalize(child as TemplateValue)]))
     if (record.title === undefined && typeof record.name === 'string') record.title = record.name
+    // Optional runtime price: never show a raw metatag when no rate is available.
+    if (record.price !== undefined && record.priceLocal === undefined) record.priceLocal = ''
     const characteristics = record.characteristics ?? record.caracteristicas
     if (record.features === undefined && Array.isArray(characteristics)) {
       record.features = characteristics.map((entry) => typeof entry === 'string'
@@ -338,6 +340,7 @@ export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData
         layer.lineHeight = Math.min(layer.lineHeight ?? 1.2, 1.2)
         layer.height = 'auto'
       }
+      if (entry.type === 'text' && entry.hideIfEmpty && !options.preserveTextBindings && !layer.text?.trim()) continue
       if (entry.type === 'text' && options.measureTextHeight) {
         layer.height = Math.max(typeof layer.height === 'number' ? layer.height : 0, options.measureTextHeight(layer, availableWidth))
       }

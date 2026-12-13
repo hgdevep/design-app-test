@@ -17,6 +17,7 @@ import { BusinessMode } from '../../src/data/enums/BusinessMode'
 import { GetExchangeRate } from '../../src/data/useCases/GetExchangeRate'
 import { LocalExchangeRateRepository } from '../../src/data/repositories/local/LocalExchangeRateRepository'
 import { ExchangeRateProvider } from '../../src/ui/components/ExchangeRateProvider'
+import { ExchangeRateContext } from '../../src/ui/hooks/useExchangeRate'
 import { BasicEditor } from '../../src/ui/pages/BasicEditor/BasicEditor'
 import { parseTemplateDocument } from '../../src/helpers/templateDocument'
 import { formatOrderAmount } from '../../src/helpers/orders'
@@ -32,7 +33,13 @@ const design: Design = {
   categorySlug: 'menus', name: 'Menú de prueba', description: '', modality: 'DIGITAL', status: 'ACTIVE',
   hasInventory: true, inventoryType: 'BOTH', uniqueProductService: false, uniqueItemType: null,
   inventoryProductIds: ['product'], templateId: null,
-  document: { version: 1, width: 600, height: 900, background: '#FFFFFF', layers: [] },
+  document: { version: 1, width: 600, height: 900, background: '#FFFFFF', layers: [{
+    id: 'products', type: 'list', x: 20, y: 20, width: 560, height: 'auto', source: '{{product.productList}}', rowHeight: 120,
+    children: [
+      { id: 'product-price', type: 'text', x: 0, y: 0, width: 300, text: '{{product.price}}', fontSize: 24 },
+      { id: 'product-price-local', type: 'text', x: 0, y: 50, width: 300, text: '{{product.priceLocal}}', fontSize: 18, hideIfEmpty: true },
+    ],
+  }] },
   previewDocument: null, showPaymentMethods: true, allowOrderRequests: true, thumbnailUrl: null,
   documentMiniatures: {}, publishedAt: null, createdAt: '', updatedAt: '', stats: null,
 }
@@ -136,8 +143,13 @@ function LookupRaceFixture() {
 
 async function run() {
   localStorage.clear()
+  root.render(<ExchangeRateContext.Provider value={null}><PublicFixture /></ExchangeRateContext.Provider>)
+  await until(() => !!document.querySelector('iframe'))
+  check(!document.querySelector('iframe')!.srcdoc.includes('Bs.') && !document.querySelector('iframe')!.srcdoc.includes('{{product.priceLocal}}'), 'Arte público sin tasa no muestra Bs. ni metatags sin resolver')
   root.render(<PublicFixture />)
   await until(() => !!button('Mi pedido'))
+  await until(() => document.querySelector('iframe')!.srcdoc.includes('Bs. 4.697,75'))
+  check(true, 'Arte público muestra product.priceLocal con la tasa compartida')
   check(['Menú', 'Mi pedido', 'Pagar', 'Negocio'].every((name) => button(name)), 'Barra inferior con cuatro opciones')
   button('Negocio').click()
   await until(() => !!document.querySelector('[role="dialog"]'))
@@ -279,6 +291,8 @@ async function run() {
   await frame()
   check(!button('Mi pedido'), 'Switch desactivado oculta Mi pedido')
   root.render(<PublicFixture showExchangeRate={false} />)
+  await until(() => !document.querySelector('iframe')!.srcdoc.includes('Bs.'))
+  check(true, 'Desactivar Mostrar tasa oculta product.priceLocal del arte público')
   await until(() => !!button('Mi pedido'))
   button('Mi pedido').click()
   await until(() => !!button('Nuevo pedido'))
@@ -353,12 +367,15 @@ async function run() {
     onBack={() => {}} onPreview={() => {}} onExport={() => {}} />)
   renderEditor(design.document!, 'initial')
   await until(() => !!button('Más'))
+  check(!!document.querySelector('[aria-label="Diseño editable"]')?.textContent?.includes('Bs. 4.697,75'), 'BasicEditor muestra product.priceLocal en su SVG editable')
   button('Más').click()
   await until(() => !!button('Configuración'))
   button('Configuración').click()
   await until(() => !!byLabel('Mostrar tasa de cambio'))
   check(byLabel('Mostrar tasa de cambio').getAttribute('aria-checked') === 'true', 'Diseño existente sin opción inicia Mostrar tasa activado')
   byLabel('Mostrar tasa de cambio').click()
+  await until(() => !document.querySelector('[aria-label="Diseño editable"]')?.textContent?.includes('Bs.'))
+  check(true, 'BasicEditor oculta el precio local inmediatamente al desactivar el switch')
   await until(() => saved.at(-1)?.showExchangeRate === false)
   renderEditor(saved.at(-1)!, 'reopened')
   await until(() => !!button('Más'))
@@ -367,6 +384,7 @@ async function run() {
   button('Configuración').click()
   await until(() => !!byLabel('Mostrar tasa de cambio'))
   check(byLabel('Mostrar tasa de cambio').getAttribute('aria-checked') === 'false', 'BasicEditor autoguarda y conserva el switch al reabrir')
+  check(!document.querySelector('[aria-label="Diseño editable"]')?.textContent?.includes('Bs.'), 'BasicEditor no recupera el precio local al reabrir con el switch apagado')
   check(exchangeRequests === 1, 'Cambios de pantalla y consumidores comparten una sola petición de tasa')
   root.render(<HistoryRaceFixture />)
   await until(() => historyResolvers.length === 1)

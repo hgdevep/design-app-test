@@ -186,6 +186,26 @@ la anterior dependía de las RPC eliminadas.
 No ejecutar la baseline ni un `db push` indiscriminado. Las pruebas SQL son
 transaccionales y nunca se ejecutan contra Supabase real.
 
+## Precio local del menú — 2026-12-13
+
+`20261213000000_menu_local_price.sql` añade `{{product.priceLocal}}` como texto
+independiente debajo del precio en la plantilla Menú de comida rápida
+`01a25699-75a0-7592-b78e-970f28857b7f` y sus copias de negocio. Solo transforma la
+capa `product-price` en una columna de dos textos; conserva personalizaciones,
+marca, inventario, switch, snapshots resueltos, datos de prueba y versiones.
+Un documento que ya tenga la variable se respeta sin modificarlo. No cambia RLS,
+permisos ni funciones públicas; los helpers temporales se eliminan al terminar.
+
+Aplicada en desarrollo `retgmcesiglnprzkildb`, registrada como `20261213000000`,
+tras una simulación con ROLLBACK y verificaciones dentro de la transacción real.
+La plantilla pasó de revisión 172 a 173; se actualizaron sus dos diseños
+derivados, incluido `01a25776-e83f-7a29-b623-4855427b7dab`. No se aplicaron la
+baseline ni otras incrementales pendientes. Se comprobó el enlace público real
+con los equivalentes calculados usando la tasa local disponible.
+
+`menuLocalPrice.integration.sql` verifica conservación, idempotencia y herencia
+en diseños nuevos sobre PostgreSQL descartable.
+
 ## Pruebas sin acceso remoto
 
 ```bash

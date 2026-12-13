@@ -5,6 +5,7 @@ import type { TemplateData, TemplateDocument, TemplateLayer } from '@/data/entit
 import { expandTemplateLayers, resolveTemplateString, safeImageSource } from '@/helpers/templateDocument'
 import { templateTextContent } from '@/helpers/templateText'
 import { configureTemplateInventory } from '@/helpers/templatePublication'
+import { designPositionPatch } from '@/helpers/designPosition'
 
 function color(value: unknown, fallback = 'transparent'): string {
   return typeof value === 'string' && CSS.supports('color', value) && !value.startsWith('var(') ? value : fallback
@@ -117,16 +118,20 @@ export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPat
     },
   }), [document.layers, document.width, document.inventoryLimits, sampleData, preview, resolveMedia, fontRevision])
   const backgroundLayer = rendered.find((layer) => layer.id === 'background' && ['rect', 'image'].includes(layer.type))
-  const sourceLayers = useMemo(() => {
+  const { sourceLayers, flowLayerIds } = useMemo(() => {
     const layersById = new Map<string, TemplateLayer>()
+    const flowLayerIds = new Set<string>()
     const visit = (layers: TemplateLayer[], parentLocked = false) => {
       for (const layer of layers) {
         if (!layersById.has(layer.id)) layersById.set(layer.id, parentLocked ? { ...layer, locked: true } : layer)
-        if (layer.children) visit(layer.children, parentLocked || Boolean(layer.locked))
+        if (layer.children) {
+          if (layer.layout === 'flow') layer.children.forEach((child) => flowLayerIds.add(child.id))
+          visit(layer.children, parentLocked || Boolean(layer.locked))
+        }
       }
     }
     visit(document.layers)
-    return layersById
+    return { sourceLayers: layersById, flowLayerIds }
   }, [document.layers])
   const selected = selectedId ? sourceLayers.get(selectedId) : undefined
   useLayoutEffect(() => {
@@ -153,6 +158,11 @@ export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPat
     const selectable = sourceLayers.has(sourceId) && sourceId !== backgroundLayer?.id
     const selectedContainer = selectedLayer && entry.type === 'group'
     const textWidth = entry.type === 'text' && typeof entry.width !== 'number' ? parentWidth : undefined
+    // Flow recalculates x/y on every render. Keep manual placement separate so
+    // dragging either price remains effective after reflow, preview and reload.
+    const positionPatch = (node: Konva.Node): Partial<TemplateLayer> => flowLayerIds.has(sourceId)
+      ? designPositionPatch(sourceLayers.get(sourceId) ?? entry, node.x() - entry.x, node.y() - entry.y)
+      : { x: Math.round(node.x()), y: Math.round(node.y()) }
     const common = {
       id: entry.id, x: entry.x, y: entry.y,
       width: typeof entry.width === 'number' ? entry.width : textWidth,
@@ -170,14 +180,14 @@ export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPat
       } : undefined,
       onDragEnd: interactive ? (event: Konva.KonvaEventObject<DragEvent>) => {
         if (event.target !== event.currentTarget) return
-        onPatch(sourceId, { x: Math.round(event.currentTarget.x()), y: Math.round(event.currentTarget.y()) })
+        onPatch(sourceId, positionPatch(event.currentTarget))
       } : undefined,
       onTransformEnd: interactive ? (event: Konva.KonvaEventObject<Event>) => {
         if (event.target !== event.currentTarget) return
         event.cancelBubble = true
         const node = event.currentTarget
         onPatch(sourceId, {
-          x: Math.round(node.x()), y: Math.round(node.y()), rotation: Math.round(node.rotation()),
+          ...positionPatch(node), rotation: Math.round(node.rotation()),
           scaleX: Number(node.scaleX().toFixed(4)), scaleY: Number(node.scaleY().toFixed(4)),
         })
       } : undefined,

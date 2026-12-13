@@ -66,6 +66,10 @@ target, including gestures starting over its text; select a child in the tree
 to edit that child individually. Locked ancestors disable those interactions.
 Artwork image tint uses the existing inspector fields and a native color picker;
 fixed colors and brand-color bindings remain separate choices.
+Dragging a text inside a flow group keeps a saved translation on top of automatic
+layout, so independent price/local-price placement survives reflow and preview.
+AdminEditor preview resolves local-price text from the loaded dummy inventory
+and available exchange rate; authoring keeps the literal editable variable.
 
 Template inventory maxima use the existing numeric inspector fields under
 Configuration, labelled “vacío = sin límite”. Product and service maxima are
@@ -76,6 +80,9 @@ N are drawn when a maximum is set.
 
 In `/designs/:id/editor` and `/v/:code`, widths up to 640 px display artwork
 with text 50% larger and logos 10% larger than the JSON's reference sizes.
+Both views must use the actual font faces without synthetic bold or italic.
+The artwork SVG owns `font-synthesis: none` and `text-rendering: optimizeLegibility`,
+so standalone iframes match inline artwork even for single-weight display fonts.
 Ordinary images and backgrounds keep their original size.
 Apply the enlargement
 before expanding lists so flow and automatic heights are recalculated. Preserve
@@ -245,6 +252,14 @@ Inicio, listado privado y detalle reutilizan esa presentación, incluidos precio
 unitario y subtotal del detalle. Son referencias a la tasa disponible actual;
 no sustituyen la moneda del pedido. Sin tasa válida, no añadir líneas vacías ni
 montos ficticios. No convertir nuevamente importes VES ni otras monedas.
+
+Las plantillas compatibles muestran `{{product.priceLocal}}` debajo del precio
+original como una capa de texto independiente: permite editar posición, color y
+tipografía con los controles existentes, sin unir ambas monedas en un solo texto.
+El menú de comida rápida usa una columna vertical de precios y el equivalente al
+55% del tamaño original. En `/v/` y BasicEditor solo aparece con Mostrar tasa de
+cambio activado y una tasa válida; la capa vacía no reserva una línea. No añadir
+automáticamente precios locales a plantillas sin ese metatag.
 
 ## Export progress
 

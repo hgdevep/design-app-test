@@ -49,8 +49,19 @@ export function Fixture() {
   </>
 }
 const recoveryKey = 'design-app:admin-editor:recovery:v1'
-const previousRecovery = localStorage.getItem(recoveryKey)
-localStorage.removeItem(recoveryKey)
+const originalGet = Storage.prototype.getItem, originalSet = Storage.prototype.setItem, originalRemove = Storage.prototype.removeItem
+let reads = 0, writes = 0
+Storage.prototype.getItem = function (key) {
+  if (key === recoveryKey) { reads++; return null }
+  return originalGet.call(this, key)
+}
+Storage.prototype.setItem = function (key, value) {
+  if (key === recoveryKey) { writes++; return }
+  originalSet.call(this, key, value)
+}
+Storage.prototype.removeItem = function (key) {
+  if (key !== recoveryKey) originalRemove.call(this, key)
+}
 const root = createRoot(document.getElementById('fixture')!)
 root.render(<Fixture />)
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
@@ -91,8 +102,7 @@ async function run() {
   check(texts().includes('$5.00') && !texts().includes('{{product.priceLocal}}'), 'Sin tasa no aparece una referencia vacía ni un metatag literal')
   await new Promise((resolve) => setTimeout(resolve, 1200))
   check(saves.length === count, 'Cambiar tasa o modo de vista previa no autoguarda importes calculados')
-  const recovery = JSON.parse(localStorage.getItem(recoveryKey) ?? '{}')
-  check(!JSON.stringify(recovery.sampleData).includes('Bs.'), 'La recuperación local no congela equivalentes de la vista previa')
+  check(reads === 0 && writes === 0, 'El editor no lee ni guarda JSON de recuperación local')
   check(saves.every((input) => !JSON.stringify(input.sampleData).includes('Bs.')), 'Los datos persistidos no incluyen equivalentes calculados')
 }
 run().then(() => {
@@ -103,6 +113,7 @@ run().then(() => {
   document.documentElement.dataset.testStatus = 'failed'
 }).finally(() => {
   root.unmount()
-  if (previousRecovery === null) localStorage.removeItem(recoveryKey)
-  else localStorage.setItem(recoveryKey, previousRecovery)
+  Storage.prototype.getItem = originalGet
+  Storage.prototype.setItem = originalSet
+  Storage.prototype.removeItem = originalRemove
 })

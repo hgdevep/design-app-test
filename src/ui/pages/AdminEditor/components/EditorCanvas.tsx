@@ -6,6 +6,7 @@ import { expandTemplateLayers, resolveTemplateString, safeImageSource } from '@/
 import { templateTextContent } from '@/helpers/templateText'
 import { configureTemplateInventory } from '@/helpers/templatePublication'
 import { designPositionPatch } from '@/helpers/designPosition'
+import { isQrCodeUrl, qrGeometry, resolveQrBackgroundColor } from '@/helpers/designQrCode'
 
 function color(value: unknown, fallback = 'transparent'): string {
   return typeof value === 'string' && CSS.supports('color', value) && !value.startsWith('var(') ? value : fallback
@@ -189,6 +190,7 @@ export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPat
         onPatch(sourceId, {
           ...positionPatch(node), rotation: Math.round(node.rotation()),
           scaleX: Number(node.scaleX().toFixed(4)), scaleY: Number(node.scaleY().toFixed(4)),
+          ...(entry.type === 'qrCode' ? { scaleY: Number(node.scaleX().toFixed(4)) } : {}),
         })
       } : undefined,
     }
@@ -203,6 +205,15 @@ export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPat
       shadowOpacity: 0.25,
     }
     switch (entry.type) {
+      case 'qrCode': {
+        const qr = isQrCodeUrl(entry.src ?? '') ? qrGeometry(entry.src!) : null
+        const side = Math.min(Number(entry.width ?? 240), Number(entry.height ?? 240))
+        return <Group key={entry.id} {...common}>
+          <Rect width={side} height={side} fill={resolveQrBackgroundColor(entry.qrBackgroundColor) ?? 'transparent'} stroke="#111111" strokeWidth={qr ? 0 : 1} />
+          {qr ? <Group scaleX={side / qr.size} scaleY={side / qr.size}>{qr.runs.map((run, index) => <Rect key={index} x={run.x} y={run.y} width={run.width} height={1} fill="#000000" />)}</Group>
+            : <Text width={side} y={side / 2 - 12} text="{{design.qrCode}}" align="center" fontSize={Math.min(20, side / 12)} fill="#111111" />}
+        </Group>
+      }
       case 'rect': return <Rect key={entry.id} {...common} {...paint} cornerRadius={entry.cornerRadius ?? 0} />
       case 'circle': return <Circle key={entry.id} {...common} width={undefined} height={undefined} {...paint} radius={entry.radius ?? 100} />
       case 'polygon': return <Line key={entry.id} {...common} {...paint} points={(entry.points ?? []).flatMap((point) => point)} closed fill={color(entry.fill)} />

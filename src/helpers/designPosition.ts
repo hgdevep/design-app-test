@@ -17,7 +17,7 @@ export function getDesignPositionLayers(document: TemplateDocument): DesignPosit
       const logo = layer.isLogo === true || /\{\{\s*brand\.logo(?:Url)?\s*\}\}/.test(layer.src ?? '')
       const inventory = depth === 0 && /(?:product|service|inventory)\./.test(layer.source ?? '')
       const kind = logo ? 'Logotipo' : inventory ? 'Inventario completo' : {
-        text: 'Texto', image: 'Imagen', group: 'Grupo', list: 'Listado', repeat: 'Listado',
+        text: 'Texto', image: 'Imagen', qrCode: 'Código QR', group: 'Grupo', list: 'Listado', repeat: 'Listado',
         rect: 'Figura', circle: 'Figura', polygon: 'Figura', line: 'Línea',
       }[layer.type]
       result.push({ id: layer.id, label: layer.name || `${kind} · ${layer.id}`, depth, layer })

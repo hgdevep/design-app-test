@@ -118,7 +118,8 @@ reservada para el renderer profesional.
   archivo: Android no puede sustituir A4 horizontal por Carta vertical al generarlo.
   Cada hoja se rasteriza a los `rasterDpi` configurados (normalmente 300), desde
   SVG con imágenes y fuentes resueltas. No depende del viewport ni del DPR.
-  Es un PDF RGB de imágenes: no conserva vectores ni texto seleccionable.
+  Es un PDF RGB de imágenes: salvo QR/marcas del modo `TABLE_TENT`, no conserva
+  vectores ni texto seleccionable.
   Usa JPEG a calidad 0,98 sin reducir los ppp, evitando copias PNG/RGBA en jsPDF.
   Un fallo de fuentes/imágenes bloquea la descarga completa. La pantalla de éxito
   indica que se inició una descarga, no confirma que el sistema la haya guardado.
@@ -130,13 +131,53 @@ reservada para el renderer profesional.
   El progreso indica la etapa/hoja. **Cancelar exportación** aborta las peticiones
   y no descarga archivos parciales. No se permiten PDF simultáneos y el tiempo
   total máximo es de 2 minutos.
-- **Sangrado > 0 bloquea la descarga de impresión** hasta implementar arte de
+- **Sangrado > 0 bloquea la descarga de impresión fuera de `TABLE_TENT`** hasta implementar arte de
   sangrado y un renderer adecuado. Se permite configurar y previsualizar.
   No se certifica CMYK, PDF/X, cajas técnicas PDF, fuentes PDF incrustadas o
   resolución efectiva de los recursos originales.
 - Las formas recortan visualmente el arte; no generan una capa técnica de troquel.
 - Colecciones, hojas de fabricante (pitch exacto), impresión dúplex, cantidades,
   imposición industrial, preflight y worker de PDF profesional quedan pendientes.
+
+## Hablador triangular (`TABLE_TENT`)
+
+Una cara editable se monta al exportar como pestaña sin impresión, cara trasera
+girada 180°, base y cara frontal a 0°. Los valores de referencia de la imprenta
+(100 × 140 mm por cara, base 65 mm, pestaña 15 mm) producen un corte de
+100 × 360 mm y sangrado de 106 × 366 mm a 3 mm por lado. Este último tamaño
+**no incluye** la reserva exterior de marcas ni representa el tamaño del papel.
+Tabloide sigue siendo 279,4 × 431,8 mm. Todas las medidas son configurables según
+las capacidades de la plantilla; no se infieren por categoría.
+
+El perfil opcional `print.tableTent` guarda los valores/límites de base y pestaña
+y política de hendido. `sizes` describe una cara; `sheet.sizes` describe el papel.
+La selección efímera `tableTent` guarda medidas elegidas, hendido y repetición.
+Se rechazan moldes que no caben a 1:1 y bases que no pueden formar el triángulo.
+No hay dúplex: ambas caras se imprimen en la misma cara del pliego y se doblan.
+Los textos guía, contornos de seguridad y cotas no se imprimen.
+
+Se amplía el viewport y el fondo real al sangrado, respetando proporciones del
+arte. Las decoraciones que deban continuar fuera del corte deben tener suficiente
+arte en su documento; no se inventan píxeles ni se certifica su resolución.
+La pestaña y su reserva exterior quedan blancas. El PDF es híbrido RGB: arte
+raster a los ppp declarados y QR/marcas vectoriales. El QR dibuja solo módulos
+negros, sin fondo blanco ni margen agregado por defecto; los huecos conservan el arte que
+haya debajo. Un `qrBackgroundColor` explícito en la capa agrega un fondo sólido
+dentro de sus medidas, también vectorial en PDF; no cambia el tamaño ni los módulos.
+El diseñador elige el fondo en el sidebar y deja suficiente contraste y
+espacio libre para escanear (recomendado: cuatro módulos alrededor).
+Se exige un mínimo de 0,35 mm por módulo; se valida también zona segura,
+escala uniforme, opacidad de los módulos y recorte antes de descargar.
+
+El destino procede de `DisenosCodigosQR` y de un origen público HTTPS configurado
+en `VITE_PUBLIC_APP_URL`, no de imágenes subidas ni datos dummy. Debe seguir
+activo/digital al exportar. Confirmar PDF/X, CMYK o tintas de hendido con la
+imprenta: este modo no certifica esos estándares.
+Solo en `VITE_ENVIRONMENT=development` se permiten también QR con origen
+loopback HTTP/HTTPS, por ejemplo `http://localhost:5173`, para probar el flujo
+completo. Producción y entornos desconocidos siguen exigiendo HTTPS público.
+
+Pruebas: `npm run test:table-tents` y `/tests/browser/tableTents.html`.
 
 ## Documento paginado
 

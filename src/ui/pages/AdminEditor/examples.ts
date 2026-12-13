@@ -50,6 +50,8 @@ export const exampleDocument: TemplateDocument = {
 }
 
 export const tagCatalog = [
+  'design.qrCode',
+  'text.title', 'text.subtitle', 'text.paragraph0', 'text.paragraph1',
   'brand.name', 'brand.color0', 'brand.color1', 'brand.color2', 'brand.logo', 'brand.contactInfo',
   'brand.titleFont', 'brand.subtitleFont', 'brand.bodyFont',
   'product.name', 'product.title', 'product.price', 'product.priceLocal', 'product.image', 'product.description',
@@ -62,6 +64,7 @@ export function createEditorLayer(type: TemplateLayerType): TemplateLayer {
   const id = `${type}-${crypto.randomUUID()}`
   const base = { id, type, x: 80, y: 80, width: 320, height: 160 }
   switch (type) {
+    case 'qrCode': return { ...base, width: 240, height: 240, src: '{{design.qrCode}}' }
     case 'text': return { ...base, height: undefined, text: 'Nuevo texto', fontSize: 42, fontFamily: 'Inter', fill: '#111111' }
     case 'circle': return { id, type, x: 240, y: 240, radius: 100, fill: '{{brand.color1}}' }
     case 'image': return { ...base, height: 320, src: '{{product.image}}', fit: 'contain' }

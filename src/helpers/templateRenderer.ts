@@ -4,6 +4,7 @@ import { estimateTemplateText, templateTextContent } from './templateText.ts'
 import { configureTemplateInventory } from './templatePublication.ts'
 import { getTemplateTextRole as textRole } from './designText.ts'
 import type { BusinessFontVariant } from '../data/entities/BusinessFont.ts'
+import { isQrCodeUrl, qrSvgContent, resolveQrBackgroundColor } from './designQrCode.ts'
 
 export function escapeMarkup(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ?? character)
@@ -81,7 +82,7 @@ function bottom(layers: TemplateLayer[], width: number): number {
 }
 
 /** Safe, script-free SVG. Shared by device, thumbnails, inline and print previews. */
-export function renderTemplateDocument(input: TemplateDocument, data: TemplateData, { fontScale = 1, logoScale = 1, textScales = {}, textWeights = {}, textVariants = {}, textLineHeights = {}, textColors = {}, idPrefix = 'design', mobileResponsive = false, fitInventoryToContainer = false, canvasSize, pageLayout, compactInventoryText, includeLayerMetadata = false, alignInventoryToHeader = false }: { fontScale?: number; logoScale?: number; textScales?: Partial<Record<'title' | 'subtitle' | 'body', number>>; textWeights?: TemplateBrandOverrides['textWeights']; textVariants?: Partial<Record<'title' | 'subtitle' | 'body', Pick<BusinessFontVariant, 'weight' | 'style'>>>; textLineHeights?: TemplateBrandOverrides['textLineHeights']; textColors?: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>; idPrefix?: string; mobileResponsive?: boolean; fitInventoryToContainer?: boolean; canvasSize?: { width: number; height: number }; pageLayout?: (document: TemplateDocument) => TemplateDocument[]; compactInventoryText?: string; includeLayerMetadata?: boolean; alignInventoryToHeader?: boolean } = {}): string {
+export function renderTemplateDocument(input: TemplateDocument, data: TemplateData, { fontScale = 1, logoScale = 1, textScales = {}, textWeights = {}, textVariants = {}, textLineHeights = {}, textColors = {}, idPrefix = 'design', mobileResponsive = false, fitInventoryToContainer = false, canvasSize, pageLayout, compactInventoryText, includeLayerMetadata = false, alignInventoryToHeader = false, fixedCanvas = false, printBleed = 0 }: { fontScale?: number; logoScale?: number; textScales?: Partial<Record<'title' | 'subtitle' | 'body', number>>; textWeights?: TemplateBrandOverrides['textWeights']; textVariants?: Partial<Record<'title' | 'subtitle' | 'body', Pick<BusinessFontVariant, 'weight' | 'style'>>>; textLineHeights?: TemplateBrandOverrides['textLineHeights']; textColors?: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>; idPrefix?: string; mobileResponsive?: boolean; fitInventoryToContainer?: boolean; canvasSize?: { width: number; height: number }; pageLayout?: (document: TemplateDocument) => TemplateDocument[]; compactInventoryText?: string; includeLayerMetadata?: boolean; alignInventoryToHeader?: boolean; fixedCanvas?: boolean; printBleed?: number } = {}): string {
   const document = parseTemplateDocument(input)
   // Work only on the parsed copy, before expansion, so auto-height lists and
   // flow groups reserve space for the larger text instead of merely zooming it.
@@ -154,10 +155,10 @@ export function renderTemplateDocument(input: TemplateDocument, data: TemplateDa
   applyTemplatePositionOffsets(layers)
   const expanded = { ...document, background: resolveTemplateString(document.background, data), layers }
   const pages = pageLayout ? pageLayout(expanded) : [expanded]
-  return pages.map((page, index) => renderExpandedTemplate(page, `${idPrefix}${pageLayout ? `-page-${index}` : ''}`, textColors, Boolean(pageLayout), pageLayout ? undefined : canvasSize, mobileResponsive, includeLayerMetadata)).join('')
+  return pages.map((page, index) => renderExpandedTemplate(page, `${idPrefix}${pageLayout ? `-page-${index}` : ''}`, textColors, Boolean(pageLayout) || fixedCanvas, pageLayout ? undefined : canvasSize, mobileResponsive, includeLayerMetadata, printBleed)).join('')
 }
 
-function renderExpandedTemplate(document: TemplateDocument, idPrefix: string, textColors: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>, fixedHeight: boolean, canvasSize?: { width: number; height: number }, fitTextWidth = false, includeLayerMetadata = false): string {
+function renderExpandedTemplate(document: TemplateDocument, idPrefix: string, textColors: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>, fixedHeight: boolean, canvasSize?: { width: number; height: number }, fitTextWidth = false, includeLayerMetadata = false, printBleed = 0): string {
   const layers = document.layers
   const prefix = `clip-${idPrefix.replace(/[^a-zA-Z0-9_-]/g, '-')}`
   const contentHeight = fixedHeight ? document.height : Math.max(document.height, bottom(layers, document.width))
@@ -167,14 +168,15 @@ function renderExpandedTemplate(document: TemplateDocument, idPrefix: string, te
   // Expand only the backdrop/viewport to the destination aspect ratio. Artwork
   // stays centered at a uniform scale; no crop, stretch or transparent gutters.
   const aspect = canvasSize ? canvasSize.width / canvasSize.height : document.width / contentHeight
-  const viewportWidth = canvasSize ? Math.max(document.width, contentHeight * aspect) : document.width
-  const viewportHeight = canvasSize ? Math.max(contentHeight, document.width / aspect) : contentHeight
+  const bleed = Number.isFinite(printBleed) ? Math.max(0, printBleed) : 0
+  const viewportWidth = (canvasSize ? Math.max(document.width, contentHeight * aspect) : document.width) + 2 * bleed
+  const viewportHeight = (canvasSize ? Math.max(contentHeight, document.width / aspect) : contentHeight) + 2 * bleed
   const viewportX = (document.width - viewportWidth) / 2
   const viewportY = (contentHeight - viewportHeight) / 2
   let serial = 0
   const render = (layer: TemplateLayer, parentWidth: number): string => {
     if (layer.visible === false) return ''
-    const fullBleed = Boolean(canvasSize && layer.id === 'background' && ['rect', 'image'].includes(layer.type))
+    const fullBleed = Boolean((canvasSize || bleed) && layer.id === 'background' && ['rect', 'image'].includes(layer.type))
     const width = fullBleed ? viewportWidth : number(layer.width, parentWidth)
     const h = fullBleed ? viewportHeight : height(layer, parentWidth)
     const role = layer.type === 'text' ? textColorRole(layer) : null
@@ -184,6 +186,14 @@ function renderExpandedTemplate(document: TemplateDocument, idPrefix: string, te
     const transform = `translate(${fullBleed ? viewportX : number(layer.x)} ${fullBleed ? viewportY : number(layer.y)}) rotate(${number(layer.rotation)}) scale(${number(layer.scaleX, 1)} ${number(layer.scaleY, 1)})`
     let content = ''
     switch (layer.type) {
+      case 'qrCode': {
+        const url = layer.src ?? ''
+        const qr = isQrCodeUrl(url) ? qrSvgContent(url, layer.qrBackgroundColor) : null
+        content = qr
+          ? `<g data-qr-code="" data-qr-payload="${escapeMarkup(url)}" transform="translate(${(width - Math.min(width, h)) / 2} ${(h - Math.min(width, h)) / 2}) scale(${Math.min(width, h) / qr.size})">${qr.content}</g>`
+          : `<g data-qr-placeholder=""><rect width="${width}" height="${h}" fill="${resolveQrBackgroundColor(layer.qrBackgroundColor) ?? 'none'}" stroke="#111111"/><text x="${width / 2}" y="${h / 2}" text-anchor="middle" fill="#111111" font-size="${Math.min(width / 12, 24)}">Selecciona diseño QR</text></g>`
+        break
+      }
       case 'rect':
         content = `<rect width="${width}" height="${h}" rx="${number(layer.cornerRadius)}" fill="${fill}" ${stroke}/>`
         break

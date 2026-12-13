@@ -2,13 +2,45 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { applyCategoryInventory, applyPreviewExchangeRate, configureTemplateInventory, createPublishedTemplatePreview, validateTemplateConfiguration } from '../src/helpers/templatePublication.ts'
 import {
-  collectTemplateImageBindings, collectTemplateTags, expandTemplateLayers, fitTemplateBackground, mapTemplateLayer, moveTemplateLayer, reorderTemplateLayer, parseTemplateData,
+  collectTemplateImageBindings, collectTemplateTextBindings, collectTemplateTags, expandTemplateLayers, fitTemplateBackground, mapTemplateLayer, moveTemplateLayer, reorderTemplateLayer, parseTemplateData,
   parseTemplateDocument, repeatItems, resolveTemplateString, safeImageSource, templateValue,
 } from '../src/helpers/templateDocument.ts'
 import { renderTemplateDocument } from '../src/helpers/templateRenderer.ts'
 
 const text = (id, content = '{{product.price}}') => ({ id, type: 'text', x: 0, y: 0, text: content, fontSize: 32 })
 const doc = (layers = [text('title')]) => ({ width: 1080, height: 1920, layers })
+
+test('preview texts detect only reserved variables in text layers, including nested groups and repeat blueprints', () => {
+  const document = parseTemplateDocument(doc([
+    text('title', '{{ text.title }} / {{text.title}}'),
+    { id: 'group', type: 'group', layers: [
+      text('subtitle', '{{text.subtitle}}'),
+      text('paragraphs', '{{text.paragraph10}}\n{{ text.paragraph0 }}\n{{text.paragraph2}}'),
+      { id: 'repeat', type: 'list', source: '{{product.productList}}', itemTemplate: { layers: [
+        text('paragraph', '{{text.paragraph1}}'),
+      ] } },
+    ] },
+    text('ignore', '{{text.paragraph}} {{text.paragraph-1}} {{text.paragraph01}} {{text.paragraph2.extra}} {{brand.subtitle}}'),
+    { id: 'image', type: 'image', src: '{{text.paragraph3}}' },
+    { ...text('literal', 'Texto fijo'), name: '{{text.paragraph4}}', fill: '{{text.paragraph5}}' },
+  ]))
+  const original = structuredClone(document)
+  assert.deepEqual(collectTemplateTextBindings(document), [
+    'text.title', 'text.subtitle', 'text.paragraph0', 'text.paragraph1', 'text.paragraph2', 'text.paragraph10',
+  ])
+  assert.deepEqual(document, original)
+})
+
+test('preview text resolves flat/nested sample values without replacing variables; fixed text removes its preview slot', () => {
+  const document = parseTemplateDocument(doc([text('title', '{{text.title}}'), text('paragraph', '{{text.paragraph0}}')]))
+  const data = { 'text.title': 'Título de prueba', text: { paragraph0: 'Párrafo de prueba' } }
+  const preview = renderTemplateDocument(document, data, { preserveUnresolved: false })
+  assert.ok(preview.includes('Título de prueba') && preview.includes('Párrafo de prueba'))
+  assert.equal(document.layers.find((layer) => layer.id === 'title').text, '{{text.title}}')
+  const fixed = { ...document, layers: mapTemplateLayer(document.layers, 'title', { text: 'Título fijo' }) }
+  assert.deepEqual(collectTemplateTextBindings(fixed), ['text.paragraph0'])
+  assert.ok(renderTemplateDocument(fixed, data).includes('Título fijo'))
+})
 
 test('admin preview adds current Bs. to all inventory aliases without changing saved data or local edits', () => {
   const config = { hasInventory: true, inventoryType: 'BOTH', uniqueItemType: null }

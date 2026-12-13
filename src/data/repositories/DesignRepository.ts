@@ -25,7 +25,7 @@ export type DesignInventoryQuery = {
 export interface DesignRepository {
   saveDocument(businessId: string, designId: string, document: NonNullable<Design['document']>, documentMiniatures?: DesignDocumentMiniatures): Promise<void>
   getInventory(query: DesignInventoryQuery): Promise<Item[]>
-  createFromTemplate(businessId: string, templateId: string): Promise<Design>
+  createFromTemplate(businessId: string, templateId: string, requestId?: string): Promise<Design>
   refreshExportConfiguration(businessId: string, designId: string): Promise<Design>
   getPublishedTemplateExportConfiguration(templateId: string): Promise<TemplateExportConfiguration | null>
   getAll(businessId: string): Promise<Design[]>

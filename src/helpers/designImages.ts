@@ -1,5 +1,6 @@
 import type { TemplateData, TemplateDocument, TemplateLayer } from '../data/entities/DesignTemplate.ts'
 import { resolveTemplateString, safeImageSource } from './templateDocument.ts'
+import { isQrLayer } from './designQrCode.ts'
 
 export type EditableDesignImage = {
   id: string
@@ -20,7 +21,7 @@ export function getEditableDesignImages(document: TemplateDocument, data: Templa
   const visit = (layers: TemplateLayer[]) => {
     for (const layer of layers) {
       const source = layer.src ?? ''
-      if (layer.type === 'image' && !layer.isLogo && !/\{\{\s*brand\.(logo|logoUrl)\s*\}\}/.test(source)) {
+      if (layer.type === 'image' && !isQrLayer(layer) && !layer.isLogo && !/\{\{\s*brand\.(logo|logoUrl)\s*\}\}/.test(source)) {
         const override = document.brandOverrides?.imageOverrides?.[layer.id]
         const resolved = resolveTemplateString(source, data)
         const replaceable = /\{\{[^{}]+\}\}/.test(source)
@@ -45,7 +46,7 @@ export function getEditableDesignImages(document: TemplateDocument, data: Templa
 export function applyDesignImageOverrides(document: TemplateDocument): TemplateDocument {
   const visit = (layers: TemplateLayer[]): TemplateLayer[] => layers.map((layer) => {
     const override = document.brandOverrides?.imageOverrides?.[layer.id]
-    const updated = override && layer.type === 'image' ? {
+    const updated = override && layer.type === 'image' && !isQrLayer(layer) ? {
       ...layer,
       ...(override.url !== undefined && /\{\{[^{}]+\}\}/.test(layer.src ?? '') ? { src: override.url } : {}),
       ...(override.tint !== undefined ? { tint: override.tint } : {}),

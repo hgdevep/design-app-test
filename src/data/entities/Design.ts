@@ -1,6 +1,7 @@
 import type { PublishedTemplatePreview, TemplateDocument } from './DesignTemplate.ts'
 import type { TemplateExportConfiguration } from './TemplateExportConfiguration.ts'
 import type { BusinessFont } from './BusinessFont.ts'
+import type { DesignQrCode } from './DesignQrCode.ts'
 
 export type DesignModality = 'PHYSICAL' | 'DIGITAL' | 'BOTH'
 export type DesignInventoryType = 'PRODUCTS' | 'SERVICES' | 'BOTH'
@@ -39,6 +40,7 @@ export interface Design {
   modality: DesignModality
   status: DesignStatus
   templateId: string | null
+  qrCode?: DesignQrCode | null
   publishedTemplateExportConfiguration?: TemplateExportConfiguration | null
   document: TemplateDocument | null
   /** Resolved catalog metadata for per-design font choices; never persisted here. */

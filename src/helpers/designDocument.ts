@@ -9,6 +9,8 @@ import { escapeMarkup, renderTemplateDocument } from './templateRenderer.ts'
 import { applyDesignImageOverrides } from './designImages.ts'
 import { mergeDesignFonts, resolveDesignTextVariants } from './designText.ts'
 import type { ExchangeRate } from '../data/entities/ExchangeRate.ts'
+import { designQrUrl } from './designQrCode.ts'
+import { usesReferenceArtwork } from './designArtworkMode.ts'
 
 type DesignDocumentOptions = {
   products?: Item[]
@@ -38,6 +40,9 @@ type DesignDocumentOptions = {
   includeLayerMetadata?: boolean
   /** Share the editor's header baseline before applying saved translations. */
   alignInventoryToHeader?: boolean
+  publicOrigin?: string
+  fixedCanvas?: boolean
+  printBleed?: number
 }
 
 /** One mobile composition for BasicEditor, public devices and single-page digital output. */
@@ -111,6 +116,9 @@ export function buildDesignArtwork(design: Design, options: DesignDocumentOption
     }
   }
   data.brand = brand
+  // Reserved runtime context, never a QR URL from sampleData/image overrides.
+  for (const key of Object.keys(data)) if (key.startsWith('design.')) delete data[key]
+  data.design = { qrCode: options.preview ? 'https://example.org/v/vista-previa' : designQrUrl(design, options.publicOrigin) ?? '' }
   // Flat aliases must not override real account data.
   for (const key of Object.keys(data)) if (key.startsWith('brand.')) delete data[key]
   if (options.products !== undefined || options.useBusinessBranding) {
@@ -142,6 +150,8 @@ export function buildDesignArtwork(design: Design, options: DesignDocumentOption
       compactInventoryText: options.compactInventoryText,
       includeLayerMetadata: options.includeLayerMetadata,
       alignInventoryToHeader: options.alignInventoryToHeader,
+      fixedCanvas: options.fixedCanvas,
+      printBleed: options.printBleed,
     })
   }
   catch (error) {
@@ -164,7 +174,7 @@ export function buildDesignDocument(design: Design, options: DesignDocumentOptio
     ? backgroundValue
     : '#FFFFFF'
   const html = buildDesignArtwork(design, { ...options, svgIdPrefix: `${prefix}-reference` })
-  const responsive = options.mobileTypography && !options.preview
+  const responsive = options.mobileTypography && !options.preview && !usesReferenceArtwork(design)
   const mobileHtml = responsive ? buildDesignArtwork(design, { ...options, ...mobileDesignArtworkOptions, svgIdPrefix: `${prefix}-mobile` }) : ''
   const artwork = responsive
     ? `<div class="design-artwork-default">${html}</div><div class="design-artwork-mobile">${mobileHtml}</div>`

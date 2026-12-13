@@ -34,6 +34,36 @@ const { SupabasePaymentMethodRepository } = await import('../src/data/repositori
 const { SupabaseOrderRepository } = await import('../src/data/repositories/supabase/SupabaseOrderRepository.ts')
 hooks.deregister()
 
+test('QR rollout preserves legacy public reads only when its relation is missing, without hiding permission failures', async () => {
+  const previous = globalThis.fetch
+  const calls = []
+  const row = { id: 'legacy', codigoPublico: 'legacy-menu', negocioId: 'business', nombre: 'Menú', estado: 'ACTIVE',
+    modalidad: 'DIGITAL', tieneInventario: false, categoria: null, estadisticas: null }
+  try {
+    globalThis.fetch = async (input) => {
+      const url = new URL(input instanceof Request ? input.url : input)
+      calls.push(url)
+      if (url.searchParams.get('select').includes('DisenosCodigosQR')) {
+        return Response.json({ code: 'PGRST200', message: "Could not find a relationship with 'DisenosCodigosQR' in the schema cache" }, { status: 400 })
+      }
+      return Response.json([row])
+    }
+    const repository = new SupabaseDesignRepository(publicSupabase)
+    const result = await repository.getByPublicCode('legacy-menu')
+    assert.equal(result.id, 'legacy')
+    assert.equal(result.qrCode, null)
+    assert.equal(calls.length, 2)
+    assert.ok(calls.every((url) => url.searchParams.get('codigoPublico') === 'eq.legacy-menu'))
+    calls.length = 0
+    globalThis.fetch = async (input) => {
+      calls.push(new URL(input instanceof Request ? input.url : input))
+      return Response.json({ code: '42501', message: 'Permission denied' }, { status: 403 })
+    }
+    await assert.rejects(repository.getByPublicCode('legacy-menu'))
+    assert.equal(calls.length, 1)
+  } finally { globalThis.fetch = previous }
+})
+
 test('public design, branding, inventory, payments and metrics never inherit a private session', async () => {
   const originalFetch = globalThis.fetch
   const calls = []

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 import type { BusinessFont } from '@/data/entities/BusinessFont'
 import type { TemplateData, TemplateDocument, TemplateValue } from '@/data/entities/DesignTemplate'
-import { collectTemplateImageBindings, isRecord, templateValue } from '@/helpers/templateDocument'
+import { collectTemplateImageBindings, collectTemplateTextBindings, isRecord, templateValue } from '@/helpers/templateDocument'
 import { EditorField } from './EditorFields'
 import { FontAutocomplete } from './FontAutocomplete'
 
@@ -65,12 +65,13 @@ export function PreviewDataPanel({ data, document, onChange, fonts = [], searchF
 }) {
   const [selectedFonts, setSelectedFonts] = useState<BusinessFont[]>([])
   const imageBindings = useMemo(() => collectTemplateImageBindings(document), [document])
+  const textBindings = useMemo(() => collectTemplateTextBindings(document), [document])
   const [assetError, setAssetError] = useState('')
   const availableFonts = useMemo(() => [...(fonts.length > 0 ? fonts : fallbackFonts), ...selectedFonts], [fonts, selectedFonts])
   const findFonts = useCallback((search: string) => searchFonts
     ? searchFonts(search)
     : Promise.resolve((fonts.length ? fonts : fallbackFonts).filter((font) => font.name.toLowerCase().includes(search.toLowerCase())).slice(0, 20)), [searchFonts, fonts])
-  const [open, setOpen] = useState({ brand: true, assets: true, typography: true, inventory: true })
+  const [open, setOpen] = useState({ brand: true, texts: true, assets: true, typography: true, inventory: true })
   const productLists = arrayAt(data, 'product.productList').length > 0 ? arrayAt(data, 'product.productList') : arrayAt(data, 'product.productLists')
   const servicePath = Array.isArray(templateValue(data, 'service.serviceList')) ? 'service.serviceList' : 'service.serviceLists'
   const serviceLists = arrayAt(data, servicePath)
@@ -120,8 +121,9 @@ export function PreviewDataPanel({ data, document, onChange, fonts = [], searchF
     } catch (cause) { setAssetError(cause instanceof Error ? cause.message : 'No se pudo cargar la imagen.') }
   }
   const removeAsset = (path: string) => {
-    const next = setValue(data, path, '')
-    onChange(/^brand\.logo(?:Url)?$/.test(path) ? setValue(setValue(next, 'brand.logo', ''), 'brand.logoUrl', '') : next)
+    // Distinguish an intentional removal from a legacy draft missing its published URL.
+    const next = setValue(data, path, null)
+    onChange(/^brand\.logo(?:Url)?$/.test(path) ? setValue(setValue(next, 'brand.logo', null), 'brand.logoUrl', null) : next)
   }
   const toggle = (key: keyof typeof open) => setOpen((current) => ({ ...current, [key]: !current[key] }))
   const clearInventory = () => updateInventory({
@@ -140,16 +142,20 @@ export function PreviewDataPanel({ data, document, onChange, fonts = [], searchF
         const aliases: Record<string, string> = { color0: 'primaryColor', color1: 'secondaryColor', color2: 'textColor' }
         onChange(setValue(setValue(data, `brand.${key}`, color), `brand.${aliases[key]}`, color))
       }} />)}</div>
-      <EditorField label="Contacto" value={scalar(data, 'brand.contactInfo')} onChange={(value) => update('brand.contactInfo', value)} />
-      <EditorField label="Subtítulo" value={scalar(data, 'brand.subtitle')} onChange={(value) => update('brand.subtitle', value)} />
-      <EditorField label="Título de categoría" value={scalar(data, 'category.title')} onChange={(value) => update('category.title', value)} />
-      <EditorField label="Título principal" value={scalar(data, 'tpl.mainTitle')} onChange={(value) => update('tpl.mainTitle', value)} />
+    </PreviewSection>
+    <PreviewSection title="Textos" open={open.texts} onToggle={() => toggle('texts')}>
+      {textBindings.map((path) => <div key={path}>
+        <EditorField label={path === 'text.title' ? 'Título' : path === 'text.subtitle' ? 'Subtítulo' : `Párrafo ${path.slice('text.paragraph'.length)}`}
+          value={scalar(data, path)} multiline={path.startsWith('text.paragraph')} onChange={(value) => update(path, value)} />
+        <p className="ae-hint"><code>{`{{${path}}}`}</code></p>
+      </div>)}
+      {!textBindings.length && <p className="ae-hint">Este diseño no contiene variables text.title, text.subtitle ni text.paragraph0, text.paragraph1, etc.</p>}
     </PreviewSection>
     <PreviewSection title="Imágenes y assets" open={open.assets} onToggle={() => toggle('assets')}>
       {imageBindings.filter((path) => path !== 'brand.logo' || !imageBindings.includes('brand.logoUrl')).map((path) => <AssetField key={path} label={path.startsWith('brand.') ? 'Logo de la marca' : path.slice('assets.'.length)} path={path} data={data} onUpload={updateAsset} onRemove={removeAsset} />)}
       {!imageBindings.length && <p className="ae-hint">Esta plantilla no contiene variables de imagen assets.* ni logo de marca.</p>}
       {assetError && <p className="ae-error" role="alert">{assetError}</p>}
-      <p className="ae-hint">Las imágenes subidas se guardan como data URL dentro de los datos de prueba. Máximo 5 MB.</p>
+      <p className="ae-hint">Se usan las URLs guardadas. Al subir un archivo, la vista previa muestra la imagen local y conserva la URL anterior hasta publicar. Máximo 5 MB.</p>
     </PreviewSection>
     <PreviewSection title="Tipografías" open={open.typography} onToggle={() => toggle('typography')}>
       {(['title', 'subtitle', 'body'] as const).map((role) => <FontAutocomplete key={role}

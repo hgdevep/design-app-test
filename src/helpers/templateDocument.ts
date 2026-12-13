@@ -1,7 +1,7 @@
 import type { TemplateBrandOverrides, TemplateData, TemplateDocument, TemplateImageOverride, TemplateInventoryLimits, TemplateLayer, TemplateValue } from '../data/entities/DesignTemplate.ts'
 import { fitAdaptiveTextGroup, isAdaptiveTextGroup, type MeasureTemplateText } from './templateText.ts'
 
-const layerTypes = new Set(['text', 'rect', 'circle', 'image', 'repeat', 'list', 'group', 'polygon', 'line'])
+const layerTypes = new Set(['text', 'rect', 'circle', 'image', 'qrCode', 'repeat', 'list', 'group', 'polygon', 'line'])
 const numericFields = ['x', 'y', 'width', 'height', 'radius', 'rotation', 'scaleX', 'scaleY', 'positionOffsetX', 'positionOffsetY', 'opacity', 'fontSize', 'strokeWidth', 'cornerRadius', 'lineHeight', 'letterSpacing', 'columns', 'gap', 'rowHeight', 'limit', 'shadowBlur', 'shadowOffsetX', 'shadowOffsetY', 'contentPaddingX', 'contentPaddingY']
 const stringFields = ['id', 'name', 'text', 'src', 'tint', 'fill', 'stroke', 'fontFamily', 'fontStyle', 'fontRole', 'align', 'fit', 'source', 'shadowColor']
 const booleanFields = ['visible', 'locked', 'hasShadow', 'listening', 'isLogo', 'fitText', 'hideIfEmpty']
@@ -157,6 +157,19 @@ export function parseTemplateDocument(value: unknown): TemplateDocument {
       scopeIds.add(normalizedId)
       if (typeof raw.type !== 'string' || !layerTypes.has(raw.type)) throw new Error(`Tipo de capa no soportado en ${raw.id}.`)
       const clean = parseTemplateData({ ...raw, id: normalizedId }) as unknown as TemplateLayer
+      // Existing image slots are accepted but become reserved QR layers.
+      if (raw.type === 'qrCode' || (raw.type === 'image' && typeof raw.src === 'string' && /^\{\{\s*design\.qrCode\s*\}\}$/.test(raw.src))) {
+        clean.type = 'qrCode'
+        clean.src = '{{design.qrCode}}'
+        if (typeof raw.width !== 'number' || typeof raw.height !== 'number' || raw.width !== raw.height
+          || (raw.scaleX ?? 1) !== (raw.scaleY ?? 1)) throw new Error('El código QR debe ser cuadrado, con ancho y alto iguales y escala uniforme.')
+        delete clean.tint
+        delete clean.clipPath
+        if (raw.qrBackgroundColor !== undefined && raw.qrBackgroundColor !== ''
+          && (typeof raw.qrBackgroundColor !== 'string' || !/^#[\da-f]{6}$/i.test(raw.qrBackgroundColor))) {
+          throw new Error('El fondo del QR debe ser un color hexadecimal de seis dígitos o vacío para transparente.')
+        }
+      }
       for (const key of numericFields) {
         if (key === 'height' && raw[key] === 'auto') continue
         if (key === 'limit' && raw[key] === null) continue
@@ -324,7 +337,7 @@ export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData
         // is account data, not an editor demo asset; the final renderer will
         // resolve {{brand.logoUrl}} when the account context is available.
         const keepBinding = (options.preserveLogoBindings !== false && entry.type === 'image' && entry.isLogo === true && key === 'src')
-          || (options.preserveImageBindings === true && entry.type === 'image' && key === 'src')
+          || (options.preserveImageBindings === true && ['image', 'qrCode'].includes(entry.type) && key === 'src')
           || (options.preserveTextBindings === true && entry.type === 'text' && key === 'text')
         if (typeof value === 'string' && !['id', 'type', 'source'].includes(key) && !keepBinding) layer[key] = resolveTemplateString(value, context)
       }
@@ -474,6 +487,25 @@ export function collectTemplateImageBindings(document: TemplateDocument): string
   }
   visit(document.layers)
   return [...paths].sort()
+}
+
+/** Only reserved bindings used by text layers become preview text fields. */
+export function collectTemplateTextBindings(document: TemplateDocument): string[] {
+  const paths = new Set<string>()
+  const visit = (layers: TemplateLayer[]) => {
+    for (const layer of layers) {
+      if (layer.type === 'text') {
+        for (const match of (layer.text ?? '').matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g)) {
+          const path = match[1].trim()
+          if (/^text\.(?:title|subtitle|paragraph(?:0|[1-9]\d*))$/.test(path)) paths.add(path)
+        }
+      }
+      if (layer.children) visit(layer.children)
+    }
+  }
+  visit(document.layers)
+  const order = (path: string) => path === 'text.title' ? 0 : path === 'text.subtitle' ? 1 : 2
+  return [...paths].sort((a, b) => order(a) - order(b) || a.localeCompare(b, 'en', { numeric: true }))
 }
 
 export function mapTemplateLayer(layers: TemplateLayer[], id: string, patch: Partial<TemplateLayer>): TemplateLayer[] {

@@ -22,6 +22,10 @@ import { InventorySheet } from './InventorySheet'
 import { ShareSheet } from './ShareSheet'
 import { SettingsSheet } from './SettingsSheet'
 import { QrSheet } from './QrSheet'
+import { QrTargetSheet, type LoadQrTargets } from './QrTargetSheet'
+import { hasDesignQrCode } from '@/helpers/designQrCode'
+import { usesReferenceArtwork } from '@/helpers/designArtworkMode'
+import { FullSheetMenu } from '@/ui/components/FullSheetMenu'
 import './BasicEditor.css'
 
 type Props = {
@@ -37,11 +41,13 @@ type Props = {
   onBack: () => void
   onPreview: () => void
   onExport: () => void
+  loadQrTargets?: LoadQrTargets
+  onSaveQrTarget?: (id: string) => Promise<void>
 }
 
-export function BasicEditor({ design, business, products, inventoryItems, loadFonts, onSave, onSaveInventory, onSavePaymentMethodsVisibility, onSaveOrderRequests, onBack, onPreview, onExport }: Props) {
+export function BasicEditor({ design, business, products, inventoryItems, loadFonts, onSave, onSaveInventory, onSavePaymentMethodsVisibility, onSaveOrderRequests, onBack, onPreview, onExport, loadQrTargets, onSaveQrTarget }: Props) {
   const exchangeRate = useExchangeRate()
-  const [panel, setPanel] = useState<'brand' | 'text' | 'images' | 'position' | 'inventory' | 'more' | 'share' | 'settings' | 'qr' | null>(null)
+  const [panel, setPanel] = useState<'brand' | 'text' | 'images' | 'position' | 'inventory' | 'more' | 'share' | 'settings' | 'qr' | 'qrTarget' | 'facePreview' | null>(null)
   const [leaving, setLeaving] = useState(false)
   const [controlsVisible, setControlsVisible] = useState(true)
   const [selectedPositionId, setSelectedPositionId] = useState<string | null>(null)
@@ -101,7 +107,7 @@ export function BasicEditor({ design, business, products, inventoryItems, loadFo
     }
     return {
       reference: buildDesignArtwork(current, { ...options, svgIdPrefix: 'basic-reference' }),
-      mobile: buildDesignArtwork(current, { ...options, ...mobileDesignArtworkOptions, svgIdPrefix: 'basic-mobile' }),
+      mobile: buildDesignArtwork(current, { ...options, ...(usesReferenceArtwork(design) ? {} : mobileDesignArtworkOptions), svgIdPrefix: 'basic-mobile' }),
     }
   }, [design, editor.document, products, exchangeRate, business, businessColors, fonts])
   const leave = async (action: () => void) => {
@@ -119,7 +125,12 @@ export function BasicEditor({ design, business, products, inventoryItems, loadFo
         <button type="button" disabled={leaving} onClick={() => void leave(onBack)} aria-label="Volver al diseño" className="pointer-events-auto rounded-xl border border-border bg-paper p-3 text-ink shadow-sm disabled:opacity-50"><ArrowLeft2 size={18} weight="Outline" /></button>
         {editor.error && <button type="button" onClick={() => void editor.retry().catch(() => undefined)} className="pointer-events-auto rounded-xl border border-border bg-paper px-3 py-2 text-xs font-semibold shadow-sm">Reintentar guardado</button>}
       </header>
-      <section aria-label="Diseño editable" tabIndex={0} onClick={() => { if (panel !== 'position') setControlsVisible((visible) => !visible) }} className="be-canvas-scroll" style={{ backgroundColor: colors[0], paddingBottom: panel ? '50dvh' : undefined }}>
+      <section aria-label="Diseño editable" tabIndex={0} onClick={(event) => {
+        if (event.target instanceof Element && event.target.closest('[data-qr-code], [data-qr-placeholder]') && loadQrTargets && onSaveQrTarget && panel !== 'position') {
+          setPanel('qrTarget'); setControlsVisible(true); return
+        }
+        if (panel !== 'position') setControlsVisible((visible) => !visible)
+      }} className="be-canvas-scroll" style={{ backgroundColor: colors[0], paddingBottom: panel ? '50dvh' : undefined }}>
         <PositionArtwork document={editor.document} artwork={artwork} active={panel === 'position'} selectedId={selectedPositionId} onSelect={setSelectedPositionId} onPatch={(id, patch) => editor.change(updateLayer(editor.document, id, patch))} />
       </section>
       {editor.error && <p className="be-error" role="alert">{editor.error}</p>}
@@ -164,6 +175,11 @@ export function BasicEditor({ design, business, products, inventoryItems, loadFo
       {panel === 'inventory' && <InventorySheet design={design} items={inventoryItems} selectedItemIds={products.map((item) => item.id)} onSave={onSaveInventory} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
       {panel === 'share' && isDigital && design.publicCode && <ShareSheet url={`${window.location.origin}/v/${design.publicCode}?shared=true`} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
       {panel === 'qr' && isDigital && design.publicCode && <QrSheet url={`${window.location.origin}/v/${design.publicCode}?shared=true`} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
+      {panel === 'qrTarget' && loadQrTargets && onSaveQrTarget && <QrTargetSheet binding={design.qrCode ?? null} loadTargets={loadQrTargets}
+        onSave={async (id) => { await editor.flush(false); await onSaveQrTarget(id) }} onClose={() => setPanel(null)} />}
+      {panel === 'facePreview' && <FullSheetMenu title="Vista previa de una cara" description="El molde con ambas caras se genera al exportar el PDF." onClose={() => setPanel(null)}>
+        <div className="mt-5 min-h-0 flex-1 overflow-auto"><div dangerouslySetInnerHTML={{ __html: artwork.reference }} /></div>
+      </FullSheetMenu>}
       {panel === 'settings' && <SettingsSheet showPaymentMethods={design.showPaymentMethods === true} allowOrderRequests={design.allowOrderRequests === true} showExchangeRate={editor.document.showExchangeRate !== false} onExchangeRate={(visible) => editor.change({ ...editor.document, showExchangeRate: visible })} onPaymentMethods={onSavePaymentMethodsVisibility} onOrderRequests={onSaveOrderRequests} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
       {panel === 'more' && (
         <section role="dialog" aria-modal="false" aria-labelledby="basic-more-title" className="be-sheet be-more-sheet">
@@ -171,7 +187,8 @@ export function BasicEditor({ design, business, products, inventoryItems, loadFo
            <div className="divide-y divide-border px-5">
               {showInventory && <button type="button" onClick={() => setPanel('inventory')} className="be-more-option">Inventario <Package size={18} weight="Outline" /></button>}
               <button type="button" disabled={leaving} onClick={() => void leave(onExport)} className="be-more-option">Exportar <Export size={18} weight="Outline" /></button>
-              <button type="button" disabled={leaving || !design.publicCode} onClick={() => void leave(onPreview)} className="be-more-option">Vista previa <Eye size={18} weight="Outline" /></button>
+              {hasDesignQrCode(editor.document) && loadQrTargets && onSaveQrTarget && <button type="button" onClick={() => setPanel('qrTarget')} className="be-more-option">Diseño vinculado al QR <Qr size={18} weight="Outline" /></button>}
+               <button type="button" disabled={leaving || (!usesReferenceArtwork(design) && !design.publicCode)} onClick={() => usesReferenceArtwork(design) ? setPanel('facePreview') : void leave(onPreview)} className="be-more-option">Vista previa <Eye size={18} weight="Outline" /></button>
              {isDigital && <button type="button" disabled={leaving || !design.publicCode} onClick={() => setPanel('share')} className="be-more-option">Compartir <Share size={18} weight="Outline" /></button>}
              {isDigital && <button type="button" disabled={leaving || !design.publicCode} onClick={() => setPanel('qr')} className="be-more-option">QR <Qr size={18} weight="Outline" /></button>}
              <button type="button" onClick={() => setPanel('settings')} className="be-more-option">Configuración <Settings2 size={18} weight="Outline" /></button>

@@ -206,11 +206,71 @@ con los equivalentes calculados usando la tasa local disponible.
 `menuLocalPrice.integration.sql` verifica conservación, idempotencia y herencia
 en diseños nuevos sobre PostgreSQL descartable.
 
+## Kits de plantillas — incremental preparada (2026-12-13)
+
+`20261213120000_design_template_kits.sql` crea `KitsDisenosPlantillas` y
+`ElementosKitsDisenosPlantillas`, con PK UUIDv7, FK a plantillas, orden único
+y sin duplicados por kit. No altera tablas ni datos existentes. La RPC
+`guardarKitDisenosPlantillas` guarda cabecera y miembros en una transacción,
+rechazando menos de 2/más de 100 miembros, duplicados y plantillas inexistentes
+o eliminadas. Bloquea el kit al reemplazar su selección.
+
+Ambas tablas tienen RLS y SELECT explícito para `anon`/`authenticated`; se
+revocan también los permisos DML heredados de los defaults de Supabase. La
+escritura pública del editor se limita a esa RPC `SECURITY DEFINER`, con search
+path fijo y EXECUTE revocado a PUBLIC. **No autentica administradores:** es una
+extensión del MVP interno y no debe exponerse a Internet sin autorización real.
+No concede acceso adicional a diseños ni kits de negocios.
+
+Preparada y probada en PostgreSQL descartable; **no aplicada al remoto**.
+Aplicar solo esta incremental mediante el runner administrativo después de
+revisar el historial del entorno. No ejecutar la baseline ni `db push`
+indiscriminadamente. Desplegarla antes del frontend con Kits.
+
+`designTemplateKits.integration.sql` cubre roles anon/authenticated, RLS/ACL,
+alta/edición, orden, reutilización, errores sin datos parciales y conservación
+de las plantillas originales.
+
+## Habladores y QR vinculados — incremental preparada (2026-12-13)
+
+`20261213130000_table_tents_and_linked_qr.sql` requiere primero
+`20261213120000_design_template_kits.sql`. Añade `DisenosCodigosQR` con RLS/FK,
+procedencia/snapshot/solicitud idempotente en los kits del negocio y la regla
+QR entre miembros del kit de plantillas. No crea plantillas de habladores ni
+modifica documentos de diseños existentes.
+`Disenos.solicitudPlantillaId` y la RPC opcional
+`crearDisenoDesdePlantillaConSolicitud` dan idempotencia también a la creación
+individual desde el nuevo selector, sin reemplazar la RPC anterior.
+
+Las RPC de negocios verifican acceso explícito y solo son ejecutables por
+`authenticated`: guardar el destino manual, consultar kits disponibles y crear
+un kit completo con sus copias y QR en una transacción. No hay DML de cliente
+directo sobre QR. La RPC de configuración administrativa conserva el acceso
+anónimo del MVP por autorización explícita del usuario; **no se añade login de
+administración**. No se amplían las RLS de diseños de otros negocios.
+
+La configuración JSON añade `print.tableTent`/`TABLE_TENT`, opcionales y
+compatibles con configuraciones anteriores. Se mantiene la función validadora
+original y sus constraints dependientes, delegando sus reglas previas a una
+copia V1 y validando primero los nuevos campos.
+
+**Preparada y probada localmente; no aplicada al remoto.** Desplegar ambas
+incrementales de kits/habladores antes del frontend, tras revisar el historial
+del entorno. No ejecutar la inicial ni un `db push` indiscriminado.
+Configurar también el origen HTTPS `VITE_PUBLIC_APP_URL`; no basta con aplicar
+la migración para imprimir enlaces públicos correctos.
+
+`tableTents.integration.sql` verifica aislamiento de negocio, reglas obligatorias,
+idempotencia, copia independiente por instancia, rollback tras un fallo final,
+conservación de reglas tras editar el catálogo y validación de exportación.
+
 ## Pruebas sin acceso remoto
 
 ```bash
 npm run test:db
 npm run test:orders
+npm run test:kits
+npm run test:table-tents
 node --test tests/baselineAssets.test.mjs
 npm run build
 npm run lint

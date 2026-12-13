@@ -3,7 +3,7 @@ import type { TemplateExportConfiguration } from './TemplateExportConfiguration.
 
 export type TemplateValue = string | number | boolean | null | TemplateValue[] | { [key: string]: TemplateValue }
 export type TemplateData = { [key: string]: TemplateValue }
-export type TemplateLayerType = 'text' | 'rect' | 'circle' | 'image' | 'repeat' | 'list' | 'group' | 'polygon' | 'line'
+export type TemplateLayerType = 'text' | 'rect' | 'circle' | 'image' | 'qrCode' | 'repeat' | 'list' | 'group' | 'polygon' | 'line'
 
 /** Portable, declarative document. Never store Konva's serialized scene graph. */
 export interface TemplateLayer {
@@ -20,6 +20,8 @@ export interface TemplateLayer {
   /** Omit an empty resolved text layer from flow, but keep it in authoring mode. */
   hideIfEmpty?: boolean
   src?: string
+  /** Optional solid backing for QR only. Empty/omitted means transparent, with no margin. */
+  qrBackgroundColor?: string
   /** Solid color applied to the image alpha, including SVG artwork. */
   tint?: string
   fill?: string

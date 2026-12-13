@@ -12,8 +12,19 @@ import { parseTemplateExportConfiguration } from '@/helpers/templateExportConfig
 import type { TemplateExportConfiguration } from '@/data/entities/TemplateExportConfiguration'
 import { businessSocialUrl } from '@/helpers/businessSocialLinks'
 
-const designViewSelect = '*, categoria:CategoriasDisenos(id, slug, nombre), estadisticas:EstadisticasDisenos(*)'
-const designSelect = `${designViewSelect}, inventario:DisenosInventario(productoServicioId, orden, estado)`
+const legacyDesignViewSelect = '*, categoria:CategoriasDisenos(id, slug, nombre), estadisticas:EstadisticasDisenos(*)'
+const designViewSelect = `${legacyDesignViewSelect}, qr:DisenosCodigosQR!DisenosCodigosQR_disenoId_fkey(destinoDisenoId, bloqueadoPorKit, kitId, destino:Disenos!DisenosCodigosQR_destinoDisenoId_fkey(id, nombre, codigoPublico, modalidad, estado))`
+const inventorySelect = ', inventario:DisenosInventario(productoServicioId, orden, estado)'
+
+/** Keep legacy artwork readable during rollout; never hide QR persistence failures. */
+async function readWithQrFallback<T>(read: (selection: string) => PromiseLike<{ data: T; error: { code?: string; message: string } | null }>, inventory = false) {
+  const suffix = inventory ? inventorySelect : ''
+  const result = await read(designViewSelect + suffix)
+  if (result.error && ['PGRST200', 'PGRST205', '42P01'].includes(result.error.code ?? '') && result.error.message.includes('DisenosCodigosQR')) {
+    return read(legacyDesignViewSelect + suffix)
+  }
+  return result
+}
 
 export class SupabaseDesignRepository implements DesignRepository {
   constructor(private readonly client: SupabaseClient = supabase) {}
@@ -52,9 +63,10 @@ export class SupabaseDesignRepository implements DesignRepository {
     return loadDesignInventory(this.client, input)
   }
 
-  async createFromTemplate(businessId: string, templateId: string): Promise<Design> {
-    const { data, error } = await this.client.rpc('crearDisenoDesdePlantilla', {
+  async createFromTemplate(businessId: string, templateId: string, requestId?: string): Promise<Design> {
+    const { data, error } = await this.client.rpc(requestId ? 'crearDisenoDesdePlantillaConSolicitud' : 'crearDisenoDesdePlantilla', {
       p_negocio_id: businessId, p_plantilla_id: templateId,
+      ...(requestId ? { p_solicitud_id: requestId } : {}),
     }).single()
     if (error) throw new Error('No se pudo crear el diseño desde la plantilla publicada.', { cause: error })
     const design = await this.getById(businessId, (data as { id: string }).id)
@@ -68,50 +80,52 @@ export class SupabaseDesignRepository implements DesignRepository {
   }
 
   async getAll(businessId: string): Promise<Design[]> {
-    const { data, error } = await this.client
+    const { data, error } = await readWithQrFallback((selection) => this.client
       .from('Disenos')
-      .select(designSelect)
+      .select(selection)
       .eq('negocioId', businessId)
       .neq('estado', 'DELETED')
-      .order('fechaActualizacion', { ascending: false })
+      .order('fechaActualizacion', { ascending: false }).returns<DesignSupabaseRow[]>(), true)
 
     if (error) throw error
     return this.withDesignFonts(((data ?? []) as DesignSupabaseRow[]).map(DesignMapper.toEntity))
   }
 
   async getRecent(businessId: string, limit: number): Promise<Design[]> {
-    const { data, error } = await this.client
+    const { data, error } = await readWithQrFallback((selection) => this.client
       .from('Disenos')
-      .select(designSelect)
+      .select(selection)
       .eq('negocioId', businessId)
       .neq('estado', 'DELETED')
       .order('fechaActualizacion', { ascending: false })
-      .limit(limit)
+      .limit(limit).returns<DesignSupabaseRow[]>(), true)
 
     if (error) throw error
     return this.withDesignFonts(((data ?? []) as DesignSupabaseRow[]).map(DesignMapper.toEntity))
   }
 
   async getById(businessId: string, id: string): Promise<Design | null> {
-    const { data, error } = await this.client
+    const { data, error } = await readWithQrFallback((selection) => this.client
       .from('Disenos')
-      .select(designViewSelect)
+      .select(selection)
       .eq('negocioId', businessId)
       .eq('id', id)
       .neq('estado', 'DELETED')
-      .maybeSingle()
+      .returns<DesignSupabaseRow[]>()
+      .maybeSingle())
 
     if (error) throw error
     return data ? (await this.withDesignFonts([DesignMapper.toEntity(data as DesignSupabaseRow)]))[0] : null
   }
 
   async getByPublicCode(code: string): Promise<Design | null> {
-    const { data, error } = await this.client
+    const { data, error } = await readWithQrFallback((selection) => this.client
       .from('Disenos')
-      .select(designViewSelect)
+      .select(selection)
       .eq('codigoPublico', code)
       .eq('estado', 'ACTIVE')
-      .maybeSingle()
+      .returns<DesignSupabaseRow[]>()
+      .maybeSingle())
 
     if (error) throw error
     return data ? (await this.withDesignFonts([DesignMapper.toEntity(data as DesignSupabaseRow)]))[0] : null

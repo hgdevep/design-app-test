@@ -16,6 +16,7 @@ import { ExportPagePreview } from './ExportPagePreview'
 import { selectExportPages, getExportFitWarning } from '@/helpers/designExportDocument'
 import { getPrintSheetLayout } from '@/helpers/printImposition'
 import { canShareExportImages, downloadExportFile, shareExportImages } from '@/helpers/imageExportDelivery'
+import { tableTentGeometry } from '@/helpers/tableTentGeometry'
 
 type Props = {
   design: Design
@@ -217,7 +218,12 @@ function ConfigurationFields({ configuration: config, capabilities, onChange }: 
     pages: change.pagesPerSheet !== undefined ? config.pages : undefined,
     ...(change.composition ? { pagesPerSheet: change.composition === 'PAGINATED' ? config.pagesPerSheet : 1 as const,
       printTextLayout: config.target === 'PRINT_PDF' && change.composition === 'PAGINATED' ? config.printTextLayout ?? 'ORIGINAL' : undefined } : {}),
-    ...(change.composition === 'PAGINATED' ? { shape: 'RECTANGLE' as const } : {}) })
+    ...(change.composition === 'PAGINATED' ? { shape: 'RECTANGLE' as const } : {}),
+    ...(change.composition === 'TABLE_TENT' && capabilities.print?.tableTent ? {
+      orientation: 'ORIGINAL' as const, shape: 'RECTANGLE' as const,
+      tableTent: config.tableTent ?? { baseMm: capabilities.print.tableTent.base.value, glueTabMm: capabilities.print.tableTent.glueTab.value,
+        foldMarks: capabilities.print.tableTent.foldMarks !== 'OFF', fillSheet: false },
+    } : {}) })
   const print = capabilities.print
   if (config.target === 'SOCIAL') return <section className="mt-8">
     {capabilities.pagination?.social && <DigitalLayout value={config.composition} onChange={(composition) => update({ composition })} />}
@@ -234,19 +240,31 @@ function ConfigurationFields({ configuration: config, capabilities, onChange }: 
   const sizes = config.target === 'PRINT_PDF' ? print!.sizes : capabilities.image!.sizes
   return <section className="mt-8 grid gap-6">
     {config.target === 'PRINT_PDF' && print && <>
-      {print.layouts.length > 1 && <OptionCards label="Composición" value={config.composition} onChange={(composition) => update({ composition: composition as typeof config.composition })} options={print.layouts.map((layout) => [layout, layout === 'SINGLE_PAGE' ? 'Pieza única · un diseño en el PDF' : layout === 'PAGINATED' ? 'Documento paginado' : 'Repetible · llenar una hoja'])} />}
+      {print.layouts.length > 1 && <OptionCards label="Composición" value={config.composition} onChange={(composition) => update({ composition: composition as typeof config.composition })} options={print.layouts.map((layout) => [layout, layout === 'TABLE_TENT' ? 'Hablador triangular · dos caras iguales' : layout === 'SINGLE_PAGE' ? 'Pieza única · un diseño en el PDF' : layout === 'PAGINATED' ? 'Documento paginado' : 'Repetible · llenar una hoja'])} />}
       {config.composition === 'PAGINATED' && <div className="grid gap-3">
         <OptionCards label="Distribución del texto" value={config.printTextLayout ?? 'ORIGINAL'} onChange={(printTextLayout) => update({ printTextLayout: printTextLayout as 'COMPACT' | 'ORIGINAL' })} options={[['ORIGINAL', 'Original · conservar espacios'], ['COMPACT', 'Compacto · ahorrar papel']]} />
       </div>}
       {config.composition === 'PAGINATED' && <OptionCards label="Páginas por hoja" value={String(config.pagesPerSheet ?? 1)} onChange={(count) => update({ pagesPerSheet: Number(count) as 1 | 2 | 4 })} options={[['1', '1 página por hoja'], ['2', '2 páginas por hoja'], ['4', '4 páginas por hoja']]} />}
-      {print.orientations.length > 1 && config.width !== config.height && <OptionCards label="Orientación" value={config.orientation} onChange={(orientation) => update({ orientation: orientation as typeof config.orientation })} options={print.orientations.map((orientation) => [orientation, { ORIGINAL: 'Conservar medidas', PORTRAIT: 'Vertical', LANDSCAPE: 'Horizontal' }[orientation]])} />}
-      {config.composition !== 'PAGINATED' && print.shapes.length > 1 && <OptionCards label="Forma" value={config.shape} onChange={(shape) => update({ shape: shape as typeof config.shape })} options={print.shapes.map((shape) => [shape, { RECTANGLE: 'Rectangular', SQUARE: 'Cuadrada', CIRCLE: 'Circular', ROUNDED: 'Redondeada' }[shape]])} />}
+      {print.orientations.length > 1 && config.composition !== 'TABLE_TENT' && config.width !== config.height && <OptionCards label="Orientación" value={config.orientation} onChange={(orientation) => update({ orientation: orientation as typeof config.orientation })} options={print.orientations.map((orientation) => [orientation, { ORIGINAL: 'Conservar medidas', PORTRAIT: 'Vertical', LANDSCAPE: 'Horizontal' }[orientation]])} />}
+      {!['PAGINATED', 'TABLE_TENT'].includes(config.composition) && print.shapes.length > 1 && <OptionCards label="Forma" value={config.shape} onChange={(shape) => update({ shape: shape as typeof config.shape })} options={print.shapes.map((shape) => [shape, { RECTANGLE: 'Rectangular', SQUARE: 'Cuadrada', CIRCLE: 'Circular', ROUNDED: 'Redondeada' }[shape]])} />}
     </>}
     {config.target === 'IMAGE' && <>
       {capabilities.pagination?.image && <DigitalLayout value={config.composition} onChange={(composition) => update({ composition })} />}
       <OptionCards label="Tipo de imagen" value={config.imageFormat} onChange={(imageFormat) => update({ imageFormat: imageFormat as typeof config.imageFormat })} options={capabilities.image!.formats.map((format) => [format, format])} />
     </>}
     <SizeFields configuration={config} sizes={sizes} unit={config.target === 'PRINT_PDF' ? 'mm' : 'px'} onChange={onChange} />
+    {config.target === 'PRINT_PDF' && config.composition === 'TABLE_TENT' && print?.tableTent && config.tableTent && <>
+      <p className="text-sm leading-6 text-muted">Las medidas anteriores son de una cara. El PDF construye ambas caras iguales, base y pestaña sin impresión a escala 1:1.</p>
+      {([['base', 'baseMm', 'Base de apoyo'], ['glueTab', 'glueTabMm', 'Pestaña de pegado']] as const).map(([setting, field, label]) => <label key={field} className="grid gap-2 text-sm font-semibold">{label} (mm)
+        <input className={fieldClass} type="number" step={0.1} disabled={!print.tableTent![setting].allowCustom}
+          min={print.tableTent![setting].min} max={print.tableTent![setting].max} value={config.tableTent![field]}
+          onChange={(event) => update({ tableTent: { ...config.tableTent!, [field]: Number(event.target.value) } })} />
+      </label>)}
+      <OptionCards label="Papel de impresión" value={config.sheetSizeId} onChange={(sheetSizeId) => update({ sheetSizeId })} options={print.sheet.sizes.map((size) => [size.id, `${size.name} · ${size.width} × ${size.height} mm`])} />
+      {print.tableTent.foldMarks === 'OPTIONAL' && <label className="flex gap-3 text-sm"><input type="checkbox" checked={config.tableTent.foldMarks} onChange={(event) => update({ tableTent: { ...config.tableTent!, foldMarks: event.target.checked } })} />Incluir marcas exteriores de hendido</label>}
+      <label className="flex gap-3 text-sm"><input type="checkbox" checked={config.tableTent.fillSheet} onChange={(event) => update({ tableTent: { ...config.tableTent!, fillSheet: event.target.checked } })} />Llenar el papel con copias del hablador, sin reducir su tamaño</label>
+      <p className="text-xs leading-5 text-muted">QR y marcas vectoriales, arte a {print.rasterDpi} ppp. PDF híbrido RGB; no es una certificación PDF/X o CMYK. Si no cabe, cambia el papel o el tamaño de la cara.</p>
+    </>}
     {config.target === 'PRINT_PDF' && print && <>
       {print.cropMarks === 'OPTIONAL' && <label className="flex items-center gap-3 text-sm"><input type="checkbox" checked={config.cropMarks} onChange={(event) => update({ cropMarks: event.target.checked })} />Incluir marcas exteriores de corte</label>}
       <p className="text-sm text-muted">Sangrado: {formatMillimeters(print.bleedMm)} por lado · Zona segura: {formatMillimeters(print.safeZoneMm)} · Objetivo: {print.rasterDpi} ppp</p>
@@ -299,6 +317,15 @@ function SocialIcon({ profileId }: { profileId: string }) {
 }
 
 export function ExportSummary({ configuration: config, capabilities, pageCount }: { configuration: DesignExportConfiguration; capabilities: TemplateExportConfiguration; pageCount?: number }) {
+  if (config.target === 'PRINT_PDF' && config.composition === 'TABLE_TENT') {
+    if (!validateExportConfiguration(config, capabilities)) return <p role="alert" className="mt-8 text-sm">Revisa las medidas, base, pestaña y papel del hablador. Debe caber completo a escala 1:1.</p>
+    const g = tableTentGeometry(config, capabilities)
+    return <section className="mt-8 rounded-2xl border border-border p-5"><h3 className="font-semibold">Resumen del hablador triangular</h3>
+      <p className="mt-3 text-sm">Cara: {g.width} × {g.faceHeight} mm · Molde al corte: {g.width} × {g.height} mm</p>
+      <p className="mt-2 text-sm">Papel: {g.sheet.width} × {g.sheet.height} mm · {g.count} {g.count === 1 ? 'hablador' : 'habladores'} · Escala 1:1</p>
+      <p className="mt-2 text-xs text-muted">Base {g.base} mm · Pestaña sin impresión {g.tab} mm · Sangrado {capabilities.print!.bleedMm} mm · {config.tableTent?.foldMarks ? 'Con hendido exterior' : 'Sin marcas de hendido'}</p>
+    </section>
+  }
   const size = getExportDimensions(config)
   const count = config.target === 'PRINT_PDF' ? config.pagesPerSheet ?? 1 : 1
   const padding = config.target === 'PRINT_PDF' ? capabilities.print!.bleedMm + (config.cropMarks ? 5 : 0) : 0

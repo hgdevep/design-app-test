@@ -2,6 +2,7 @@ import type { Design } from '../data/entities/Design.ts'
 import type { DesignExportConfiguration, DesignExportOption, DesignExportTarget, SocialProfile, SocialProfileId } from '../data/entities/DesignExport.ts'
 import type { TemplateExportConfiguration } from '../data/entities/TemplateExportConfiguration.ts'
 import { parseTemplateExportConfiguration } from './templateExportConfiguration.ts'
+import { tableTentGeometry } from './tableTentGeometry.ts'
 
 /** Platform presets live here, never in individual templates. Sizes are pixels. */
 export const SOCIAL_PROFILES: SocialProfile[] = [
@@ -54,10 +55,15 @@ export function createExportConfiguration(capabilities: TemplateExportConfigurat
     version: 1, target, composition: target === 'PRINT_PDF' ? capabilities.print?.layouts[0] ?? 'SINGLE_PAGE'
       : capabilities.pagination?.[target === 'IMAGE' ? 'image' : 'social'] ? 'PAGINATED' : 'SINGLE_PAGE',
     sizeId: size?.id ?? 'CUSTOM', width: size?.width ?? sizes?.min ?? 1, height: size?.height ?? sizes?.min ?? 1,
-    orientation: capabilities.print?.orientations[0] ?? 'ORIGINAL', shape: target === 'PRINT_PDF' && capabilities.print?.layouts[0] !== 'PAGINATED' ? capabilities.print?.shapes[0] ?? 'RECTANGLE' : 'RECTANGLE',
+    orientation: target === 'PRINT_PDF' && capabilities.print?.layouts[0] === 'TABLE_TENT' ? 'ORIGINAL' : capabilities.print?.orientations[0] ?? 'ORIGINAL',
+    shape: target === 'PRINT_PDF' && !['PAGINATED', 'TABLE_TENT'].includes(capabilities.print?.layouts[0] ?? '') ? capabilities.print?.shapes[0] ?? 'RECTANGLE' : 'RECTANGLE',
     cropMarks: capabilities.print?.cropMarks === 'REQUIRED', sheetSizeId: capabilities.print?.sheet.sizes[0]?.id ?? '',
     imageFormat: capabilities.image?.formats[0] ?? 'PNG', socialProfileId: profile.id,
     ...(target === 'PRINT_PDF' && capabilities.print?.layouts[0] === 'PAGINATED' ? { printTextLayout: 'ORIGINAL' as const } : {}),
+    ...(target === 'PRINT_PDF' && capabilities.print?.tableTent ? {
+      tableTent: { baseMm: capabilities.print.tableTent.base.value, glueTabMm: capabilities.print.tableTent.glueTab.value,
+        foldMarks: capabilities.print.tableTent.foldMarks !== 'OFF', fillSheet: false },
+    } : {}),
   }
 }
 
@@ -115,6 +121,17 @@ export function validateExportConfiguration(value: unknown, capabilities: Templa
   if ((print.cropMarks === 'OFF' && config.cropMarks) || (print.cropMarks === 'REQUIRED' && !config.cropMarks)) return false
   if (['CIRCLE', 'SQUARE'].includes(config.shape) && config.width !== config.height) return false
   if (print.safeZoneMm * 2 >= Math.min(config.width, config.height)) return false
+  if (config.composition === 'TABLE_TENT') {
+    const settings = print.tableTent, tent = config.tableTent
+    if (!settings || !tent || config.orientation !== 'ORIGINAL' || config.shape !== 'RECTANGLE') return false
+    for (const [field, choice] of [[settings.base, tent.baseMm], [settings.glueTab, tent.glueTabMm]] as const) {
+      if (!Number.isFinite(choice) || choice < field.min || choice > field.max || (!field.allowCustom && choice !== field.value)) return false
+    }
+    if (typeof tent.fillSheet !== 'boolean' || typeof tent.foldMarks !== 'boolean'
+      || (settings.foldMarks === 'REQUIRED' && !tent.foldMarks) || (settings.foldMarks === 'OFF' && tent.foldMarks)
+      || tent.baseMm >= 2 * config.height) return false
+    try { const g = tableTentGeometry(config, capabilities); return g.count > 0 && g.count <= 100 } catch { return false }
+  }
   if (config.composition === 'PAGINATED') {
     const page = getExportDimensions(config)
     return Boolean(capabilities.pagination && config.shape === 'RECTANGLE'

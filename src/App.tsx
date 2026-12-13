@@ -72,7 +72,13 @@ import { DesignInventoryPage } from '@/ui/pages/DesignsPage/DesignInventoryPage'
 import { PublicDesignPage } from '@/ui/pages/PublicDesignPage/PublicDesignPage'
 import { SupabaseDesignTemplateRepository } from '@/data/repositories/supabase/SupabaseDesignTemplateRepository'
 import { ManageDesignTemplates } from '@/data/useCases/ManageDesignTemplates'
-import { publicSupabase } from '@/data/config/supabase/SupabaseConfig'
+import { ManageDesignTemplateKits } from '@/data/useCases/ManageDesignTemplateKits'
+import { SupabaseDesignTemplateKitRepository } from '@/data/repositories/supabase/SupabaseDesignTemplateKitRepository'
+import { SupabaseDesignQrRepository } from '@/data/repositories/supabase/SupabaseDesignQrRepository'
+import { ManageDesignQr } from '@/data/useCases/ManageDesignQr'
+import { CreateDesignKitFromTemplate } from '@/data/useCases/CreateDesignKitFromTemplate'
+import { CreateDesignFromTemplate } from '@/data/useCases/CreateDesignFromTemplate'
+import { publicSupabase, supabase } from '@/data/config/supabase/SupabaseConfig'
 import { SupabaseOrderRepository } from '@/data/repositories/supabase/SupabaseOrderRepository'
 import { ManageOrders } from '@/data/useCases/ManageOrders'
 import { SaveDesignOrderRequests } from '@/data/useCases/SaveDesignOrderRequests'
@@ -87,6 +93,10 @@ import { DevelopmentExchangeRateRepository } from '@/data/repositories/local/Dev
 
 const AdminEditor = lazy(() => import('@/ui/pages/AdminEditor'))
 const manageDesignTemplates = new ManageDesignTemplates(new SupabaseDesignTemplateRepository())
+const manageDesignTemplateKits = new ManageDesignTemplateKits(new SupabaseDesignTemplateKitRepository(supabase))
+const manageDesignQr = new ManageDesignQr(new SupabaseDesignQrRepository(supabase))
+const loadAvailableKitTemplates = () => manageDesignTemplateKits.getAvailable()
+const loadPublishedDesignTemplates = () => manageDesignTemplates.getPublished()
 const environment = import.meta.env.VITE_ENVIRONMENT === 'development' ? 'development' : 'production'
 const exchangeRateSource = environment === 'development' ? new DevelopmentExchangeRateRepository() : new ApiExchangeRateRepository()
 const getExchangeRate = new GetExchangeRate(new LocalExchangeRateRepository(exchangeRateSource, () => window.localStorage, Date.now, environment))
@@ -115,6 +125,7 @@ const deleteItem = new DeleteItem(itemRepository)
 const getItemCategories = new GetItemCategories(itemRepository)
 const addItemImages = new AddItemImages(itemRepository)
 const designRepository = new SupabaseDesignRepository()
+const createDesignFromTemplate = new CreateDesignFromTemplate(designRepository)
 const publicDesignRepository = new SupabaseDesignRepository(publicSupabase)
 const getPublicDesignInventory = new GetDesignInventory(publicDesignRepository)
 const getPublicPaymentMethods = new GetPaymentMethods(new SupabasePaymentMethodRepository(publicSupabase))
@@ -129,6 +140,7 @@ const saveDesignDocument = new SaveDesignDocument(designRepository)
 const getRecentDesigns = new GetRecentDesigns(designRepository)
 const designKitRepository = new SupabaseDesignKitRepository()
 const getDesignKits = new GetDesignKits(designKitRepository)
+const createDesignKit = new CreateDesignKitFromTemplate(designKitRepository)
 const fontRepository = new SupabaseFontRepository()
 const searchAdminFonts = (search: string) => fontRepository.getCatalog(search)
 const getBusinessFontPage = new GetBusinessFontPage(fontRepository)
@@ -316,6 +328,7 @@ function AppRoutes() {
     },
   )
   const viewedDesign = viewedDesignFetch.data?.id === currentDesignId ? viewedDesignFetch.data : null
+  const loadQrTargets = useCallback((search: string, page: number) => manageDesignQr.getTargets(businessProfile?.id ?? '', currentDesignId ?? '', search, page), [businessProfile?.id, currentDesignId])
   const viewedInventoryFetch = useFetch(
     async () => ({ designId: viewedDesign?.id, items: await getDesignInventory.execute(viewedDesign) }),
     {
@@ -409,7 +422,7 @@ function AppRoutes() {
     if (session && isAuthRoute) navigate(RoutePath.Home)
   }, [isAuthLoading, path, session, isPublicDesignPath, isAdminEditorPath])
 
-  if (isAdminEditorPath) return <Suspense fallback={<SplashScreen />}><AdminEditor templates={manageDesignTemplates} searchFonts={searchAdminFonts} /></Suspense>
+  if (isAdminEditorPath) return <Suspense fallback={<SplashScreen />}><AdminEditor templates={manageDesignTemplates} kits={manageDesignTemplateKits} searchFonts={searchAdminFonts} /></Suspense>
 
   if (isPublicDesignPath) {
     if (publicDesignFetch.error) return <DataError title="No se pudo cargar el diseño" message={publicDesignFetch.error.message} />
@@ -544,7 +557,12 @@ function AppRoutes() {
         {path === RoutePath.SignIn && <SignInPage onBack={() => navigate(RoutePath.SignStart)} onCheckEmail={handleCheckEmail} onSubmit={handleSignIn} />}
        {path === RoutePath.SignUp && <SignUpPage onBack={() => navigate(RoutePath.SignStart)} onCheckEmail={handleCheckEmail} onSubmit={handleSignUp} />}
         {path === RoutePath.Designs && <DesignsHubPage onBack={() => navigate(RoutePath.Home)} onOpenIndividuals={() => navigate(RoutePath.IndividualDesigns)} onOpenKits={() => navigate(RoutePath.Kits)} />}
-          {path === RoutePath.IndividualDesigns && designsFetch.data && businessProfile && <DesignsPage designs={designsFetch.data} fonts={businessProfile.availableFonts} typography={businessProfile.visualIdentity.typography} colors={[...businessProfile.visualIdentity.colors].sort((left, right) => left.order - right.order).map((color) => color.value)} onBack={() => navigate(RoutePath.Designs)} onOpenDesign={(id) => navigate(`/designs/${id}` as RoutePath)} />}
+           {path === RoutePath.IndividualDesigns && designsFetch.data && businessProfile && <DesignsPage designs={designsFetch.data} fonts={businessProfile.availableFonts} typography={businessProfile.visualIdentity.typography} colors={[...businessProfile.visualIdentity.colors].sort((left, right) => left.order - right.order).map((color) => color.value)}
+             loadTemplates={loadPublishedDesignTemplates} onCreate={async (id, requestId) => {
+               const created = await createDesignFromTemplate.execute(businessProfile.id, id, requestId)
+               designsFetch.refetch(); recentDesignsFetch.refetch()
+               navigate(`/designs/${created.id}/editor` as RoutePath)
+             }} onBack={() => navigate(RoutePath.Designs)} onOpenDesign={(id) => navigate(`/designs/${id}` as RoutePath)} />}
              {path === RoutePath.Design && currentDesign && businessProfile && <DesignDetailPage design={currentDesign} singleItem={currentDesignSingleItem} fonts={businessProfile.availableFonts} typography={businessProfile.visualIdentity.typography} colors={[...businessProfile.visualIdentity.colors].sort((left, right) => left.order - right.order).map((color) => color.value)} onBack={() => navigate(RoutePath.IndividualDesigns)} onView={() => navigate(`/designs/${currentDesign.id}/editor` as RoutePath)} onExport={() => navigate(`/designs/${currentDesign.id}/export` as RoutePath)} onOpenItem={(id) => navigate(`/manage/inventory/item/${id}` as RoutePath)} onDelete={() => designRepository.delete(currentDesign.id, businessProfile.id)} />}
            {path === RoutePath.DesignInventory && currentDesign && businessProfile && itemsFetch.data && <DesignInventoryPage design={currentDesign} items={itemsFetch.data} onBack={() => navigate(`/designs/${currentDesign.id}` as RoutePath)} onSave={async (items) => {
               await designRepository.saveInventory(currentDesign.id, businessProfile.id, items)
@@ -554,7 +572,14 @@ function AppRoutes() {
                ? { ...design, hasInventory: items.length > 0, inventoryProductIds: items.map((item) => item.id) }
                : design))
            }} />}
-             {isBasicEditorPath && currentDesign?.document && businessProfile && <BasicEditor key={currentDesign.id} design={{ ...currentDesign, document: currentDesign.document }} business={businessProfile} products={currentDesignItems} inventoryItems={itemsFetch.data ?? []} loadFonts={loadBusinessFonts}
+              {isBasicEditorPath && currentDesign?.document && businessProfile && <BasicEditor key={currentDesign.id} design={{ ...currentDesign, document: currentDesign.document }} business={businessProfile} products={currentDesignItems} inventoryItems={itemsFetch.data ?? []} loadFonts={loadBusinessFonts}
+               loadQrTargets={loadQrTargets} onSaveQrTarget={async (id) => {
+                 await manageDesignQr.saveTarget(businessProfile.id, currentDesign.id, id)
+                 const updated = await getDesign.execute(businessProfile.id, currentDesign.id)
+                 if (!updated) throw new Error('No se pudo cargar el diseño actualizado.')
+                 viewedDesignFetch.setData(updated)
+                 designsFetch.refetch(); recentDesignsFetch.refetch()
+               }}
               onBack={() => navigate(`/designs/${currentDesign.id}` as RoutePath)}
               onExport={() => navigate(`/designs/${currentDesign.id}/export` as RoutePath)}
               onPreview={() => navigate(`/v/${currentDesign.publicCode}` as RoutePath)}
@@ -587,8 +612,13 @@ function AppRoutes() {
               {path === RoutePath.DesignExport && currentDesign && exportDesign && businessProfile && exportBranding && <DesignExportPage key={`${currentDesign.id}:${currentDesign.updatedAt}`} design={exportDesign} isLoadingConfiguration={exportConfigurationFetch.isLoading} configurationError={exportConfigurationFetch.error} onRetryConfiguration={exportConfigurationFetch.refetch} products={currentDesignItems} branding={exportBranding} onBack={() => navigate(`/designs/${currentDesign.id}` as RoutePath)} onViewPreview={(configuration) => { saveDesignExportConfiguration(currentDesign.id, configuration); navigate(`/designs/${currentDesign.id}/export/preview` as RoutePath) }} onExportComplete={(configuration) => { saveDesignExportConfiguration(currentDesign.id, configuration); navigate(`/designs/${currentDesign.id}/export/success` as RoutePath) }} />}
               {path === RoutePath.DesignExportPreview && currentDesign && exportDesign && exportBranding && <DesignExportPreviewPage design={exportDesign} isLoadingConfiguration={exportConfigurationFetch.isLoading} configurationError={exportConfigurationFetch.error} onRetryConfiguration={exportConfigurationFetch.refetch} products={currentDesignItems} branding={exportBranding} configuration={loadDesignExportConfiguration(currentDesign.id)} onBack={() => navigate(`/designs/${currentDesign.id}/export?step=2` as RoutePath)} />}
             {path === RoutePath.DesignExportSuccess && currentDesign && <DesignExportSuccessPage designName={currentDesign.name} isImage={loadDesignExportConfiguration(currentDesign.id)?.target !== 'PRINT_PDF'} isPaginatedImage={loadDesignExportConfiguration(currentDesign.id)?.target !== 'PRINT_PDF' && loadDesignExportConfiguration(currentDesign.id)?.composition === 'PAGINATED'} onViewDesign={() => navigate(`/designs/${currentDesign.id}` as RoutePath)} />}
-        {path === RoutePath.Kits && kitsFetch.data && <KitsPage kits={kitsFetch.data} onBack={() => navigate(RoutePath.Designs)} onOpenKit={(id) => navigate(`/designs/kits/${id}` as RoutePath)} />}
-        {path === RoutePath.Kit && currentKit && <KitDetailPage kit={currentKit} onBack={() => navigate(RoutePath.Kits)} />}
+         {path === RoutePath.Kits && kitsFetch.data && businessProfile && <KitsPage kits={kitsFetch.data} loadTemplates={loadAvailableKitTemplates}
+           onCreate={async (id, requestId) => {
+             const kitId = await createDesignKit.execute(businessProfile.id, id, requestId)
+             kitsFetch.setData(await getDesignKits.execute(businessProfile.id)); designsFetch.refetch(); recentDesignsFetch.refetch()
+             navigate(`/designs/kits/${kitId}` as RoutePath)
+           }} onBack={() => navigate(RoutePath.Designs)} onOpenKit={(id) => navigate(`/designs/kits/${id}` as RoutePath)} />}
+         {path === RoutePath.Kit && currentKit && <KitDetailPage kit={currentKit} onBack={() => navigate(RoutePath.Kits)} onOpenDesign={(id) => navigate(`/designs/${id}/editor` as RoutePath)} />}
        {path === RoutePath.Inventory && itemsFetch.error ? <DataError message={itemsFetch.error.message} /> : path === RoutePath.Inventory && itemsFetch.data && <InventoryPage items={itemsFetch.data} onBack={() => navigate(RoutePath.Home)} onAdd={() => navigate(RoutePath.InventoryAdd)} onOpenItem={(id) => navigate(`/manage/inventory/item/${id}` as RoutePath)} />}
        {path === RoutePath.InventoryAdd && categoriesFetch.data && <AddInventoryPage categories={categoriesFetch.data} onBack={() => navigate(RoutePath.Inventory)} onSave={handleCreateItem} />}
        {path === RoutePath.InventoryItem && itemFetch.error ? <DataError message={itemFetch.error.message} /> : path === RoutePath.InventoryItem && itemFetch.data && <InventoryItemPage item={itemFetch.data} onBack={() => navigate(RoutePath.Inventory)} onDelete={handleDeleteItem} onEdit={(section) => navigate(`/manage/inventory/item/${currentItemId}/edit/${section}` as RoutePath)} />}

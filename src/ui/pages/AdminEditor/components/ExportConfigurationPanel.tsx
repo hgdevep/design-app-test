@@ -1,6 +1,6 @@
 import type { ExportSize, ExportSizeOptions, TemplateExportConfiguration } from '@/data/entities/TemplateExportConfiguration'
 import type { TemplateDocument } from '@/data/entities/DesignTemplate'
-import { createImageConfiguration, createPrintConfiguration, PAPER_SIZES } from '@/helpers/templateExportConfiguration'
+import { createImageConfiguration, createPrintConfiguration, createTableTentConfiguration, PAPER_SIZES } from '@/helpers/templateExportConfiguration'
 import { EditorField } from './EditorFields'
 
 export function ExportConfigurationPanel({ value, onChange, document }: {
@@ -16,8 +16,31 @@ export function ExportConfigurationPanel({ value, onChange, document }: {
     <p className="ae-hint">Define salidas permitidas, no categorías. El primer valor de cada lista es el predeterminado. Se aplican al publicar; los diseños existentes conservan su copia hasta actualizarla expresamente.</p>
     <label className="ae-check"><input type="checkbox" checked={Boolean(print)} onChange={(event) => onChange({ ...value, print: event.target.checked ? createPrintConfiguration() : null })} />Imprimible (PDF)</label>
     {print && <div className="ae-export-group">
+      <label className="ae-check"><input type="checkbox" checked={Boolean(print.tableTent)} onChange={(event) => {
+        if (event.target.checked) patchPrint({
+          tableTent: createTableTentConfiguration(), layouts: ['TABLE_TENT'], orientations: ['ORIGINAL'], shapes: ['RECTANGLE'],
+          sizes: { presets: [{ id: 'TENT_100_140', name: 'Cara 100 × 140', width: 100, height: 140 }], min: 10, max: 500, allowCustom: true },
+          bleedMm: 3, safeZoneMm: 5, cropMarks: 'REQUIRED',
+          sheet: { sizes: [structuredClone(PAPER_SIZES.find((size) => size.id === 'TABLOID')!)], marginMm: 5, gapMm: 3 },
+        })
+        else { const { tableTent: _removed, ...rest } = print; onChange({ ...value, print: { ...rest, layouts: print.layouts.filter((layout) => layout !== 'TABLE_TENT').length ? print.layouts.filter((layout) => layout !== 'TABLE_TENT') : ['SINGLE_PAGE'] } }) }
+      }} />Hablador triangular · editar una sola cara</label>
+      {print.tableTent && <>
+        <p className="ae-hint">El PDF monta la misma cara a 0° y 180°, añade base, reserva de pegado y marcas exteriores. Las medidas siguientes son de la cara, no del molde ni del papel.</p>
+        {(['base', 'glueTab'] as const).map((key) => <div key={key}>
+          <h4>{key === 'base' ? 'Base de apoyo' : 'Pestaña sin impresión'}</h4>
+          <EditorField label="Medida predeterminada (mm)" type="number" min={print.tableTent![key].min} max={print.tableTent![key].max} value={print.tableTent![key].value}
+            onChange={(number) => patchPrint({ tableTent: { ...print.tableTent!, [key]: { ...print.tableTent![key], value: Number(number) } } })} />
+          <label className="ae-check"><input type="checkbox" checked={print.tableTent![key].allowCustom} onChange={(event) => patchPrint({ tableTent: { ...print.tableTent!, [key]: { ...print.tableTent![key], allowCustom: event.target.checked } } })} />El negocio puede cambiar esta medida al exportar</label>
+          <div className="ae-grid-two">{(['min', 'max'] as const).map((bound) => <EditorField key={bound} label={`${bound === 'min' ? 'Mínimo' : 'Máximo'} (mm)`} type="number" min={1} max={500} value={print.tableTent![key][bound]}
+            onChange={(number) => patchPrint({ tableTent: { ...print.tableTent!, [key]: { ...print.tableTent![key], [bound]: Number(number) } } })} />)}</div>
+        </div>)}
+        <label className="ae-field"><span>Marcas exteriores de hendido</span><select value={print.tableTent.foldMarks} onChange={(event) => patchPrint({ tableTent: { ...print.tableTent!, foldMarks: event.target.value as typeof print.cropMarks } })}>
+          <option value="OFF">No incluir</option><option value="OPTIONAL">El negocio elige</option><option value="REQUIRED">Incluir siempre</option>
+        </select></label>
+      </>}
       <h4>Composición permitida</h4>
-      <Checks values={print.layouts} choices={[['SINGLE_PAGE', 'Pieza única · un diseño completo'], ['REPEATED_GRID', 'Hoja repetible · varias copias'], ...(value.pagination ? [['PAGINATED', 'Documento paginado'] as ['PAGINATED', string]] : [])]} onChange={(layouts) => patchPrint({ layouts })} />
+      <Checks values={print.layouts} choices={[['SINGLE_PAGE', 'Pieza única · un diseño completo'], ['REPEATED_GRID', 'Hoja repetible · varias copias'], ...(print.tableTent ? [['TABLE_TENT', 'Molde triangular del hablador'] as ['TABLE_TENT', string]] : []), ...(value.pagination ? [['PAGINATED', 'Documento paginado'] as ['PAGINATED', string]] : [])]} onChange={(layouts) => patchPrint({ layouts })} />
       <SizeOptions label="Tamaños terminados de la pieza" unit="mm" value={print.sizes} onChange={(sizes) => patchPrint({ sizes })} paper />
       <h4>Orientaciones permitidas</h4>
       <Checks values={print.orientations} choices={[['ORIGINAL', 'Conservar medidas · sin orientación'], ['PORTRAIT', 'Vertical'], ['LANDSCAPE', 'Horizontal']]} onChange={(orientations) => patchPrint({ orientations })} />
@@ -33,8 +56,8 @@ export function ExportConfigurationPanel({ value, onChange, document }: {
         <EditorField label="Zona segura (mm)" type="number" min={0} max={50} step={0.5} value={print.safeZoneMm} onChange={(number) => patchPrint({ safeZoneMm: Number(number) })} />
       </div>
       <EditorField label="Resolución objetivo (ppp)" type="number" min={72} max={1200} value={print.rasterDpi} onChange={(number) => patchPrint({ rasterDpi: Number(number) })} />
-      <p className="ae-hint">Estos requisitos se guardan. El motor actual del navegador no certifica PDF/X, CMYK, resolución efectiva ni genera arte fuera del corte. Con sangrado mayor que cero, la descarga queda bloqueada hasta disponer de ese motor.</p>
-      {print.layouts.includes('REPEATED_GRID') && <>
+      <p className="ae-hint">{print.tableTent ? 'El molde triangular genera sangrado real del fondo y conserva QR/marcas como vectores en un PDF híbrido RGB. No certifica PDF/X ni CMYK. Revisa el archivo con tu imprenta.' : 'Estos requisitos se guardan. El motor actual no certifica PDF/X ni CMYK. Fuera del molde triangular, las salidas con sangrado mayor que cero continúan bloqueadas.'}</p>
+      {(print.layouts.includes('REPEATED_GRID') || print.tableTent) && <>
         <h4>Hoja de repetición (distinta de la pieza)</h4>
         <SizeList value={print.sheet.sizes} unit="mm" paper onChange={(sizes) => patchPrint({ sheet: { ...print.sheet, sizes } })} />
         <div className="ae-grid-two">

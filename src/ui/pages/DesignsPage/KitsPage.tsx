@@ -2,9 +2,12 @@ import { useState } from 'react'
 import { ArrowLeft2, ArrowRight, Box, FileText } from 'reicon-react'
 import type { DesignKit } from '@/data/entities/DesignKit'
 import type { DesignModality, DesignStatus } from '@/data/entities/Design'
+import type { DesignTemplateKit } from '@/data/entities/DesignTemplateKit'
+import { CreateKitSheet } from './CreateKitSheet'
 
-export function KitsPage({ kits, onBack, onOpenKit }: { kits: DesignKit[]; onBack: () => void; onOpenKit: (id: string) => void }) {
+export function KitsPage({ kits, onBack, onOpenKit, loadTemplates, onCreate }: { kits: DesignKit[]; onBack: () => void; onOpenKit: (id: string) => void; loadTemplates?: () => Promise<DesignTemplateKit[]>; onCreate?: (id: string, requestId: string) => Promise<void> }) {
   const [isExiting, setIsExiting] = useState(false)
+  const [creating, setCreating] = useState(false)
 
   const handleBack = () => {
     setIsExiting(true)
@@ -21,6 +24,8 @@ export function KitsPage({ kits, onBack, onOpenKit }: { kits: DesignKit[]; onBac
           <h1 className="text-2xl font-bold tracking-[-0.04em] sm:text-3xl">Kits</h1>
         </header>
         <p className="mt-5 text-sm leading-6 text-muted">Conjuntos de piezas que forman una solución completa para tu negocio.</p>
+        {loadTemplates && onCreate && <button type="button" onClick={() => setCreating(true)} className="mt-5 rounded-xl bg-ink px-5 py-3 text-sm font-semibold text-paper">Crear kit</button>}
+        {creating && loadTemplates && onCreate && <CreateKitSheet load={loadTemplates} onCreate={onCreate} onClose={() => setCreating(false)} />}
         {kits.length > 0 ? (
           <div className="mt-7 divide-y divide-border border-y border-border">
             {kits.map((kit) => (
@@ -53,7 +58,7 @@ export function KitsPage({ kits, onBack, onOpenKit }: { kits: DesignKit[]; onBac
   )
 }
 
-export function KitDetailPage({ kit, onBack }: { kit: DesignKit; onBack: () => void }) {
+export function KitDetailPage({ kit, onBack, onOpenDesign }: { kit: DesignKit; onBack: () => void; onOpenDesign?: (id: string) => void }) {
   const [isExiting, setIsExiting] = useState(false)
 
   const handleBack = () => {
@@ -89,6 +94,7 @@ export function KitDetailPage({ kit, onBack }: { kit: DesignKit; onBack: () => v
                   <p className="mt-1 text-xs text-muted">{item.categoryName} · {modalityLabel(item.modality)}</p>
                 </div>
                 <span className={`shrink-0 text-xs font-semibold ${item.required ? 'text-ink' : 'text-muted'}`}>{item.required ? 'Incluido' : 'Opcional'}</span>
+                {onOpenDesign && <button type="button" className="rounded-xl border border-border px-3 py-2 text-sm" onClick={() => onOpenDesign(item.designId)}>Editar</button>}
               </div>
             ))}
           </div>

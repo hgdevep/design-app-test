@@ -3,6 +3,7 @@ import { parseTemplateDocument, resolveTemplateString } from '@/helpers/template
 import { isAdaptiveTextGroup, supportsTextFit } from '@/helpers/templateText'
 import { EditorField, JsonField } from './EditorFields'
 import { tagCatalog } from '../examples'
+import { resolveQrBackgroundColor } from '@/helpers/designQrCode'
 
 export function LayerInspector({ layer, document, sampleData, onPatch, onDelete, onDuplicate, onAlign, onImageUpload }: {
   layer: TemplateLayer; document: TemplateDocument
@@ -14,6 +15,7 @@ export function LayerInspector({ layer, document, sampleData, onPatch, onDelete,
 }) {
   const field = (key: keyof TemplateLayer, label: string, fallback = 0, min?: number, max?: number) => <EditorField key={key} label={label} type="number" value={Number(layer[key] ?? fallback)} min={min} max={max} step={key === 'opacity' || key === 'lineHeight' || key === 'scaleX' || key === 'scaleY' ? 0.1 : 1} onChange={(value) => onPatch({ [key]: key === 'columns' || key === 'limit' ? Math.round(Number(value)) : Number(value) })} />
   const resolvedTint = resolveTemplateString(layer.tint ?? '', sampleData)
+  const qrBackground = resolveQrBackgroundColor(layer.qrBackgroundColor)
   return <>
     <section className="ae-section">
       <div className="ae-section-title"><h2>Propiedades</h2><span className="ae-badge">{layer.type}</span></div>
@@ -28,9 +30,12 @@ export function LayerInspector({ layer, document, sampleData, onPatch, onDelete,
       <section className="ae-section">
         <h3>Transformación</h3>
         <div className="ae-grid-two">{field('x', 'X')}{field('y', 'Y')}
-          {layer.type === 'circle' ? field('radius', 'Radio', 100, 1) : <>{field('width', 'Ancho', 320, 1)}{field('height', 'Alto', 160, 1)}</>}
+          {layer.type === 'circle' ? field('radius', 'Radio', 100, 1) : layer.type === 'qrCode'
+            ? <EditorField label="Lado QR (px)" type="number" value={Number(layer.width ?? 240)} min={1} onChange={(value) => onPatch({ width: Number(value), height: Number(value) })} />
+            : <>{field('width', 'Ancho', 320, 1)}{field('height', 'Alto', 160, 1)}</>}
           {field('rotation', 'Rotación (°)')}{field('opacity', 'Opacidad (0–1)', 1, 0, 1)}
-          {field('scaleX', 'Escala X', 1, 0.001)}{field('scaleY', 'Escala Y', 1, 0.001)}
+          {layer.type === 'qrCode' ? <EditorField label="Escala QR" type="number" min={0.001} value={Number(layer.scaleX ?? 1)} onChange={(value) => onPatch({ scaleX: Number(value), scaleY: Number(value) })} />
+            : <>{field('scaleX', 'Escala X', 1, 0.001)}{field('scaleY', 'Escala Y', 1, 0.001)}</>}
         </div>
         <h3>Alinear al lienzo</h3><div className="ae-grid-three">
           {(['left', 'center', 'right', 'top', 'middle', 'bottom'] as const).map((align, index) => <button key={align} onClick={() => onAlign(align)}>{['Izquierda', 'Centro H', 'Derecha', 'Arriba', 'Centro V', 'Abajo'][index]}</button>)}
@@ -72,7 +77,16 @@ export function LayerInspector({ layer, document, sampleData, onPatch, onDelete,
         <EditorField label="Máximo de esta capa (vacío = sin límite)" type="number" value={layer.limit ?? ''} min={1} max={1000} step={1} allowEmpty integer onChange={(value) => onPatch({ limit: value ? Number(value) : null })} />
         <p className="ae-hint">Cada fila dispone de {'{{item.name}}'}, {'{{item.price}}'}, {'{{item.image}}'} y {'{{item.description}}'}. Para categorías: título {'{{category.name}}'} y un repetidor anidado con origen {'{{item.products}}'}. El alto recorta el contenido; no hay paginación automática.</p>
       </section>}
-      {!['group', 'repeat'].includes(layer.type) && <section className="ae-section">
+      {layer.type === 'qrCode' && <>
+        <section className="ae-section"><h3>Fondo del QR</h3>
+          <label className="ae-check"><input type="checkbox" checked={Boolean(qrBackground)} onChange={(event) => onPatch({ qrBackgroundColor: event.target.checked ? '#ffffff' : '' })} />Usar color de fondo</label>
+          {qrBackground && <><EditorField label="Color de fondo del QR" type="color" value={qrBackground} onChange={(qrBackgroundColor) => onPatch({ qrBackgroundColor })} />
+            <button type="button" onClick={() => onPatch({ qrBackgroundColor: '' })}>Fondo transparente</button></>}
+          <p className="ae-hint">{qrBackground ? 'Fondo aplicado dentro del QR, sin margen añadido. Los módulos siguen siendo negros.' : 'Fondo transparente. Activa un color si lo necesitas.'}</p>
+        </section>
+        <section className="ae-section"><h3>Código QR vinculado</h3><code>{'{{design.qrCode}}'}</code><p className="ae-hint">El negocio elige un diseño digital. Si el kit define un destino obligatorio, se enlaza a su copia del menú digital sin permitir cambiarlo. La vista previa usa un enlace de ejemplo. No se admite tinte, recorte ni reemplazo por imagen.</p></section>
+      </>}
+      {!['group', 'repeat', 'qrCode'].includes(layer.type) && <section className="ae-section">
         <h3>Apariencia</h3>
         {layer.type !== 'image' && <EditorField label="Relleno / metatag de color" value={layer.fill ?? ''} onChange={(fill) => onPatch({ fill })} />}
         <EditorField label="Borde / metatag de color" value={layer.stroke ?? ''} onChange={(stroke) => onPatch({ stroke })} />

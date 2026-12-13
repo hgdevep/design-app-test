@@ -1,4 +1,4 @@
-export type ExportLayout = 'SINGLE_PAGE' | 'REPEATED_GRID' | 'PAGINATED'
+export type ExportLayout = 'SINGLE_PAGE' | 'REPEATED_GRID' | 'PAGINATED' | 'TABLE_TENT'
 export type ExportOrientation = 'ORIGINAL' | 'PORTRAIT' | 'LANDSCAPE'
 export type ExportShape = 'RECTANGLE' | 'SQUARE' | 'CIRCLE' | 'ROUNDED'
 export type ImageExportFormat = 'PNG' | 'JPG' | 'WEBP'
@@ -20,6 +20,12 @@ export interface ExportSizeOptions {
 }
 
 export interface TemplatePrintConfiguration {
+  /** A single editable face composed into a triangular table tent at export. */
+  tableTent?: {
+    base: { value: number; min: number; max: number; allowCustom: boolean }
+    glueTab: { value: number; min: number; max: number; allowCustom: boolean }
+    foldMarks: CropMarksPolicy
+  }
   layouts: ExportLayout[]
   sizes: ExportSizeOptions
   orientations: ExportOrientation[]

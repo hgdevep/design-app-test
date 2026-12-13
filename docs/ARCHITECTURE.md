@@ -145,6 +145,14 @@ interno de Konva ni se sobrescriben los metatags con los valores de prueba.
 y adaptadores de cuenta. Los slots de imagen del editor se derivan de los
 metatags `src` reales del documento, no de una lista fija de assets. `tint` es
 un color/metatag declarativo aplicado al alfa tanto en Konva como en el renderer SVG.
+`collectTemplateTextBindings` detecta en capas de texto (también grupos/listas)
+`text.title`, `text.subtitle` y `text.paragraphN` (N desde 0). Solo las variables
+presentes generan campos en la sección **Textos** de vista previa, sin duplicados
+y con párrafos en orden numérico. Se editan datos de ejemplo en `sampleData`,
+respetando claves planas/anidadas; no se resuelven ni sustituyen los bindings en
+el documento. Reemplazar una variable por texto fijo retira su campo de prueba.
+Los campos antiguos de contacto/subtítulos de marca dejan de mostrarse en
+**Marca y colores**, sin eliminar los datos ya existentes.
 Los máximos opcionales de productos/servicios viven en
 `document.inventoryLimits`, no en columnas nuevas ni en los datos dummy.
 La normalización comparte los alias `service.serviceList`/`service.serviceLists`;
@@ -160,15 +168,163 @@ consulta ese catálogo y trabaja con una copia de prueba. Autoguardar no modific
 el catálogo ni el snapshot publicado. **Publicar plantilla** sube las imágenes
 locales de preview a Storage y congela configuración y composición en
 `documentoVistaPrevia`, marcando `publicada = true`.
+El JSON del borrador se persiste **solo en Supabase**. AdminEditor no lee ni
+escribe copias de recuperación en localStorage/sessionStorage/IndexedDB; al
+montar intenta retirar exclusivamente su antigua clave de recuperación, sin
+tocar sesión, preferencias u otros módulos. Un storage bloqueado no impide editar.
+Las imágenes inline de preview permanecen únicamente en memoria React hasta
+publicar. `createTemplateDraft` las excluye de la persistencia del borrador
+(conserva bindings y la URL previamente guardada de cada imagen reemplazada);
+`ManageDesignTemplates.save` aplica esta regla con la base persistida enviada por
+el editor. Se comparan capas por ID, incluso al reordenarlas. Sus bytes no forman
+parte de la huella de autoguardado ni causan avisos de pérdida al salir/reemplazar.
+Los avisos de cambios pendientes solo consideran cambios reales del borrador.
+Al abrir se usan las URLs guardadas. Si faltan imágenes en `datosPrueba` (campo
+ausente, vacío o bytes inline antiguos), `restorePublishedTemplateAssets`
+recupera las URLs de `documentoVistaPrevia.sampleData` solo para los bindings de
+imagen usados por el documento actual. Respeta claves planas/anidadas y alias
+de logo, sin reemplazar geometría, textos, marca ni inventario del borrador.
+Las URLs ya editadas prevalecen. **Quitar** guarda `null` como eliminación
+explícita, diferenciándola de los vacíos antiguos para no resucitar esa imagen.
+Publicar sube las imágenes y guarda las URLs tanto en el borrador como en el
+snapshot. El editor promueve solo los bytes publicados a esas URLs, sin borrar
+ediciones o imágenes más recientes introducidas durante la subida.
 
 Por solicitud explícita, esta tabla **no tiene RLS** y admite SELECT/INSERT/UPDATE
 anónimos. Por decisión explícita se extiende el MVP a su configuración de
 exportación 1:1, con RLS y políticas públicas de lectura/alta/actualización solo
 para plantillas activas. No es un patrón para otras tablas ni una configuración
 apta para producción. `CategoriasDisenos` mantiene
-RLS y añade lectura anónima de categorías activas. El borrador de recuperación
-local del editor no constituye persistencia de negocio. Véase
+RLS y añade lectura anónima de categorías activas. Véase
 [`ADMIN_EDITOR.md`](ADMIN_EDITOR.md) para contrato, riesgos y límites.
+
+### Kits de plantillas del AdminEditor
+
+`KitsDisenosPlantillas` es el catálogo global de agrupaciones con nombre y
+descripción. No es `KitsDisenos`, que pertenece a un negocio y agrupa diseños
+ya creados. `ElementosKitsDisenosPlantillas` relaciona cada kit con
+`DisenosPlantillas`, sin duplicar documentos, admite reutilización entre kits y
+conserva el orden de selección. Ambas tablas usan PK UUIDv7; la relación impide
+duplicados y restringe el borrado físico de una plantilla referenciada.
+
+Flujo: `TemplateKitsPanel -> ManageDesignTemplateKits ->
+DesignTemplateKitRepository -> SupabaseDesignTemplateKitRepository ->
+DesignTemplateKitMapper`. `App.tsx` inyecta el cliente y el caso de uso. La RPC
+`guardarKitDisenosPlantillas` crea/actualiza cabecera y miembros atómicamente,
+valida 2–100 plantillas distintas `ACTIVE` (publicadas o borradores) y serializa
+ediciones del mismo kit. Guardar no publica plantillas ni crea diseños de negocio.
+La selección referencia plantillas actuales, no snapshots de sus documentos.
+
+**Extensión acotada de la excepción MVP del editor público:** ambas tablas
+tienen RLS con lectura explícita para `anon`/`authenticated`, sin permisos DML
+directos para clientes. La RPC es `SECURITY DEFINER`, con search path fijo y
+tablas cualificadas; permite guardar kits sin sesión, como la ruta actual.
+No constituye autorización administrativa: cualquiera con acceso a la API puede
+leer y guardar kits. No desplegar abierto a Internet sin añadir autorización
+servidor. Esta excepción no amplía acceso a `Disenos` ni a los kits de negocio.
+
+El panel conserva cambios al alternar pestañas y avisa antes de reemplazarlos
+o cerrar la página. Las referencias a plantillas eliminadas lógicamente se
+conservan; se muestran como no disponibles y deben retirarse antes del siguiente
+guardado. No hay borrado ni publicación de kits en esta etapa.
+Pruebas: `npm run test:kits`, `designTemplateKits.integration.sql` con `test:db`
+y `/tests/browser/templateKits.html` con Vite, sin escrituras remotas.
+
+### Habladores, QR vinculados y creación de kits
+
+El hablador es un `Disenos` normal con documento de **una cara**. Su categoría
+no activa comportamiento por ID ni slug. La capacidad opcional
+`print.tableTent` y la composición `TABLE_TENT` declaran la salida triangular.
+`usesReferenceArtwork` conserva la tipografía/geometría de referencia para
+diseños físicos y perfiles de hablador, también en móvil y exportación digital.
+La vista previa de estas piezas es privada y de una cara, no `/v/` de una pieza
+exclusivamente física.
+
+El listado de diseños individuales ofrece **Crear diseño**, usando el caso de
+uso existente y el catálogo publicado, sin crear plantillas. La solicitud UUID
+opcional de `CreateDesignFromTemplate` usa
+`crearDisenoDesdePlantillaConSolicitud`/`Disenos.solicitudPlantillaId` para que un
+reintento después de un fallo al cargar miniaturas no duplique la copia. La firma
+anterior sin solicitud sigue disponible para clientes existentes.
+
+`qrCode` es una capa declarativa reservada, cuadrada y sin tinte/reemplazo.
+Una imagen con `src: "{{design.qrCode}}"` se normaliza a este tipo al importar,
+por compatibilidad con JSON ya preparado. Konva y SVG comparten la matriz local
+de `qrcode`, con corrección M, sin fondo ni margen incorporado: solo se dibujan
+los módulos negros; los huecos dejan ver el diseño. Opcionalmente la capa guarda
+`qrBackgroundColor` (hexadecimal de seis dígitos; ausente/vacío = transparente),
+configurable en el inspector. SVG, Konva y PDF vectorial dibujan ese fondo antes
+de los módulos, dentro de las mismas medidas y sin añadir margen. El diseñador
+debe reservar contraste y espacio libre alrededor para permitir el escaneo. El builder
+sobrescribe el contexto `design` y sus alias planos: datos dummy u
+`imageOverrides` nunca deciden el destino real. El QR no aparece en Imágenes.
+Solo la preview administrativa utiliza un enlace de ejemplo.
+
+`DisenosCodigosQR` guarda una relación única por diseño hacia otro `Disenos`;
+no guarda bitmaps, data URLs ni enlaces arbitrarios. Tiene RLS de lectura del
+negocio y lectura anónima solo cuando el diseño origen es público. No concede
+DML directo a clientes. `ManageDesignQr -> DesignQrRepository ->
+SupabaseDesignQrRepository -> DesignQrMapper` consulta únicamente metadatos
+digitales del negocio, con búsqueda/paginación de 20, y guarda con
+`guardarQRDiseno`. La RPC verifica acceso, negocio, modalidad, estado público y
+bloqueo. `DesignMapper` embebe la referencia y metadatos del destino en la misma
+consulta de diseño usando el cliente privado/anónimo que corresponda.
+Durante el despliegue, una relación QR ausente en el schema cache permite repetir
+solo la lectura de diseños con la selección histórica. Conserva filtros/cliente;
+no oculta errores de permisos ni fallos al guardar QR, ni habilita su impresión
+sin una relación válida.
+
+`VITE_PUBLIC_APP_URL` debe ser el origen HTTPS público estable en producción.
+Con `VITE_ENVIRONMENT=development` se permiten también orígenes de loopback
+HTTP/HTTPS (`localhost`, `127.0.0.1`, `::1`) para pruebas, sin derivar el host
+actual. Generación, SVG, Konva y validación de exportación comparten esta regla.
+Un entorno ausente/desconocido mantiene las restricciones de producción. Sin un
+origen válido, o con un destino no disponible/público, no se imprime el QR. Reasignar
+un destino cambia el QR de futuras exportaciones, no los ejemplares impresos.
+Las referencias restringen borrar físicamente el destino; el trigger impide
+eliminarlo lógicamente o cambiar su código público mientras está vinculado.
+Inactivarlo no reasigna el QR y bloquea nuevas exportaciones.
+
+El catálogo de kits admite `qrTargets` (plantilla origen → plantilla digital
+destino del mismo kit), persistido en `qrDestinoPlantillaId`. El nuevo guardado
+MVP público `guardarKitDisenosPlantillasConQR` valida las reglas atómicamente.
+**Por decisión explícita del usuario, no se añade autenticación administrativa.**
+Se conserva la excepción interna pública y sus riesgos, no se amplían permisos
+de los negocios.
+
+`CreateDesignKitFromTemplate -> DesignKitRepository ->
+SupabaseDesignKitRepository -> crearKitDisenosDesdePlantilla` es una transacción
+autenticada con comprobación explícita de negocio e idempotencia por solicitud.
+`obtenerKitsPlantillasDisponibles` ofrece solo kits cuyas plantillas están
+activas/publicadas y cuyas reglas pueden resolverse en sus snapshots publicados.
+Se crean primero todas las copias mediante la RPC existente y luego los enlaces
+QR **entre copias de esa instancia**, nunca buscando “el primer menú” por tipo.
+`KitsDisenos.origenSnapshot`, `kitDisenoPlantillaId` y
+`ElementosKitsDisenos.elementoKitPlantillaId` conservan procedencia. Las reglas
+quedan congeladas en `DisenosCodigosQR.bloqueadoPorKit`; editar/eliminar miembros
+del catálogo no las cambia. El negocio no puede borrar/ocultar/reemplazar la
+capa QR obligatoria mediante guardado JSON ni modificar la relación directamente.
+
+`tableTentGeometry` calcula cara, base, pestaña, sangrado, marcas y papel en mm
+independientes del DPI. `tableTentExport` compone trasera a 180° y frontal a 0°,
+extiende el fondo real al sangrado, reserva la pega en blanco y añade marcas
+exteriores. No imprime textos guía. No se reduce para que quepa en otro papel.
+La repetición opcional llena la hoja con moldes completos, nunca con caras sueltas.
+Los atributos técnicos/slots solo transportan SVG escapado; no scripts.
+
+El PDF del molde es **híbrido RGB**: arte a la resolución configurada y QR/marcas
+como operaciones vectoriales de jsPDF, excluidos del JPEG. `pdfPrintVectors`
+mide las transformaciones SVG reales y rechaza QR con módulos inferiores a
+0,35 mm, deformación, transparencia, recorte o invasión de la zona segura de
+cada cara. Usa el viewport de corte, no el bounding box que incluye sangrado.
+Esto no certifica PDF/X, CMYK ni tintas técnicas. Las otras composiciones siguen
+bloqueando sangrado no implementado; no se quita la protección global.
+
+Pruebas: `npm run test:table-tents`, `tableTents.integration.sql` con `test:db`,
+y `/tests/browser/tableTents.html` con Vite. El navegador comprueba selector,
+reintento, bloqueo, autoguardado posterior y un PDF real Tabloide a 300 ppp,
+incluidos sus comandos vectoriales. Todo usa fixtures locales, sin crear una
+plantilla real ni escribir en Supabase.
 
 ### Diseños de negocio basados en JSON
 
@@ -462,7 +618,7 @@ AdminEditor consume también ese provider. Conserva los registros numéricos del
 catálogo dummy en estado efímero y `applyPreviewExchangeRate` crea únicamente el
 contexto del lienzo en Vista previa, enlazando las filas por ID y precio original.
 No modifica las ediciones de prueba ni adivina importes desde textos arbitrarios.
-Cambiar de tasa o de modo no altera el input de autoguardado, recuperación o
+Cambiar de tasa o de modo no altera el input de autoguardado o
 publicación; los equivalentes no quedan congelados en `sampleData`.
 
 Excepción puntual a la independencia de copias:

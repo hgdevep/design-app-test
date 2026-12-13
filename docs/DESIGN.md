@@ -57,6 +57,20 @@ Drafts autosave separately from publication. The canvas artwork may use arbitrar
 colors and typefaces; those are document data, not application design tokens.
 On narrow screens panels stack instead of reducing the canvas to an unusable
 column. Other customer-facing pages retain the original light composition.
+The editor does not persist/restore a local JSON recovery copy. Drafts save only
+to Supabase. Preview uploads remain in memory until publication and are excluded
+from remote autosave. Saved previews use their existing URLs; choosing a local
+file changes the in-memory preview only and preserves the saved URL until publish.
+Do not show loss alerts or mark the draft dirty for local preview images alone;
+leaving/replacing warnings cover only real unsaved draft edits.
+After publishing, use the uploaded URLs without discarding newer in-flight edits.
+Keep the explicit JSON download/import actions; no automatic browser persistence.
+In preview, **Marca y colores** contains only the brand name and three colors.
+The separate **Textos** section shows **Título** / **Subtítulo** only when their
+`text.title` / `text.subtitle` bindings are used. Render multiline **Párrafo N**
+fields only for detected `text.paragraphN` variables, starting at 0 and ordered
+numerically. Show each binding beside its sample field, using existing hints.
+Changing a layer to literal text removes its sample field, not its saved data.
 
 Image bindings in the authoring canvas use purple-soft placeholders with a
 creative-purple outline and the literal metatag, even after preview uploads.
@@ -76,7 +90,59 @@ Configuration, labelled “vacío = sin límite”. Product and service maxima a
 independent; preview data retains all entries and explains that only the first
 N are drawn when a maximum is set.
 
+The AdminEditor adds a fourth **Kits** tab, using the same paper/border fields,
+checkbox cards, saved-catalog rows and acid-green primary action. **Crear plantilla
+de kit** starts a named group with an optional description. **Plantillas que
+aplican** offers search, category/publication labels, a selection count and
+**Guardar kit** (2–100 templates). Saving is explicit, not automatic; switching
+editor tabs preserves the form. Empty/loading/error states and unavailable
+template references remain visible, with refresh/removal actions. The initial
+JSON dialog offers **Administrar kits**, so grouping does not require opening
+an artwork document. No new visual tokens or kit artwork are introduced.
+
 ## Mobile business artwork
+
+Physical designs and templates declaring a triangular table-tent print profile
+are the exception to the responsive menu enlargement below. Show a single,
+proportionally scaled reference face, with no automatic text/logo growth.
+Their private preview also shows one face; the print preview alone shows the
+assembled dieline.
+
+### Linked QR and table-tent controls
+
+AdminEditor offers a QR layer bound to `{{design.qrCode}}`, square-size/uniform
+scale controls and a sample preview. Do not offer image replacement, tint,
+rounded cropping or arbitrary URLs. Render only black modules on a transparent
+background by default, with no automatic margin or white rectangle, including PDF output.
+Selecting a QR exposes **Fondo del QR** with **Usar color de fondo**, a native
+color picker and **Fondo transparente**, using existing inspector field/button
+tokens. This opt-in backing fills only the QR's bounds; modules stay black.
+The designer supplies scan-safe contrast/clear space
+(recommended: at least four modules of clear space around the code).
+Each selected QR-bearing template in Kits can choose another digital member as
+its mandatory target, or leave selection to the business.
+
+Touching a QR on the business artwork opens **Diseño vinculado al QR**, with
+search, current target, paginated digital designs and clear unavailable states.
+Inactive/draft targets are shown but disabled. A kit-locked QR shows its target
+and explanation without a selector. **Más** provides the same action for keyboard
+access. Errors preserve the selection; saving prevents dismissal/double submit.
+Changing the target must explain that existing printed copies do not change.
+
+The shared full-screen sheet now traps focus, supports Escape, restores focus
+and scroll, and respects its caller's saving lock. **Crear kit** on the business
+Kits page opens the available catalog and creates independent design copies.
+Kit details allow opening each design for editing.
+The individual designs list likewise offers **Crear diseño**, with published
+template names/modality, search, loading/error states and the existing primary
+action. It creates a business copy, never a new catalog template.
+
+Admin print settings expose **Hablador triangular · editar una sola cara**,
+face size presets/custom limits, base, unprinted glue tab, paper, bleed, safe zone
+and exterior fold marks. Business export distinguishes **face size**, **cut
+dieline size** and **paper size**, with optional full-sheet repetition at 1:1.
+Never silently reduce a mold or stretch its QR. Describe output as hybrid RGB,
+not certified PDF/X/CMYK.
 
 In `/designs/:id/editor` and `/v/:code`, widths up to 640 px display artwork
 with text 50% larger and logos 10% larger than the JSON's reference sizes.

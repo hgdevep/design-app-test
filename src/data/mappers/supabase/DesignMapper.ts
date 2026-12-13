@@ -1,6 +1,7 @@
 import type { Design, DesignDocumentMiniatures, DesignStats } from '@/data/entities/Design'
 import type { TemplateDocument } from '@/data/entities/DesignTemplate'
 import { parseTemplateExportConfiguration } from '@/helpers/templateExportConfiguration'
+import { DesignQrMapper, type DesignQrRow } from './DesignQrMapper'
 
 export type DesignCategorySupabaseRow = {
   id: string
@@ -50,6 +51,7 @@ export type DesignSupabaseRow = {
   categoria: DesignCategorySupabaseRow | DesignCategorySupabaseRow[] | null
   estadisticas: DesignStatsSupabaseRow | DesignStatsSupabaseRow[] | null
   inventario?: DesignInventorySupabaseRow[] | null
+  qr?: DesignQrRow | DesignQrRow[] | null
   plantilla?: { documentoVistaPrevia: { configuration?: { exportConfiguration?: unknown } } | null } | { documentoVistaPrevia: { configuration?: { exportConfiguration?: unknown } } | null }[] | null
 }
 
@@ -109,6 +111,7 @@ export class DesignMapper {
       modality: row.modalidad,
       status: row.estado,
       templateId: row.disenoPlantillaId,
+      qrCode: one(row.qr ?? null) ? DesignQrMapper.toEntity(one(row.qr ?? null)!) : null,
       publishedTemplateExportConfiguration,
       document: row.documento,
       previewDocument: row.documentoVistaPrevia,

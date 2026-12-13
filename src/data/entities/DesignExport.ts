@@ -32,6 +32,7 @@ export interface DesignExportConfiguration {
   pagesPerSheet?: 1 | 2 | 4
   /** Paginated PDF only. Compact paragraphs save paper without shrinking fonts. Omitted = COMPACT. */
   printTextLayout?: 'COMPACT' | 'ORIGINAL'
+  tableTent?: { baseMm: number; glueTabMm: number; foldMarks: boolean; fillSheet: boolean }
 }
 
 export interface DesignExportOption {

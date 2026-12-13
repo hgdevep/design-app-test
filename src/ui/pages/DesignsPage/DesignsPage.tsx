@@ -10,6 +10,8 @@ import type { PaymentMethod } from '@/data/entities/PaymentMethod'
 import type { BusinessFont, BusinessTypography } from '@/data/entities/BusinessFont'
 import { buildDesignDocument } from '@/helpers/designDocument'
 import { LoadingBackdrop } from '@/ui/components/LoadingBackdrop'
+import { CreateDesignSheet } from './CreateDesignSheet'
+import type { DesignTemplate } from '@/data/entities/DesignTemplate'
 import {
   FacebookIcon,
   FacebookMessengerIcon,
@@ -36,12 +38,15 @@ type DesignsPageProps = {
   colors: string[]
   onBack: () => void
   onOpenDesign: (id: string) => void
+  loadTemplates?: () => Promise<DesignTemplate[]>
+  onCreate?: (id: string, requestId: string) => Promise<void>
 }
 
-export function DesignsPage({ designs, fonts, typography, colors, onBack, onOpenDesign }: DesignsPageProps) {
+export function DesignsPage({ designs, fonts, typography, colors, onBack, onOpenDesign, loadTemplates, onCreate }: DesignsPageProps) {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('Todas')
   const [isExiting, setIsExiting] = useState(false)
+  const [creating, setCreating] = useState(false)
 
   const handleBack = () => {
     setIsExiting(true)
@@ -70,6 +75,8 @@ export function DesignsPage({ designs, fonts, typography, colors, onBack, onOpen
           </div>
         </header>
 
+        {loadTemplates && onCreate && <button type="button" onClick={() => setCreating(true)} className="mt-5 rounded-xl bg-ink px-5 py-3 text-sm font-semibold text-paper">Crear diseño</button>}
+        {creating && loadTemplates && onCreate && <CreateDesignSheet load={loadTemplates} onCreate={onCreate} onClose={() => setCreating(false)} />}
         {designs.length > 0 && (
           <>
             <div className="relative mt-6">

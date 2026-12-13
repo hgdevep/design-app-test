@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Design } from '../../src/data/entities/Design'
 import type { Item } from '../../src/data/entities/Item'
+import type { PaymentMethod } from '../../src/data/entities/PaymentMethod'
 import type { Order, RequestOrderInput } from '../../src/data/entities/Order'
 import { PublicDesignPage } from '../../src/ui/pages/PublicDesignPage/PublicDesignPage'
 import { OrderSheet } from '../../src/ui/pages/PublicDesignPage/OrderSheet'
@@ -18,6 +19,7 @@ import { LocalExchangeRateRepository } from '../../src/data/repositories/local/L
 import { ExchangeRateProvider } from '../../src/ui/components/ExchangeRateProvider'
 import { BasicEditor } from '../../src/ui/pages/BasicEditor/BasicEditor'
 import { parseTemplateDocument } from '../../src/helpers/templateDocument'
+import { formatOrderAmount } from '../../src/helpers/orders'
 import type { TemplateDocument } from '../../src/data/entities/DesignTemplate'
 import '../../src/index.css'
 
@@ -40,6 +42,14 @@ const order: Order = {
   totals: { USD: 10 }, lines: [{ id: 'line', itemId: product.id, name: product.name, type: 'PRODUCT',
     quantity: 2, unitPrice: 5, currency: 'USD', subtotal: 10, order: 0 }],
 }
+const paymentMethods: PaymentMethod[] = [
+  { id: 'pos', businessId: 'business', type: 'PUNTO_VENTA', bank: null, identification: null,
+    identificationType: null, phone: null, beneficiary: null, accountNumber: null, registeredAt: '' },
+  { id: 'mobile', businessId: 'business', type: 'PAGO_MOVIL', bank: { id: 'bank', name: 'Banco de prueba', sudebanCode: '0102' },
+    identification: '12345678', identificationType: 'CEDULA', phone: '04121234567', beneficiary: null, accountNumber: null, registeredAt: '' },
+  { id: 'transfer', businessId: 'business', type: 'TRANSFERENCIA', bank: { id: 'bank', name: 'Banco de prueba', sudebanCode: '0102' },
+    identification: 'J123456789', identificationType: 'RIF', phone: null, beneficiary: 'Negocio de prueba', accountNumber: '01021234567890123456', registeredAt: '' },
+]
 const business: BusinessProfile = {
   id: 'business', name: 'Negocio local', activity: '', slogan: '', description: '', businessMode: BusinessMode.PHYSICAL,
   whatsapp: '', instagram: '', facebook: '', tiktok: '', phone: '', email: '', website: '', address: '', schedules: [],
@@ -71,18 +81,18 @@ function check(value: unknown, label: string) {
 }
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find((node) => node.textContent?.trim() === label)!
 const byLabel = (label: string) => document.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!
+const methodButton = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find((node) => node.querySelector('strong')?.textContent === label)!
 function fill(input: HTMLInputElement, value: string) {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
   input.dispatchEvent(new Event('input', { bubbles: true }))
 }
-export function PublicFixture({ allowOrders = true, showExchangeRate = true }: { allowOrders?: boolean; showExchangeRate?: boolean }) {
-  return <PublicDesignPage design={{ ...design, allowOrderRequests: allowOrders, document: { ...design.document!, showExchangeRate } }} products={[product, { ...product, id: 'service', tipo: 'SERVICE', categoriaId: 'services', categoria: 'Servicios', name: 'Entrega', price: 2 }]}
+export function PublicFixture({ allowOrders = true, showExchangeRate = true, showPaymentMethods = true, methods = paymentMethods }: { allowOrders?: boolean; showExchangeRate?: boolean; showPaymentMethods?: boolean; methods?: PaymentMethod[] }) {
+  return <PublicDesignPage design={{ ...design, allowOrderRequests: allowOrders, showPaymentMethods, document: { ...design.document!, showExchangeRate } }} products={[product, { ...product, id: 'service', tipo: 'SERVICE', categoriaId: 'services', categoria: 'Servicios', name: 'Entrega', price: 2 }]}
     branding={{ fonts: [], typography: {}, colors: ['#BA6D65'], businessName: 'Negocio local', activity: 'Restaurante',
       slogan: 'Hecho para ti', description: 'Descripción del negocio', socialLinks: [{ network: 'instagram', url: 'https://instagram.com/local' }] }}
-    paymentMethods={[{ id: 'pos', businessId: 'business', type: 'PUNTO_VENTA', bank: null, identification: null,
-      identificationType: null, phone: null, beneficiary: null, accountNumber: null, registeredAt: '' }]}
+    paymentMethods={methods}
     onPaymentMethods={() => {}} onCustomerLookup={async (identification) => { lookup.push(identification); return { exists: existing, name: existing ? 'Ana Pérez' : null } }}
-    onCustomerOrders={async () => requests.length ? [order] : []}
+    onCustomerOrders={async () => requests.length ? [order, { ...order, id: 'other-order', number: 2, totals: { USD: 3, VES: 50, EUR: 2 } }] : []}
     onRequestOrder={async (input) => {
       requests.push(input)
       await new Promise<void>((resolve) => { releaseRequest = resolve })
@@ -184,6 +194,66 @@ async function run() {
   await until(() => !!button('Nuevo pedido'))
   check(document.body.textContent?.includes('Pedido #001'), 'Mi pedido lista solicitudes consultadas del negocio')
   check(document.querySelector('[role="dialog"]')?.textContent?.includes('Bs. 9.395,50'), 'Historial público muestra el equivalente del total en Bs.')
+  const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  const copied: string[] = []
+  let rejectCopy = false
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (value: string) => {
+    if (rejectCopy) throw new Error('Portapapeles no disponible')
+    copied.push(value)
+  } } })
+  byLabel('Pagar pedido #001').focus()
+  byLabel('Pagar pedido #001').click()
+  await until(() => !!methodButton('Pago móvil'))
+  check(!!methodButton('Transferencia') && !!methodButton('Punto de venta') && !button('Copiar datos'), 'Tocar un pedido abre el selector, antes de mostrar datos bancarios')
+  methodButton('Pago móvil').click()
+  await until(() => !!button('Copiar datos'))
+  const paymentText = () => document.querySelector('[role="dialog"]')?.textContent ?? ''
+  check(paymentText().includes('Pedido #001') && paymentText().includes('Total a pagar · Pago móvil') && paymentText().includes('Bs. 9.395,50'), 'Pago móvil muestra el total persistido del pedido, no el precio actual ni el carrito')
+  check(paymentText().includes('0412-123.45.67') && !byLabel('Copiar cuenta'), 'Pago móvil muestra teléfono e identificación sin cuenta de transferencia')
+  button('Copiar datos').click()
+  await until(() => !!button('Datos copiados'))
+  check(copied.at(-1) === 'Negocio local\nV-12.345.678\n0412-123.45.67\n0102 - Banco de prueba', 'Copiar datos de pago móvil incluye negocio, cédula, teléfono y banco')
+  byLabel('Copiar teléfono').click()
+  await until(() => copied.at(-1) === '0412-123.45.67')
+  check(true, 'Copiar teléfono individual funciona')
+  byLabel('Volver').click()
+  await until(() => !!methodButton('Transferencia'))
+  methodButton('Transferencia').click()
+  await until(() => !!byLabel('Copiar cuenta'))
+  check(paymentText().includes('Total a pagar · Transferencia') && paymentText().includes('01021234567890123456'), 'Transferencia conserva el total y muestra cuenta completa')
+  button('Copiar datos').click()
+  await until(() => !!button('Datos copiados'))
+  check(copied.at(-1) === 'Negocio de prueba\nJ-123.456.789\n01021234567890123456\n0102 - Banco de prueba', 'Copiar transferencia incluye beneficiario, RIF, cuenta y banco correctos')
+  rejectCopy = true
+  byLabel('Copiar cuenta').click()
+  await until(() => !!document.querySelector('[role="alert"]'))
+  check(document.querySelector('[role="alert"]')?.textContent?.includes('No se pudo copiar'), 'Un rechazo del portapapeles informa el error sin confirmar éxito')
+  rejectCopy = false
+  byLabel('Copiar cuenta').click()
+  await until(() => copied.at(-1) === '01021234567890123456')
+  check(!document.querySelector('[role="alert"]'), 'Se puede reintentar copiar después de un error')
+  byLabel('Volver').click()
+  await until(() => !!methodButton('Punto de venta'))
+  methodButton('Punto de venta').click()
+  await until(() => paymentText().includes('Acércate a la caja'))
+  check(paymentText().includes('Total a pagar · Punto de venta') && paymentText().includes('Acércate a la caja') && !button('Copiar datos') && !byLabel('Copiar cuenta'), 'Punto de venta muestra total e indicación de caja sin copiar datos')
+  byLabel('Volver').click(); await until(() => !!methodButton('Pago móvil'))
+  byLabel('Volver').click(); await until(() => !!button('Nuevo pedido'))
+  byLabel('Pagar pedido #002').click()
+  await until(() => !!methodButton('Pago móvil'))
+  methodButton('Pago móvil').click()
+  await until(() => !!button('Copiar datos'))
+  check(paymentText().includes('Pedido #002') && !paymentText().includes('9.395,50') && Object.entries({ USD: 3, VES: 50, EUR: 2 }).every(([currency, amount]) => paymentText().includes(formatOrderAmount(amount, currency))), 'Otro pedido usa sus propios totales y conserva monedas independientes')
+  byLabel('Cerrar').click(); await until(() => !document.querySelector('[role="dialog"]'))
+  button('Mi pedido').click()
+  await until(() => !!button('Nuevo pedido'))
+  byLabel('Pagar pedido #001').click()
+  await until(() => !!methodButton('Pago móvil'))
+  check(!button('Copiar datos'), 'Cerrar y reabrir no conserva un método ni el pedido anterior')
+  byLabel('Volver').click(); await until(() => !!button('Nuevo pedido'))
+  if (clipboardDescriptor) Object.defineProperty(navigator, 'clipboard', clipboardDescriptor)
+  else Reflect.deleteProperty(navigator, 'clipboard')
+  check(requests.length === 1, 'Consultar pagos y copiar datos no solicita otro pedido ni registra un pago')
   button('Nuevo pedido').click()
   await until(() => !!byLabel('Agregar uno de Clase 1'))
   byLabel('Agregar uno de Clase 1').click(); await frame()
@@ -212,10 +282,33 @@ async function run() {
   await until(() => !!button('Mi pedido'))
   button('Mi pedido').click()
   await until(() => !!button('Nuevo pedido'))
-  check(!document.querySelector('[role="dialog"]')?.textContent?.includes('Bs.'), 'Mostrar tasa desactivado oculta Bs. en historial')
+  check(!document.querySelector('[role="dialog"]')?.textContent?.includes('Bs. 9.395,50') && !document.querySelector('[role="dialog"]')?.textContent?.includes('Bs. 2.818,65'), 'Mostrar tasa desactivado oculta referencias en Bs. en historial sin ocultar importes VES originales')
+  byLabel('Pagar pedido #001').click()
+  await until(() => !!methodButton('Pago móvil'))
+  methodButton('Pago móvil').click()
+  await until(() => !!button('Copiar datos'))
+  check(!document.querySelector('[role="dialog"]')?.textContent?.includes('Bs.'), 'Total a pagar respeta Mostrar tasa desactivado')
+  byLabel('Volver').click(); await until(() => !!methodButton('Pago móvil'))
+  byLabel('Volver').click(); await until(() => !!button('Nuevo pedido'))
   button('Nuevo pedido').click()
   await until(() => !!byLabel('Agregar uno de Clase 1'))
   check(!document.querySelector('[role="dialog"]')?.textContent?.includes('Bs.'), 'Mostrar tasa desactivado oculta Bs. en Nuevo pedido')
+  byLabel('Cerrar').click(); await until(() => !document.querySelector('[role="dialog"]'))
+  root.render(<PublicFixture showPaymentMethods={false} />)
+  await frame()
+  button('Mi pedido').click()
+  await until(() => !!button('Nuevo pedido'))
+  byLabel('Pagar pedido #001').click()
+  await until(() => document.querySelector('[role="dialog"]')?.textContent?.includes('no tiene métodos de pago disponibles') === true)
+  check(!methodButton('Pago móvil') && !button('Copiar datos') && !button('Pagar'), 'Mostrar métodos desactivado no expone datos bancarios desde el historial')
+  byLabel('Cerrar').click(); await until(() => !document.querySelector('[role="dialog"]'))
+  root.render(<PublicFixture methods={[]} />)
+  await frame()
+  button('Mi pedido').click()
+  await until(() => !!button('Nuevo pedido'))
+  byLabel('Pagar pedido #001').click()
+  await until(() => document.querySelector('[role="dialog"]')?.textContent?.includes('no tiene métodos de pago disponibles') === true)
+  check(!methodButton('Transferencia') && !button('Copiar datos'), 'Un negocio sin métodos muestra un aviso sin datos ficticios')
   root.render(<SettingsFixture />)
   await until(() => !!byLabel('Solicitar pedidos'))
   byLabel('Solicitar pedidos').click()

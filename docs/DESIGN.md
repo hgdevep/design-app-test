@@ -210,6 +210,17 @@ Negocio muestra logo principal, nombre, actividad, eslogan, descripción y solo
 los iconos de redes disponibles. Los nuevos sheets inferiores bloquean scroll,
 permiten Escape/cerrar, contienen el foco y restauran el foco al salir.
 
+En el historial de **Mi pedido**, toda la tarjeta es táctil y abre **Métodos de
+pago** del negocio, respetando Mostrar métodos de pago. Elegir un método muestra
+**Total a pagar**, el número del pedido y sus totales por moneda (con referencia
+en Bs. solo si Mostrar tasa de cambio está activo). Pago móvil y Transferencia
+reutilizan los datos bancarios y botones Copiar individuales / Copiar datos de
+Pagar; la cuenta completa debe poder leerse sin truncar. Punto de venta muestra
+el total y la indicación de pagar en caja, sin controles Copiar. Volver permite
+cambiar de método y regresar al historial; cerrar/reabrir elimina la selección.
+Si no hay métodos disponibles, se explica sin inventar datos. La selección no
+confirma ni registra un pago.
+
 En Inicio, Pedidos precede a Productos y servicios en Accesos rápidos.
 Cuando hay pedidos, Últimos pedidos y Ver todos sustituyen al texto promocional
 y al card verde; sin pedidos se conserva la bienvenida. Las tarjetas de pedidos

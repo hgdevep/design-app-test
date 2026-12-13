@@ -6,6 +6,7 @@ import { OrderMapper, type CustomerOrderSupabaseRow, type OrderSupabaseRow } fro
 
 const orderSelect = 'id,numero,negocioId,disenoId,clienteNombre,clienteCedula,estado,fechaRegistro,totales,detalle:PedidosDetalle(id,productoServicioId,nombre,tipo,cantidad,precioUnitario,moneda,subtotal,orden)'
 const customerOrderSelect = 'id,numero,clienteNombre,clienteCedula,estado,fechaRegistro,totales,detalle:PedidosDetalle(nombre,cantidad,orden)'
+const PUBLIC_ORDER_MAX_AGE_MS = 36 * 60 * 60 * 1000
 const publicContext = (publicCode: string, identification: string, requestId?: string) =>
   JSON.stringify({ code: publicCode, identification, ...(requestId ? { requestId } : {}) })
 
@@ -51,6 +52,7 @@ export class SupabaseOrderRepository implements OrderRepository {
     const pageSize = 100
     for (let offset = 0; ; offset += pageSize) {
       const { data, error } = await this.client.from('Pedidos').select(customerOrderSelect)
+        .gte('fechaRegistro', new Date(Date.now() - PUBLIC_ORDER_MAX_AGE_MS).toISOString())
         .order('fechaRegistro', { ascending: false }).order('id', { ascending: false }).range(offset, offset + pageSize - 1)
         .setHeader('x-order-context', publicContext(publicCode, identification))
       if (error) throw new Error('No se pudieron cargar tus pedidos.', { cause: error })

@@ -555,6 +555,22 @@ el servidor filtra por negocio y diseño y devuelve los pedidos reales para most
 permitir **Nuevo pedido**. El servidor sigue siendo la única fuente de verdad
 del pedido y sus precios.
 
+La consulta pública del historial añade `fechaRegistro >= ahora - 36 horas`
+directamente al GET de `Pedidos`. `/v/` solo recibe pedidos de las últimas 36
+horas (un día y medio); los pedidos más antiguos no se descargan, no participan
+en el total acumulado y no aparecen en la UI. El límite es una regla del
+repositorio público, no un filtro visual del navegador.
+
+Tocar un pedido del historial abre `OrderPaymentSheet` con los métodos públicos
+ya cargados (solo si el diseño habilita mostrarlos). El total procede de
+`CustomerOrderSummary.totals`, nunca del inventario actual ni del carrito.
+La selección del método es estado efímero de UI: no actualiza el pedido ni
+registra/confirma pagos. `PaymentMethodCard`, en componentes compartidos,
+reutiliza el detalle bancario y las acciones de copiar tanto en Pagar como en
+el pago de un pedido; un fallo del portapapeles muestra un aviso sin confirmar
+éxito. Se mantienen totales separados por moneda y la política de referencia
+USD/Bs. del diseño, sin nuevas consultas, permisos ni migraciones.
+
 El perfil público añade actividad, eslogan, descripción y enlaces sociales
 validados, reutilizando la lectura pública existente de Negocios. Nunca se
 consulta el perfil privado completo desde `/v/`.

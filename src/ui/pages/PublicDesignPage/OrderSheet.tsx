@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { CheckCircle, Minus, Plus } from 'reicon-react'
+import { ArrowRight, CheckCircle, Minus, Plus } from 'reicon-react'
 import type { Item } from '@/data/entities/Item'
+import type { PaymentMethod } from '@/data/entities/PaymentMethod'
 import type { CustomerLookup, CustomerOrderSummary, OrderReceipt, RequestOrderInput } from '@/data/entities/Order'
 import { calculateOrderTotals, CUSTOMER_NAME_ERROR, formatOrderNumber, isValidCustomerName, validateCustomerIdentification } from '@/helpers/orders'
 import { OrderAmount } from '@/ui/components/OrderAmount'
@@ -9,12 +10,16 @@ import { LoadingBackdrop } from '@/ui/components/LoadingBackdrop'
 import { ValidatedInput } from '@/ui/components/ValidatedInput'
 import { useDebounce } from '@/ui/hooks/useDebounce'
 import { readCustomerIdentity, saveCustomerIdentity } from '@/helpers/customerIdentity'
+import { OrderPaymentSheet } from './OrderPaymentSheet'
 
 type Props = {
   open: boolean
   publicCode: string
   products: Item[]
   showExchangeRate?: boolean
+  paymentMethods?: PaymentMethod[]
+  businessName?: string
+  onPaymentMethods?: () => void
   quantities: Record<string, number>
   onQuantities: (quantities: Record<string, number>) => void
   onClose: () => void
@@ -23,7 +28,7 @@ type Props = {
   onRequest: (input: RequestOrderInput) => Promise<OrderReceipt>
 }
 
-export function OrderSheet({ open, publicCode, products, showExchangeRate = true, quantities, onQuantities, onClose, onCustomerLookup, onCustomerOrders, onRequest }: Props) {
+export function OrderSheet({ open, publicCode, products, showExchangeRate = true, paymentMethods = [], businessName = '', onPaymentMethods, quantities, onQuantities, onClose, onCustomerLookup, onCustomerOrders, onRequest }: Props) {
   const [step, setStep] = useState<'cart' | 'identification' | 'name' | 'confirm'>('cart')
   const [stepDirection, setStepDirection] = useState<'forward' | 'back'>('forward')
   const [identity, setIdentity] = useState(() => readCustomerIdentity(publicCode))
@@ -42,6 +47,7 @@ export function OrderSheet({ open, publicCode, products, showExchangeRate = true
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [receipt, setReceipt] = useState<OrderReceipt | null>(null)
+  const [paymentOrder, setPaymentOrder] = useState<CustomerOrderSummary | null>(null)
   const debouncedIdentification = useDebounce(identification, 500)
   const inFlight = useRef(false)
   const requestId = useRef<string | null>(null)
@@ -60,6 +66,7 @@ export function OrderSheet({ open, publicCode, products, showExchangeRate = true
   }
   useEffect(() => {
     if (!open) return
+    setPaymentOrder(null)
     const storedIdentity = readCustomerIdentity(publicCode)
     setIdentity(storedIdentity)
     setIdentification(storedIdentity?.identification ?? '')
@@ -139,6 +146,10 @@ export function OrderSheet({ open, publicCode, products, showExchangeRate = true
   const selected = products.filter((product) => (quantities[product.id] ?? 0) > 0)
   const count = selected.reduce((sum, product) => sum + quantities[product.id], 0)
   const totals = calculateOrderTotals(products, quantities)
+  const historyTotals = history.reduce<Record<string, number>>((total, order) => {
+    for (const [currency, amount] of Object.entries(order.totals)) total[currency] = (total[currency] ?? 0) + amount
+    return total
+  }, {})
   const needsCustomerName = step === 'name' || (step === 'identification' && customerLookup?.exists === false)
   const validCustomerName = isValidCustomerName(name)
   const filteredProducts = products.filter((product) => {
@@ -213,22 +224,35 @@ export function OrderSheet({ open, publicCode, products, showExchangeRate = true
     }
   }
   if (!open) return null
+  if (paymentOrder) return <OrderPaymentSheet key={paymentOrder.id} order={paymentOrder} methods={paymentMethods} businessName={businessName} showExchangeRate={showExchangeRate} onBack={() => setPaymentOrder(null)} onClose={onClose} />
   if (view === 'history' && !receipt) return <BottomSheetMenu title="Mi pedido" onClose={onClose} busy={busy} className="flex flex-col overflow-hidden">
     <div className="order-list-scroll min-h-0 flex-1 overflow-y-auto pr-1">
       <p className="text-sm text-muted">Tus pedidos recientes en este negocio.</p>
       {historyLoading && <OrderHistorySkeleton />}
       {historyError && <p role="alert" className="py-4 text-sm font-semibold text-red-600">{historyError}</p>}
       {!historyLoading && !historyError && !history.length && <p className="py-8 text-sm text-muted">No tienes pedidos registrados en este negocio.</p>}
-      <div className="mt-3 space-y-3">{history.map((order) => <article key={order.id} className="rounded-2xl border border-border p-4">
-        <div className="flex items-start justify-between gap-3">
-          <div><h3 className="font-display font-bold">Pedido #{String(order.number).padStart(3, '0')}</h3><p className="mt-1 text-xs text-muted">{new Date(order.createdAt).toLocaleString('es-VE', { dateStyle: 'short', timeStyle: 'short' })}</p></div>
-          <span className="rounded-full bg-purple-soft px-2.5 py-1 text-xs font-semibold">Solicitado</span>
+      <div className="mt-3 space-y-3">{history.map((order) => <button key={order.id} type="button" onClick={() => { setPaymentOrder(order); onPaymentMethods?.() }} aria-label={`Pagar pedido ${formatOrderNumber(order.number)}`} className="relative block w-full rounded-2xl border border-border p-4 text-left hover:bg-neutral focus-visible:outline-creative-purple">
+        <div>
+          <h3 className="font-display font-bold">Pedido #{String(order.number).padStart(3, '0')}</h3>
+          <p className="mt-1 text-xs text-muted">{new Date(order.createdAt).toLocaleString('es-VE', { dateStyle: 'short', timeStyle: 'short' })}</p>
         </div>
+        <span className="absolute right-4 top-4 rounded-full bg-purple-soft px-2.5 py-1 text-xs font-semibold">Solicitado</span>
+        <ArrowRight size={19} weight="Outline" aria-hidden className="absolute right-4 top-[4.5rem] text-ink" />
         <p className="mt-4 text-sm text-muted">{order.lines.map((line) => `${line.quantity} × ${line.name}`).join(' · ')}</p>
-        <div className="mt-3 font-display font-bold">{Object.entries(order.totals).map(([currency, amount]) => <p key={currency}><OrderAmount amount={amount} currency={currency} showExchangeRate={showExchangeRate} /></p>)}</div>
-      </article>)}</div>
-    </div>
-    <button type="button" onClick={startNewOrder} className="mt-4 flex min-h-12 w-full flex-shrink-0 items-center justify-center gap-2 rounded-xl bg-ink px-5 py-3 text-sm font-semibold text-paper">
+        <div className="mt-3 flex items-end justify-between gap-4">
+          <div className="font-display font-bold">{Object.entries(order.totals).map(([currency, amount]) => <p key={currency}><OrderAmount amount={amount} currency={currency} showExchangeRate={showExchangeRate} /></p>)}</div>
+        </div>
+      </button>)}</div>
+     </div>
+     {!historyLoading && !historyError && history.length > 0 && <div className="mt-4 flex-shrink-0 border-t border-border pt-4">
+       <div className="flex items-start justify-between gap-4">
+         <p className="text-sm font-semibold">Total de todos tus pedidos</p>
+         <div className="text-right font-display text-lg font-bold">
+           {Object.entries(historyTotals).map(([currency, amount]) => <p key={currency}><OrderAmount amount={amount} currency={currency} showExchangeRate={showExchangeRate} prominent /></p>)}
+         </div>
+       </div>
+     </div>}
+     <button type="button" onClick={startNewOrder} className="mt-4 flex min-h-12 w-full flex-shrink-0 items-center justify-center gap-2 rounded-xl bg-ink px-5 py-3 text-sm font-semibold text-paper">
       <span className="flex h-6 w-6 items-center justify-center rounded-full bg-acid-green text-ink"><Plus size={16} weight="Filled" aria-hidden /></span>
       Nuevo pedido
     </button>

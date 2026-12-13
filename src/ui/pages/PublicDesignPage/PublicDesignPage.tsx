@@ -48,7 +48,7 @@ export function PublicDesignPage({ design, products, branding, paymentMethods, o
       </nav>
       {panel === 'payments' && <PaymentMethodsSheet methods={paymentMethods} businessName={branding.businessName} onClose={() => setPanel(null)} />}
       {panel === 'business' && <BusinessSheet branding={branding} onClose={() => setPanel(null)} />}
-      {canOrder && <OrderSheet open={panel === 'order'} publicCode={design.publicCode} products={products} showExchangeRate={design.document?.showExchangeRate !== false} quantities={quantities} onQuantities={setQuantities} onClose={() => setPanel(null)} onCustomerLookup={onCustomerLookup} onCustomerOrders={onCustomerOrders} onRequest={onRequestOrder} />}
+      {canOrder && <OrderSheet open={panel === 'order'} publicCode={design.publicCode} products={products} showExchangeRate={design.document?.showExchangeRate !== false} paymentMethods={canPay ? paymentMethods : []} businessName={branding.businessName} onPaymentMethods={canPay ? onPaymentMethods : undefined} quantities={quantities} onQuantities={setQuantities} onClose={() => setPanel(null)} onCustomerLookup={onCustomerLookup} onCustomerOrders={onCustomerOrders} onRequest={onRequestOrder} />}
     </main>
   )
 }

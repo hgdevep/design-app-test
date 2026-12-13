@@ -211,6 +211,7 @@ test('public orders use the real Clientes/Pedidos/PedidosDetalle tables with sco
     assert.deepEqual(await repo.lookupCustomer('menu', '27513518'), { exists: true, name: 'Ana Pérez' })
     const history = await repo.getCustomerOrders('menu', '27513518')
     assert.equal(history[0].number, 3)
+    assert.match(calls[2].url.searchParams.get('fechaRegistro'), /^gte\./, 'Public history only queries orders from the last 36 hours')
     assert.deepEqual(history[0].totals, { USD: 10 })
     assert.deepEqual(history[0].lines, [{ name: 'Primero', quantity: 2 }, { name: 'Segundo', quantity: 1 }])
     const receipt = await repo.request({
@@ -261,6 +262,7 @@ test('public order context stays on each request during concurrent lookups, and 
     ])
     assert.equal((await repo.getCustomerOrders('menu-a', '27513518')).length, 101)
     assert.deepEqual(calls.slice(2).map(({ url }) => url.searchParams.get('offset')), ['0', '100'])
+    assert.ok(calls.slice(2).every(({ url }) => /^gte\./.test(url.searchParams.get('fechaRegistro') ?? '')), 'Every public history page uses the 36-hour cutoff')
     // The shared client's headers must not retain a previous customer's context.
     await publicSupabase.from('Disenos').select('id').limit(1)
     assert.equal(calls.at(-1).context, null)

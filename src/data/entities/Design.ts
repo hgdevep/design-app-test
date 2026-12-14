@@ -16,6 +16,9 @@ export type DesignDocumentMiniatures = {
 
 export interface DesignStats {
   totalViews: number
+  appViews: number
+  qrViews: number
+  directViews: number
   uniqueVisitors: number
   totalClicks: number
   totalShares: number
@@ -32,6 +35,7 @@ export interface Design {
   uniqueItemType: DesignUniqueItemType | null
   inventoryProductIds: string[]
   businessId: string
+  businessSlug?: string
   categoryId: string
   categoryName: string
   categorySlug: string

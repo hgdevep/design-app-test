@@ -463,6 +463,7 @@ test('BasicEditor has its own protected route; legacy view links migrate without
     window.location.pathname = '/admin/editor'
     assert.equal(router.currentPath(), RoutePath.AdminEditor)
     window.location.pathname = '/v/public-code'
-    assert.equal(router.currentPath(), RoutePath.PublicDesign)
+    assert.equal(router.currentPath(), RoutePath.Home)
+    assert.equal('PublicDesign' in RoutePath, false, 'Public viewer belongs exclusively to liveapp')
   } finally { globalThis.window = original }
 })

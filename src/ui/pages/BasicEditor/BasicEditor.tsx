@@ -25,7 +25,8 @@ import { ShareSheet } from './ShareSheet'
 import { SettingsSheet, type LoadDesignSettings } from './SettingsSheet'
 import { QrSheet } from './QrSheet'
 import { QrTargetSheet, type LoadQrTargets } from './QrTargetSheet'
-import { hasDesignQrCode } from '@/helpers/designQrCode'
+import { hasDesignQrCode, publicDesignUrl } from '@/helpers/designQrCode'
+import { withPublicDesignSource } from '@/helpers/publicDesignSource'
 import { usesReferenceArtwork } from '@/helpers/designArtworkMode'
 import './BasicEditor.css'
 
@@ -40,7 +41,7 @@ type Props = {
   onSavePaymentMethodsVisibility: (visible: boolean) => Promise<void>
   onSaveOrderRequests: (enabled: boolean) => Promise<void>
   onBack: () => void
-  onPreview: () => void
+   onPreview?: () => void
   onExport: () => void
   loadQrTargets?: LoadQrTargets
   onSaveQrTarget?: (id: string) => Promise<void>
@@ -52,6 +53,7 @@ export function BasicEditor({ design, business, products, inventoryItems, loadFo
   const exchangeRate = useExchangeRate()
   const [panel, setPanel] = useState<'brand' | 'text' | 'images' | 'position' | 'inventory' | 'more' | 'share' | 'settings' | 'qr' | 'qrTarget' | null>(null)
   const [leaving, setLeaving] = useState(false)
+  const [previewError, setPreviewError] = useState<string | null>(null)
   const [controlsVisible, setControlsVisible] = useState(true)
   const [selectedPositionId, setSelectedPositionId] = useState<string | null>(null)
   const [chosenFonts, setChosenFonts] = useState<BusinessFont[]>([])
@@ -122,6 +124,31 @@ export function BasicEditor({ design, business, products, inventoryItems, loadFo
   const hasConfiguredInventory = design.hasInventory || design.previewDocument?.configuration.hasInventory === true
   const showInventory = hasConfiguredInventory && !design.uniqueProductService
   const isDigital = design.modality === 'DIGITAL' || design.modality === 'BOTH'
+  const publicUrl = publicDesignUrl(design.publicCode, business.slug)
+  const preview = async () => {
+    if (!publicUrl) {
+      setPreviewError('No se pudo generar el enlace. Comprueba el slug del negocio y VITE_LIVE_PUBLIC_APP_URL.')
+      return
+    }
+    // Reserve the tab during the gesture, before awaiting the save (popup blockers).
+    const tab = window.open('about:blank', '_blank')
+    if (!tab) {
+      setPreviewError('Permite abrir pestañas emergentes para ver el diseño.')
+      return
+    }
+    tab.opener = null
+    setLeaving(true)
+    setPreviewError(null)
+    try {
+      await editor.flush(false)
+      tab.location.replace(publicUrl)
+      onPreview?.()
+    } catch {
+      tab.close()
+    } finally {
+      setLeaving(false)
+    }
+  }
   const canvasBackground = colors[0]
   useEffect(() => {
     const previous = document.body.style.backgroundColor
@@ -144,6 +171,7 @@ export function BasicEditor({ design, business, products, inventoryItems, loadFo
         <PositionArtwork document={editor.document} artwork={artwork} active={panel === 'position'} selectedId={selectedPositionId} onSelect={setSelectedPositionId} onPatch={(id, patch) => editor.change(updateLayer(editor.document, id, patch))} />
       </section>
       {editor.error && <p className="be-error" role="alert">{editor.error}</p>}
+      {previewError && <p className="be-error" role="alert">{previewError}</p>}
       {panel === 'brand' && <BrandColorSheet logos={logos} logoUrl={logoUrl} logoScale={editor.document.brandOverrides?.logoScale ?? 1} colors={colors} onResetLogo={() => editor.change(resetDesignLogo(editor.document))} onResetColors={() => editor.change(resetDesignColors(editor.document, design.previewDocument?.templateDocument ?? design.document))} onLogoScale={(scale) => editor.change(updateDesignBranding(editor.document, { logoScale: scale }))} onClose={() => setPanel(null)}
         onLogo={(url) => editor.change(updateDesignBranding(editor.document, { logoUrl: url }))}
         onColor={(index, color) => editor.change(updateDesignBranding(editor.document, index === 0
@@ -184,8 +212,8 @@ export function BasicEditor({ design, business, products, inventoryItems, loadFo
       />}
       {panel === 'position' && <PositionSheet onReset={() => editor.change(resetPositions(editor.document, design.previewDocument?.templateDocument ?? design.document))} onClose={() => { setSelectedPositionId(null); setPanel(null) }} />}
       {panel === 'inventory' && <InventorySheet design={design} items={inventoryItems} selectedItemIds={products.map((item) => item.id)} onSave={onSaveInventory} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
-      {panel === 'share' && isDigital && design.publicCode && <ShareSheet url={`${window.location.origin}/v/${design.publicCode}?shared=true`} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
-      {panel === 'qr' && isDigital && design.publicCode && <QrSheet url={`${window.location.origin}/v/${design.publicCode}?shared=true`} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
+      {panel === 'share' && isDigital && publicUrl && <ShareSheet url={withPublicDesignSource(publicUrl, 'app')} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
+      {panel === 'qr' && isDigital && publicUrl && <QrSheet url={withPublicDesignSource(publicUrl, 'qr')} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
       {panel === 'qrTarget' && loadQrTargets && onSaveQrTarget && <QrTargetSheet binding={design.qrCode ?? null} loadTargets={loadQrTargets} loadDesign={loadQrTargetDesign} business={business} onBack={() => setPanel('more')}
         onSave={async (id) => { await editor.flush(false); await onSaveQrTarget(id) }} onClose={() => setPanel(null)} />}
       {panel === 'settings' && <SettingsSheet categoryId={design.categoryId} loadSettings={loadSettings} showPaymentMethods={design.showPaymentMethods === true} allowOrderRequests={design.allowOrderRequests === true} showExchangeRate={editor.document.showExchangeRate !== false} onExchangeRate={(visible) => editor.change({ ...editor.document, showExchangeRate: visible })} onPaymentMethods={onSavePaymentMethodsVisibility} onOrderRequests={onSaveOrderRequests} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
@@ -196,9 +224,9 @@ export function BasicEditor({ design, business, products, inventoryItems, loadFo
               {showInventory && <button type="button" onClick={() => setPanel('inventory')} className="be-more-option">Inventario <Package size={18} weight="Outline" /></button>}
               <button type="button" disabled={leaving} onClick={() => void leave(onExport)} className="be-more-option">Exportar <Export size={18} weight="Outline" /></button>
               {hasDesignQrCode(editor.document) && loadQrTargets && onSaveQrTarget && <button type="button" onClick={() => setPanel('qrTarget')} className="be-more-option">Vinculación QR <Qr size={18} weight="Outline" /></button>}
-              {isDigital && <button type="button" disabled={leaving || !design.publicCode} onClick={() => void leave(onPreview)} className="be-more-option">Vista previa <Eye size={18} weight="Outline" /></button>}
-             {isDigital && <button type="button" disabled={leaving || !design.publicCode} onClick={() => setPanel('share')} className="be-more-option">Compartir <Share size={18} weight="Outline" /></button>}
-             {isDigital && <button type="button" disabled={leaving || !design.publicCode} onClick={() => setPanel('qr')} className="be-more-option">QR <Qr size={18} weight="Outline" /></button>}
+               {isDigital && <button type="button" disabled={leaving || !design.publicCode} onClick={() => void preview()} className="be-more-option">Vista previa <Eye size={18} weight="Outline" /></button>}
+              {isDigital && <button type="button" disabled={leaving || !publicUrl} onClick={() => setPanel('share')} className="be-more-option">Compartir <Share size={18} weight="Outline" /></button>}
+              {isDigital && <button type="button" disabled={leaving || !publicUrl} onClick={() => setPanel('qr')} className="be-more-option">QR <Qr size={18} weight="Outline" /></button>}
              <button type="button" onClick={() => setPanel('settings')} className="be-more-option">Configuración <Settings2 size={18} weight="Outline" /></button>
           </div>
         </section>

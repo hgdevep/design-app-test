@@ -14,7 +14,6 @@ export enum RoutePath {
   DesignExportSuccess = '/designs/:id/export/success',
   Kits = '/designs/kits',
   Kit = '/designs/kits/:id',
-  PublicDesign = '/v/:code',
   Inventory = '/manage/inventory',
   Orders = '/manage/orders',
   Order = '/manage/orders/:id',
@@ -42,7 +41,6 @@ export class Router {
   }
 
   currentPath(): RoutePath {
-    if (window.location.pathname.startsWith('/v/')) return RoutePath.PublicDesign
     if (/^\/manage\/orders\/[^/]+\/?$/.test(window.location.pathname)) return RoutePath.Order
     if (window.location.pathname.startsWith('/business/profile/payment-method/') && window.location.pathname.endsWith('/edit')) return RoutePath.BusinessProfilePaymentMethodEdit
     if (window.location.pathname.startsWith('/business/profile/payment-method/')) return RoutePath.BusinessProfilePaymentMethod

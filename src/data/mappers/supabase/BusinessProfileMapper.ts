@@ -9,6 +9,7 @@ import { BusinessMode, databaseToBusinessMode } from '@/data/enums/BusinessMode'
 
 export type BusinessSupabaseRow = {
   id: string
+  slug: string
   nombre: string
   actividadComercial: string
   eslogan: string | null
@@ -147,6 +148,7 @@ export class BusinessProfileMapper {
 
     return {
       id: business.id,
+      slug: business.slug,
       name: business.nombre,
       activity: business.actividadComercial,
       slogan: optionalValue(business.eslogan),

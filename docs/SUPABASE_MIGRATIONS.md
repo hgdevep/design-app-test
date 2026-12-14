@@ -346,3 +346,36 @@ revisar primero el `db push --dry-run` con una CLI configurada y vinculada.
 
 Referencias: [migraciones de Supabase](https://supabase.com/docs/guides/deployment/database-migrations)
 y [desarrollo local](https://supabase.com/docs/guides/local-development/database-migrations).
+## Visor público separado y slugs de negocios (2026-12-14)
+
+`20261214200000_business_live_slugs.sql` añade `Negocios.slug` no nulo,
+alfanumérico y único. Rellena negocios existentes y asigna nuevas altas desde
+un trigger `SECURITY DEFINER` con search path fijo y EXECUTE revocado.
+Normaliza acentos, retira símbolos y usa sufijos `02`, `03`, etc. bajo un
+advisory lock transaccional. El slug no cambia al renombrar el negocio.
+No modifica políticas RLS, diseños ni pedidos.
+
+Aplicada al Supabase configurado y registrada como `20261214200000`.
+El visor `design-app-liveapp` usa `/{slug}/{code}` y escucha en 5174.
+La PWA genera enlaces mediante `VITE_LIVE_PUBLIC_APP_URL`.
+## Origen de visitas públicas (2026-12-14)
+
+`20261214210000_public_design_visit_sources.sql` está aplicada y registrada.
+Añade tres contadores bigint no negativos a `EstadisticasDisenos`:
+`visualizacionesApp`, `visualizacionesQR`, `visualizacionesDirectas`.
+`EventosDisenos.origen` admite `APP`, `QR`, `DIRECT`, `UNKNOWN`: los eventos
+históricos quedan `UNKNOWN`, y el default de nuevas inserciones es `DIRECT`.
+Los totales anteriores permanecen intactos; no hay backfill inferido por origen.
+
+El trigger AFTER INSERT `acumularEventoDiseno` (`SECURITY DEFINER`, search path
+fijo, sin EXECUTE cliente) hace un UPSERT incremental atómico en estadísticas.
+Solo `VIEW` incrementa el contador de origen correspondiente; `SHARE`,
+`CTA_CLICK`, `DOWNLOAD` mantienen sus agregados sin añadir visitas.
+Los clientes ya no tienen UPDATE sobre estadísticas; la INSERT de eventos
+conserva sus políticas RLS de diseño activo digital. Se debe desplegar el visor
+actualizado junto a esta migración, ya que los clientes antiguos sobrescribían
+contadores mediante UPDATE.
+
+Verificación: `publicDesignSources.integration.sql` cubre conservación del
+histórico, acumulación, valores válidos, aislamiento de eventos rechazados y
+reintento de un mismo ID sin doble incremento, en PostgreSQL descartable.

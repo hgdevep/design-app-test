@@ -1,6 +1,7 @@
 import QRCode from 'qrcode'
 import type { TemplateDocument, TemplateLayer } from '../data/entities/DesignTemplate.ts'
 import type { Design } from '../data/entities/Design.ts'
+import { withPublicDesignSource } from './publicDesignSource.ts'
 
 export const qrBinding = '{{design.qrCode}}'
 export const minimumQrModuleMm = 0.35
@@ -18,20 +19,19 @@ const isLoopback = (hostname: string) => hostname === 'localhost' || hostname.en
   || /^127(?:\.\d{1,3}){3}$/.test(hostname) || hostname === '[::1]'
 
 function configuredPublicOrigin(): string {
-  const configured = import.meta.env?.VITE_PUBLIC_APP_URL
-  if (configured) return configured
-  return typeof window !== 'undefined' ? window.location.origin : ''
+  return import.meta.env?.VITE_LIVE_PUBLIC_APP_URL ?? import.meta.env?.VITE_PUBLIC_APP_URL ?? ''
 }
 
-export function publicDesignUrl(code: string, origin = configuredPublicOrigin(), environment = runtimeEnvironment()): string | null {
+export function publicDesignUrl(code: string, businessSlug: string, origin = configuredPublicOrigin(), environment = runtimeEnvironment()): string | null {
   try {
     const base = new URL(origin)
     const local = isLoopback(base.hostname)
     const development = environment === 'development'
     if ((base.protocol !== 'https:' && !(development && local && base.protocol === 'http:'))
       || base.username || base.password || base.pathname !== '/' || base.search || base.hash
-      || (local && !development) || base.hostname === '0.0.0.0' || !code.trim()) return null
-    return `${base.origin}/v/${encodeURIComponent(code)}`
+      || (local && !development) || base.hostname === '0.0.0.0' || !code.trim()
+      || !/^[a-z0-9]+$/.test(businessSlug)) return null
+    return `${base.origin}/${businessSlug}/${encodeURIComponent(code)}`
   } catch { return null }
 }
 
@@ -40,14 +40,15 @@ export function isQrCodeUrl(value: string, environment = runtimeEnvironment()): 
   if (!value || /[\s{}]/.test(value)) return false
   try {
     const url = new URL(value)
-    return !url.username && !url.password && publicDesignUrl('qr', url.origin, environment) !== null
+    return !url.username && !url.password && publicDesignUrl('qr', 'negocio', url.origin, environment) !== null
   } catch { return false }
 }
 
-export function designQrUrl(design: Pick<Design, 'qrCode'>, origin?: string, environment = runtimeEnvironment()): string | null {
+export function designQrUrl(design: Pick<Design, 'qrCode' | 'businessSlug'>, origin?: string, environment = runtimeEnvironment()): string | null {
   const target = design.qrCode?.target
-  return target && target.status === 'ACTIVE' && ['DIGITAL', 'BOTH'].includes(target.modality)
-    ? publicDesignUrl(target.publicCode, origin, environment) : null
+  const url = target && target.status === 'ACTIVE' && ['DIGITAL', 'BOTH'].includes(target.modality)
+    ? publicDesignUrl(target.publicCode, design.businessSlug ?? '', origin, environment) : null
+  return url ? withPublicDesignSource(url, 'qr') : null
 }
 
 /** Bare matrix, with no background or added margin, shared by all renderers. */
@@ -76,14 +77,14 @@ export function qrSvgContent(url: string, background?: string): { size: number; 
   return { size, content: `${backing}<path fill="#000000" d="${runs.map(({ x, y, width }) => `M${x} ${y}h${width}v1h-${width}z`).join('')}"/>` }
 }
 
-export function getDesignQrBlocker(design: Pick<Design, 'document' | 'previewDocument' | 'qrCode'>, origin?: string, environment = runtimeEnvironment()): string | null {
+export function getDesignQrBlocker(design: Pick<Design, 'document' | 'previewDocument' | 'qrCode' | 'businessSlug'>, origin?: string, environment = runtimeEnvironment()): string | null {
   if (!hasDesignQrCode(design.document ?? design.previewDocument?.templateDocument)) return null
   if (!design.qrCode?.target) return 'Selecciona un diseño digital público para el QR del hablador.'
   if (design.qrCode.target.status !== 'ACTIVE' || !['DIGITAL', 'BOTH'].includes(design.qrCode.target.modality)) {
     return 'El destino del QR ya no está público. Activa el diseño digital antes de exportar.'
   }
   if (!designQrUrl(design, origin, environment)) return environment === 'development'
-    ? 'Configura VITE_PUBLIC_APP_URL con un dominio HTTPS o localhost HTTP para las pruebas locales.'
-    : 'Configura VITE_PUBLIC_APP_URL con el dominio HTTPS público antes de imprimir un QR.'
+    ? 'Comprueba el slug del negocio y VITE_LIVE_PUBLIC_APP_URL (HTTPS o localhost HTTP).'
+    : 'Comprueba el slug del negocio y configura VITE_LIVE_PUBLIC_APP_URL con el dominio HTTPS público.'
   return null
 }

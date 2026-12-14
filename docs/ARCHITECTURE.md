@@ -7,6 +7,55 @@ Supabase, `fetch` o nombres de columnas de PostgreSQL.
 
 ## Estructura
 
+### Separación del visor público (2026-12-14)
+
+El visor se migró al proyecto hermano `../design-app-liveapp`, Vite independiente
+en el puerto fijo `5174`, ruta `/{slug}/{code}`. La PWA ya no registra `/v/:code`
+ni contiene `PublicDesignPage`. Las menciones históricas a `/v/` más abajo
+describen ahora el flujo migrado, no una ruta disponible en esta aplicación.
+Se conservan pedidos, pagos, marca, inventario, métricas y tasa con cliente
+anónimo sin sesión; el visor no importa código de la PWA en runtime.
+
+`Negocios.slug` lo asigna PostgreSQL mediante
+`20261214200000_business_live_slugs.sql`: normalización alfanumérica ASCII,
+backfill determinista, constraint único y trigger serializado para altas
+concurrentes (`crispapas`, `crispapas02`, etc.). Se ignoran slugs del cliente;
+renombrar conserva el slug para no romper enlaces/QR. El mapper expone `slug`
+en el perfil y `businessSlug` en diseños a través del join de metadatos `Negocios`.
+
+Preview, compartir y QR usan `VITE_LIVE_PUBLIC_APP_URL` en la PWA
+(`https://live.luceloo.com`). El visor configura su propio `VITE_PUBLIC_APP_URL`
+(`http://localhost:5174` local); nunca recibe `SUPABASE_ACCESS_TOKEN`.
+Vista previa reserva una pestaña `_blank` dentro del gesto, vacía la cola de
+guardado antes de cargar la URL y desconecta `opener`. Un error cierra la
+pestaña vacía sin bloquear el editor; un popup bloqueado muestra aviso.
+No se cambia publicación ni modalidad. Los enlaces `/v/` impresos anteriormente
+necesitan redirección en infraestructura si se desea conservar compatibilidad.
+
+#### Métricas por origen
+
+Copiar/compartir genera `shared=app`; QR de pantalla y QR exportado/impreso generan
+`shared=qr`. `helpers/publicDesignSource.ts` comparte ese contrato con el visor:
+`APP`, `QR`, `DIRECT` (sin marcador conocido), con `shared=true` leído como `APP`
+por compatibilidad. Preview conserva el enlace directo. Los QR antiguos requieren
+regenerarse para llevar el nuevo marcador.
+
+`20261214210000_public_design_visit_sources.sql` añade los contadores
+`visualizacionesApp`, `visualizacionesQR`, `visualizacionesDirectas` y
+`EventosDisenos.origen`. El mapper expone `appViews`, `qrViews`, `directViews`;
+el detalle privado muestra ese desglose. Los totales históricos no se reclasifican:
+eventos anteriores `UNKNOWN`, nuevos contadores inicialmente cero.
+
+`recordPublicEvent` inserta únicamente un evento con tipo, origen e ID opcional.
+El trigger `acumularEventoDiseno` incrementa los agregados atómicamente en esa
+transacción, sin RMW en JS. Se revoca UPDATE de estadísticas a los clientes;
+no se amplían las RLS ni el permiso de insertar eventos de diseños no públicos.
+El visor registra `VIEW` por origen, y `SHARE` adicional solo para `APP`,
+conservando el contador histórico Compartidos como llegadas por enlaces compartidos.
+`CTA_CLICK` de pagos no incrementa visitas. El guard de apertura y un UUID estable
+por evento evitan duplicación de StrictMode y reintentos tras respuesta perdida.
+La marca mide aperturas de enlaces, no personas únicas ni prueba de escaneo físico.
+
 ```text
 src/
 ├── data/
@@ -274,7 +323,7 @@ solo la lectura de diseños con la selección histórica. Conserva filtros/clien
 no oculta errores de permisos ni fallos al guardar QR, ni habilita su impresión
 sin una relación válida.
 
-`VITE_PUBLIC_APP_URL` debe ser el origen HTTPS público estable en producción.
+`VITE_LIVE_PUBLIC_APP_URL` debe ser el origen HTTPS público estable del visor en producción.
 Con `VITE_ENVIRONMENT=development` se permiten también orígenes de loopback
 HTTP/HTTPS (`localhost`, `127.0.0.1`, `::1`) para pruebas, sin derivar el host
 actual. Generación, SVG, Konva y validación de exportación comparten esta regla.
@@ -487,7 +536,8 @@ continúa recibiendo puntero/scroll; se amplía su espacio desplazable al abrir 
 panel. Los logos proceden exclusivamente de recursos `LOGO`/`ACTIVE` ya cargados
 en el perfil de negocio. «Inventario» solo aparece si el diseño usa inventario
 y no es de elemento único. «Más» muestra las opciones futuras; «Vista previa»
-guarda antes de navegar a `/v/:codigo`, sin publicar ni cambiar la modalidad.
+guarda antes de abrir `VITE_LIVE_PUBLIC_APP_URL/{slug}/{codigo}` en `_blank`,
+sin publicar ni cambiar la modalidad y manteniendo el editor operativo.
 
 La personalización se persiste en `documento.brandOverrides`:
 

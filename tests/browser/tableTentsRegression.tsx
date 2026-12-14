@@ -47,7 +47,7 @@ const branding = { fonts: [], colors: [], businessName: '', typography: { titleF
   publicOrigin: import.meta.env.VITE_ENVIRONMENT === 'development' ? 'http://localhost:5173' : 'https://app.example.test' }
 const target: DesignQrTarget = { id: 'target', name: 'Menú elegido', publicCode: 'menu-elegido', modality: 'DIGITAL', status: 'ACTIVE' }
 const design = {
-  id: 'source', publicCode: 'hablador', name: 'Hablador de prueba', businessId: 'business', categoryId: 'category',
+  id: 'source', publicCode: 'hablador', name: 'Hablador de prueba', businessId: 'business', businessSlug: 'local', categoryId: 'category',
   modality: 'PHYSICAL', status: 'ACTIVE', document: source, previewDocument: null,
   hasInventory: false, uniqueProductService: false, inventoryType: null, uniqueItemType: null,
   publishedTemplateExportConfiguration: print, qrCode: { targetId: target.id, target, lockedByKit: false, kitId: null },
@@ -102,7 +102,7 @@ async function jpegOf(pdf: Blob) {
 async function run() {
   if (import.meta.env.VITE_ENVIRONMENT === 'development') {
     const localSvg = buildDesignArtwork(design, { publicOrigin: 'http://localhost:5173' })
-    check(localSvg.includes('data-qr-payload="http://localhost:5173/v/menu-elegido"') && !localSvg.includes('data-qr-placeholder'), 'En desarrollo se renderiza el QR HTTP de localhost, no un marcador vacío')
+    check(localSvg.includes('data-qr-payload="http://localhost:5173/local/menu-elegido?shared=qr"') && !localSvg.includes('data-qr-placeholder'), 'En desarrollo se renderiza el QR HTTP de localhost, no un marcador vacío')
     check(getDesignQrBlocker(design, 'http://localhost:5173') === null, 'El QR localhost permite preparar la exportación durante las pruebas locales')
   }
   const payload = 'https://example.org/v/qr-transparente'

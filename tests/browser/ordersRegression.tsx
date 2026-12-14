@@ -5,8 +5,8 @@ import type { Design } from '../../src/data/entities/Design'
 import type { Item } from '../../src/data/entities/Item'
 import type { PaymentMethod } from '../../src/data/entities/PaymentMethod'
 import type { Order, RequestOrderInput } from '../../src/data/entities/Order'
-import { PublicDesignPage } from '../../src/ui/pages/PublicDesignPage/PublicDesignPage'
-import { OrderSheet } from '../../src/ui/pages/PublicDesignPage/OrderSheet'
+import { PublicDesignPage } from '../../../design-app-liveapp/src/ui/pages/PublicDesignPage/PublicDesignPage'
+import { OrderSheet } from '../../../design-app-liveapp/src/ui/pages/PublicDesignPage/OrderSheet'
 import type { CustomerLookup, CustomerOrderSummary } from '../../src/data/entities/Order'
 import { OrdersPage } from '../../src/ui/pages/OrdersPage/OrdersPage'
 import { OrderDetailPage } from '../../src/ui/pages/OrdersPage/OrderDetailPage'
@@ -58,7 +58,7 @@ const paymentMethods: PaymentMethod[] = [
     identification: 'J123456789', identificationType: 'RIF', phone: null, beneficiary: 'Negocio de prueba', accountNumber: '01021234567890123456', registeredAt: '' },
 ]
 const business: BusinessProfile = {
-  id: 'business', name: 'Negocio local', activity: '', slogan: '', description: '', businessMode: BusinessMode.PHYSICAL,
+  id: 'business', slug: 'negociolocal', name: 'Negocio local', activity: '', slogan: '', description: '', businessMode: BusinessMode.PHYSICAL,
   whatsapp: '', instagram: '', facebook: '', tiktok: '', phone: '', email: '', website: '', address: '', schedules: [],
   visualIdentity: { colors: [], logoUrl: null, typography: {} }, resources: [], availableFonts: [], registeredAt: '',
 }

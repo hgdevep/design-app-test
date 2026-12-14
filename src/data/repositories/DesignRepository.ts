@@ -2,6 +2,7 @@ import type { Design, DesignDocumentMiniatures } from '@/data/entities/Design'
 import type { BusinessFont, BusinessTypography } from '@/data/entities/BusinessFont'
 import type { Item } from '@/data/entities/Item'
 import type { TemplateExportConfiguration } from '@/data/entities/TemplateExportConfiguration'
+import type { PublicDesignEventType, PublicDesignSource } from '@/data/entities/PublicDesignEvent'
 
 export type PublicDesignBranding = {
   fonts: BusinessFont[]
@@ -33,7 +34,7 @@ export interface DesignRepository {
   getById(businessId: string, id: string): Promise<Design | null>
   getByPublicCode(code: string): Promise<Design | null>
   getPublicBranding(businessId: string): Promise<PublicDesignBranding>
-  recordPublicEvent(code: string, type: 'VIEW' | 'SHARE' | 'CTA_CLICK'): Promise<void>
+  recordPublicEvent(code: string, type: PublicDesignEventType, source?: PublicDesignSource, eventId?: string): Promise<void>
   saveInventory(designId: string, businessId: string, items: Item[]): Promise<void>
   savePaymentMethodsVisibility(designId: string, businessId: string, visible: boolean): Promise<void>
   saveOrderRequests(designId: string, businessId: string, enabled: boolean): Promise<void>

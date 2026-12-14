@@ -119,7 +119,7 @@ export function buildDesignArtwork(design: Design, options: DesignDocumentOption
   data.brand = brand
   // Reserved runtime context, never a QR URL from sampleData/image overrides.
   for (const key of Object.keys(data)) if (key.startsWith('design.')) delete data[key]
-  data.design = { qrCode: options.preview ? 'https://example.org/v/vista-previa' : designQrUrl(design, options.publicOrigin) ?? '' }
+  data.design = { qrCode: options.preview ? 'https://example.org/negocio/vista-previa' : designQrUrl(design, options.publicOrigin) ?? '' }
   // Flat aliases must not override real account data.
   for (const key of Object.keys(data)) if (key.startsWith('brand.')) delete data[key]
   if (options.products !== undefined || options.useBusinessBranding) {

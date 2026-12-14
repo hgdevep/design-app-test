@@ -9,6 +9,8 @@ import { CategoryDesignViewPage } from '@/ui/pages/DesignPages/DesignViewPage'
 import type { PaymentMethod } from '@/data/entities/PaymentMethod'
 import type { BusinessFont, BusinessTypography } from '@/data/entities/BusinessFont'
 import { buildDesignDocument } from '@/helpers/designDocument'
+import { publicDesignUrl } from '@/helpers/designQrCode'
+import { withPublicDesignSource } from '@/helpers/publicDesignSource'
 import { LoadingBackdrop } from '@/ui/components/LoadingBackdrop'
 import {
   FacebookIcon,
@@ -134,7 +136,7 @@ export function DesignDetailPage({ design, products = [], fonts, typography, col
         </div>
         {design.description && <p className="mt-4 max-w-2xl text-sm leading-6 text-muted">{design.description}</p>}
         {design.status === 'ACTIVE' && (design.modality === 'DIGITAL' || design.modality === 'BOTH') && (
-          <PublicLink code={design.publicCode} />
+          <PublicLink code={design.publicCode} slug={design.businessSlug ?? ''} />
         )}
 
         {hasDigitalStats && design.stats && (
@@ -147,9 +149,14 @@ export function DesignDetailPage({ design, products = [], fonts, typography, col
               <StatCard label="Visualizaciones" value={formatNumber(design.stats.totalViews)} />
               <StatCard label="Visitantes únicos" value={formatNumber(design.stats.uniqueVisitors)} />
               <StatCard label="Clics" value={formatNumber(design.stats.totalClicks)} />
-              <StatCard label="Compartidos" value={formatNumber(design.stats.totalShares)} />
-            </div>
-            <p className="mt-3 text-xs text-muted">También registramos la última visualización para ayudarte a entender el interés por este diseño.</p>
+               <StatCard label="Compartidos" value={formatNumber(design.stats.totalShares)} />
+             </div>
+             <h3 className="mt-6 text-sm font-semibold">Origen de las visitas</h3>
+             <div className="mt-3 grid grid-cols-2 gap-3">
+               <StatCard label="Código QR" value={formatNumber(design.stats.qrViews)} />
+               <StatCard label="Enlace directo" value={formatNumber(design.stats.directViews)} />
+             </div>
+             <p className="mt-3 text-xs text-muted">También registramos la última visualización para ayudarte a entender el interés por este diseño.</p>
           </section>
         )}
         {design.uniqueProductService && singleItem && (
@@ -233,11 +240,12 @@ function formatItemPrice(price: number, currency: string): string {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(price)
 }
 
-function PublicLink({ code }: { code: string }) {
+function PublicLink({ code, slug }: { code: string; slug: string }) {
   const [copied, setCopied] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
-  const url = `${window.location.origin}/v/${code}`
-  const sharedUrl = `${url}?shared=true`
+  const url = publicDesignUrl(code, slug)
+  if (!url) return <p className="mt-5 text-sm text-muted">Enlace público no disponible. Comprueba el slug del negocio y VITE_LIVE_PUBLIC_APP_URL.</p>
+  const sharedUrl = withPublicDesignSource(url, 'app')
 
   const copy = async () => {
     await navigator.clipboard.writeText(sharedUrl)

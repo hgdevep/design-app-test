@@ -12,6 +12,9 @@ export type DesignCategorySupabaseRow = {
 
 export type DesignStatsSupabaseRow = {
   visualizacionesTotal: number
+  visualizacionesApp?: number
+  visualizacionesQR?: number
+  visualizacionesDirectas?: number
   visitantesUnicos: number
   clicsTotal: number
   compartidosTotal: number
@@ -33,6 +36,7 @@ export type DesignSupabaseRow = {
   tipoInventario: Design['inventoryType']
   tipoElementoUnico: Design['uniqueItemType']
   negocioId: string
+  negocio?: { slug: string } | { slug: string }[] | null
   categoriaId: string
   nombre: string
   descripcion: string | null
@@ -86,6 +90,9 @@ export class DesignMapper {
     const mappedStats: DesignStats | null = stats
       ? {
           totalViews: stats.visualizacionesTotal,
+          appViews: Number(stats.visualizacionesApp ?? 0),
+          qrViews: Number(stats.visualizacionesQR ?? 0),
+          directViews: Number(stats.visualizacionesDirectas ?? 0),
           uniqueVisitors: stats.visitantesUnicos,
           totalClicks: stats.clicsTotal,
           totalShares: stats.compartidosTotal,
@@ -103,6 +110,7 @@ export class DesignMapper {
       uniqueItemType: row.unicoProductoServicio ? row.tipoElementoUnico ?? 'PRODUCT' : null,
       inventoryProductIds: (row.inventario ?? []).filter((item) => item.estado === 'ACTIVE').sort((left, right) => left.orden - right.orden).map((item) => item.productoServicioId),
       businessId: row.negocioId,
+      businessSlug: one(row.negocio ?? null)?.slug,
       categoryId: row.categoriaId,
       categoryName: category?.nombre ?? 'Sin categoría',
       categorySlug: category?.slug ?? '',

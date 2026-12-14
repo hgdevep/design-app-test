@@ -154,7 +154,7 @@ export function AdminEditor({ templates, kits, fonts = emptyFonts, searchFonts }
     const context = preview && inventoryReady
       ? applyPreviewExchangeRate(configuredSampleData, inventoryCatalog.items, document?.showExchangeRate !== false ? exchangeRate : null)
       : configuredSampleData
-    return { ...context, design: { qrCode: 'https://example.org/v/vista-previa' } }
+    return { ...context, design: { qrCode: 'https://example.org/negocio/vista-previa' } }
   }, [preview, inventoryReady, configuredSampleData, inventoryCatalog.items, document?.showExchangeRate, exchangeRate])
   const input = useMemo<DesignTemplateInput | null>(() => document ? {
     name, description, categoryId, hasInventory, uniqueProductService, modality, inventoryType, uniqueItemType, document, sampleData: configuredSampleData, exportConfiguration,

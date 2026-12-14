@@ -298,7 +298,18 @@ copy controls for POS. The owner can remove it through the existing confirmation
 
 ## Pedidos y navegación del diseño público
 
-`/v/:code` muestra una barra inferior con la paleta/tipografía del diseño:
+El detalle privado del diseño conserva los cuatro indicadores de Rendimiento
+digital y añade **Origen de las visitas** con tarjetas del mismo estilo:
+**Enlace desde app**, **Código QR**, **Enlace directo**. Un texto aclara que el
+desglose empieza al activar el registro y no reclasifica el histórico.
+No cambian los controles visuales de Compartir/Copiar/QR; solo sus destinos.
+
+Desde 2026-12-14 esta UI vive exclusivamente en `../design-app-liveapp`,
+ruta `/{slug}/{code}`. No cambia el diseño visual; las menciones históricas
+a `/v/` se refieren al visor migrado. En BasicEditor, **Vista previa** abre
+una pestaña nueva después de guardar y conserva abierta la edición.
+
+`/{slug}/{code}` muestra una barra inferior con la paleta/tipografía del diseño:
 Menú, Mi pedido (solo si Solicitar pedidos está habilitado y hay inventario),
 Pagar (solo si está habilitado y hay métodos), y Negocio con el icono Shop.
 Se reserva espacio inferior en el documento y se respeta el safe area.

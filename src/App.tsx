@@ -69,14 +69,13 @@ import { KitDetailPage, KitsPage } from '@/ui/pages/DesignsPage/KitsPage'
 import { DesignsSkeleton } from '@/ui/pages/DesignsPage/DesignsSkeleton'
 import { getDesignItems } from '@/helpers/designInventory'
 import { DesignInventoryPage } from '@/ui/pages/DesignsPage/DesignInventoryPage'
-import { PublicDesignPage } from '@/ui/pages/PublicDesignPage/PublicDesignPage'
 import { SupabaseDesignTemplateRepository } from '@/data/repositories/supabase/SupabaseDesignTemplateRepository'
 import { ManageDesignTemplates } from '@/data/useCases/ManageDesignTemplates'
 import { ManageDesignTemplateKits } from '@/data/useCases/ManageDesignTemplateKits'
 import { SupabaseDesignTemplateKitRepository } from '@/data/repositories/supabase/SupabaseDesignTemplateKitRepository'
 import { SupabaseDesignQrRepository } from '@/data/repositories/supabase/SupabaseDesignQrRepository'
 import { ManageDesignQr } from '@/data/useCases/ManageDesignQr'
-import { publicSupabase, supabase } from '@/data/config/supabase/SupabaseConfig'
+import { supabase } from '@/data/config/supabase/SupabaseConfig'
 import { SupabaseOrderRepository } from '@/data/repositories/supabase/SupabaseOrderRepository'
 import { ManageOrders } from '@/data/useCases/ManageOrders'
 import { SaveDesignOrderRequests } from '@/data/useCases/SaveDesignOrderRequests'
@@ -124,13 +123,8 @@ const deleteItem = new DeleteItem(itemRepository)
 const getItemCategories = new GetItemCategories(itemRepository)
 const addItemImages = new AddItemImages(itemRepository)
 const designRepository = new SupabaseDesignRepository()
-const publicDesignRepository = new SupabaseDesignRepository(publicSupabase)
-const getPublicDesignInventory = new GetDesignInventory(publicDesignRepository)
-const getPublicPaymentMethods = new GetPaymentMethods(new SupabasePaymentMethodRepository(publicSupabase))
-const publicOrders = new ManageOrders(new SupabaseOrderRepository(publicSupabase))
 const manageOrders = new ManageOrders(new SupabaseOrderRepository())
 const saveDesignOrderRequests = new SaveDesignOrderRequests(designRepository)
-const publicMetricEvents = new Set<string>()
 const getDesigns = new GetDesigns(designRepository)
 const getDesign = new GetDesign(designRepository)
 const getDesignInventory = new GetDesignInventory(designRepository)
@@ -178,7 +172,6 @@ function AppRoutes() {
   const [ordersRevision, setOrdersRevision] = useState(0)
   const [session, setSession] = useState<Session | null>(null)
   const [isAuthLoading, setIsAuthLoading] = useState(true)
-  const isPublicDesignPath = path === RoutePath.PublicDesign
   const isAdminEditorPath = path === RoutePath.AdminEditor
 
   useEffect(() => {
@@ -335,41 +328,6 @@ function AppRoutes() {
       cacheKey: `${session?.user.id ?? 'anonymous'}:design-view-inventory:${viewedDesign?.id ?? 'none'}:${viewedDesign?.uniqueProductService}:${viewedDesign?.inventoryType}:${viewedDesign?.uniqueItemType}`,
     },
   )
-  const publicDesignCode = getPublicDesignCode()
-  const publicDesignFetch = useFetch(
-    () => publicDesignRepository.getByPublicCode(publicDesignCode ?? ''),
-    { enabled: isPublicDesignPath && Boolean(publicDesignCode), cacheKey: `public-design:${publicDesignCode ?? 'none'}` },
-  )
-  const publicDesign = publicDesignFetch.data?.publicCode === publicDesignCode ? publicDesignFetch.data : null
-  const publicItemsFetch = useFetch(
-    async () => ({ designId: publicDesign?.id, items: await getPublicDesignInventory.execute(publicDesign) }),
-    {
-      enabled: isPublicDesignPath && Boolean(publicDesign?.hasInventory),
-      cacheKey: `public-design-inventory:${publicDesign?.id ?? 'none'}:${publicDesign?.uniqueProductService}:${publicDesign?.inventoryType}:${publicDesign?.uniqueItemType}`,
-    },
-  )
-  const publicBrandingFetch = useFetch(
-    () => publicDesignRepository.getPublicBranding(publicDesign?.businessId ?? ''),
-    { enabled: isPublicDesignPath && Boolean(publicDesign), cacheKey: `public-design-branding:${publicDesign?.businessId ?? 'none'}` },
-  )
-  const publicPaymentMethodsFetch = useFetch(
-    () => getPublicPaymentMethods.execute(publicDesign?.businessId ?? ''),
-    { enabled: isPublicDesignPath && Boolean(publicDesign), cacheKey: `public-design-payment-methods:${publicDesign?.businessId ?? 'none'}` },
-  )
-
-  useEffect(() => {
-    if (!isPublicDesignPath || !publicDesignFetch.data || !publicDesignCode) return
-    const shared = new URLSearchParams(window.location.search).get('shared') === 'true'
-    const events: Array<'VIEW' | 'SHARE'> = shared ? ['VIEW', 'SHARE'] : ['VIEW']
-    for (const event of events) {
-      const eventKey = `${publicDesignCode}:${event}:${window.location.search}`
-      if (publicMetricEvents.has(eventKey)) continue
-      publicMetricEvents.add(eventKey)
-      void publicDesignRepository.recordPublicEvent(publicDesignCode, event).catch(() => {
-        publicMetricEvents.delete(eventKey)
-      })
-    }
-  }, [isPublicDesignPath, publicDesignCode, publicDesignFetch.data])
   const recentDesignsFetch = useFetch(
     () => getRecentDesigns.execute(businessProfile?.id ?? '', 5),
     {
@@ -417,22 +375,12 @@ function AppRoutes() {
   useEffect(() => {
     if (isAuthLoading) return
     const isAuthRoute = authPaths.has(path)
-    if (!session && !isAuthRoute && !isPublicDesignPath && !isAdminEditorPath) navigate(RoutePath.SignStart)
+    if (!session && !isAuthRoute && !isAdminEditorPath) navigate(RoutePath.SignStart)
     if (session && isAuthRoute) navigate(RoutePath.Home)
-  }, [isAuthLoading, path, session, isPublicDesignPath, isAdminEditorPath])
+  }, [isAuthLoading, path, session, isAdminEditorPath])
 
   if (isAdminEditorPath) return <Suspense fallback={<SplashScreen />}><AdminEditor templates={manageDesignTemplates} kits={manageDesignTemplateKits} searchFonts={searchAdminFonts} /></Suspense>
 
-  if (isPublicDesignPath) {
-    if (publicDesignFetch.error) return <DataError title="No se pudo cargar el diseño" message={publicDesignFetch.error.message} />
-    if (publicDesignFetch.isLoading || publicBrandingFetch.isLoading || publicPaymentMethodsFetch.isLoading) return <DesignsSkeleton />
-    if (!publicDesign) return <DataError title="Diseño no disponible" message="El enlace no existe o el diseño no está publicado." />
-    if (publicDesign.hasInventory && publicItemsFetch.error) return <DataError title="No se pudieron cargar los productos" message={publicItemsFetch.error.message} />
-    if (publicDesign.hasInventory && (publicItemsFetch.isLoading || publicItemsFetch.data?.designId !== publicDesign.id)) return <DesignsSkeleton />
-    if (publicBrandingFetch.error) return <DataError title="No se pudo cargar la identidad del diseño" message={publicBrandingFetch.error.message} />
-    if (publicPaymentMethodsFetch.error) return <DataError title="No se pudieron cargar los métodos de pago" message={publicPaymentMethodsFetch.error.message} />
-    return <PublicDesignPage key={publicDesign.id} design={publicDesign} products={publicDesign.hasInventory && publicItemsFetch.data?.designId === publicDesign.id ? publicItemsFetch.data.items : []} paymentMethods={publicPaymentMethodsFetch.data ?? []} branding={publicBrandingFetch.data ?? { fonts: [], colors: [], businessName: '', logoUrl: null, typography: { titleFontId: null, subtitleFontId: null, bodyFontId: null } }} onPaymentMethods={() => void publicDesignRepository.recordPublicEvent(publicDesignCode ?? '', 'CTA_CLICK').catch(() => undefined)} onCustomerLookup={(identification) => publicOrders.lookupCustomer(publicDesign.publicCode, identification)} onCustomerOrders={(identification) => publicOrders.getCustomerOrders(publicDesign.publicCode, identification)} onRequestOrder={(input) => publicOrders.request(input)} />
-  }
   if (isAuthLoading || (!session && !authPaths.has(path)) || (session && authPaths.has(path))) {
     return <SplashScreen />
   }
@@ -581,7 +529,6 @@ function AppRoutes() {
                }}
               onBack={() => navigate(`/designs/${currentDesign.id}` as RoutePath)}
               onExport={() => navigate(`/designs/${currentDesign.id}/export` as RoutePath)}
-              onPreview={() => navigate(`/v/${currentDesign.publicCode}` as RoutePath)}
              onSaveInventory={async (items) => {
                await designRepository.saveInventory(currentDesign.id, businessProfile.id, items)
                viewedDesignFetch.setData({ ...currentDesign, document: currentDesign.document, inventoryProductIds: items.map((item) => item.id), hasInventory: items.length > 0 })
@@ -591,13 +538,11 @@ function AppRoutes() {
                 await designRepository.savePaymentMethodsVisibility(currentDesign.id, businessProfile.id, visible)
                 viewedDesignFetch.setData({ ...currentDesign, document: currentDesign.document, showPaymentMethods: visible })
                  if (designsFetch.data) designsFetch.setData(designsFetch.data.map((design) => design.id === currentDesign.id ? { ...design, showPaymentMethods: visible } : design))
-                 publicDesignFetch.refetch()
                }}
                onSaveOrderRequests={async (enabled) => {
                  await saveDesignOrderRequests.execute(businessProfile.id, currentDesign.id, enabled)
                  viewedDesignFetch.setData({ ...currentDesign, document: currentDesign.document, allowOrderRequests: enabled })
                  if (designsFetch.data) designsFetch.setData(designsFetch.data.map((design) => design.id === currentDesign.id ? { ...design, allowOrderRequests: enabled } : design))
-                 publicDesignFetch.refetch()
                }}
               onSave={async (document, fonts) => {
                 const updated = { ...currentDesign, document, fonts: fonts ?? currentDesign.fonts }
@@ -605,7 +550,6 @@ function AppRoutes() {
                 await saveDesignDocument.execute(businessProfile.id, currentDesign.id, document, documentMiniatures)
                 viewedDesignFetch.setData({ ...updated, documentMiniatures })
                 if (designsFetch.data) designsFetch.setData(designsFetch.data.map((design) => design.id === currentDesign.id ? { ...design, document, fonts: updated.fonts, documentMiniatures } : design))
-              publicDesignFetch.refetch()
               recentDesignsFetch.refetch()
             }} />}
               {path === RoutePath.DesignExport && currentDesign && exportDesign && businessProfile && exportBranding && <DesignExportPage key={`${currentDesign.id}:${currentDesign.updatedAt}`} design={exportDesign} isLoadingConfiguration={exportConfigurationFetch.isLoading} configurationError={exportConfigurationFetch.error} onRetryConfiguration={exportConfigurationFetch.refetch} products={currentDesignItems} branding={exportBranding} onBack={() => navigate(`/designs/${currentDesign.id}` as RoutePath)} onViewPreview={(configuration) => { saveDesignExportConfiguration(currentDesign.id, configuration); navigate(`/designs/${currentDesign.id}/export/preview` as RoutePath) }} onExportComplete={(configuration) => { saveDesignExportConfiguration(currentDesign.id, configuration); navigate(`/designs/${currentDesign.id}/export/success` as RoutePath) }} />}
@@ -640,11 +584,6 @@ function getInventoryItemId(): string | null {
 function getDesignId(): string | null {
   const match = window.location.pathname.match(/^\/designs\/([^/]+)/)
   return match?.[1] ?? null
-}
-
-function getPublicDesignCode(): string | null {
-  const match = window.location.pathname.match(/^\/v\/([^/]+)/)
-  return match?.[1] ? decodeURIComponent(match[1]) : null
 }
 
 function getKitId(): string | null {

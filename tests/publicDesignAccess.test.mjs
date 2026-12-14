@@ -126,14 +126,13 @@ test('public design, branding, inventory, payments and metrics never inherit a p
 
 test('the public route wires every data source and metric to the isolated client', async () => {
   const app = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8')
-  assert.match(app, /publicDesignRepository = new SupabaseDesignRepository\(publicSupabase\)/)
-  assert.match(app, /getPublicDesignInventory = new GetDesignInventory\(publicDesignRepository\)/)
-  assert.match(app, /getPublicPaymentMethods = new GetPaymentMethods\(new SupabasePaymentMethodRepository\(publicSupabase\)\)/)
-  const publicFetches = app.slice(app.indexOf('const publicDesignCode ='), app.indexOf('const recentDesignsFetch ='))
-  assert.doesNotMatch(publicFetches, /\bdesignRepository\.|\bgetDesignInventory\.|\bgetPaymentMethods\./)
-  assert.match(publicFetches, /getPublicDesignInventory\.execute\(publicDesign\)/)
-  assert.match(publicFetches, /getPublicPaymentMethods\.execute/)
-  assert.match(app, /onPaymentMethods=\{\(\) => void publicDesignRepository\.recordPublicEvent/)
+  assert.doesNotMatch(app, /PublicDesignPage|RoutePath.PublicDesign|publicDesignFetch/)
+  const live = await readFile(new URL('../../design-app-liveapp/src/App.tsx', import.meta.url), 'utf8')
+  assert.match(live, /repository = new SupabasePublicDesignRepository\(publicSupabase\)/)
+  assert.match(live, /getInventory = new GetDesignInventory\(repository\)/)
+  assert.match(live, /getPayments = new GetPaymentMethods\(new SupabasePaymentMethodRepository\(publicSupabase\)\)/)
+  assert.match(live, /new ManageOrders\(new SupabaseOrderRepository\(publicSupabase\)\)/)
+  assert.match(live, /onPaymentMethods=\{\(\) => void repository\.recordPublicEvent/)
 })
 
 test('solo Últimos pedidos de / y /manage/orders activan el refresco de 60 segundos', async () => {
@@ -146,7 +145,7 @@ test('solo Últimos pedidos de / y /manage/orders activan el refresco de 60 segu
   const list = await readFile(new URL('../src/ui/pages/OrdersPage/OrdersPage.tsx', import.meta.url), 'utf8')
   assert.match(list, /refreshIntervalMs: ORDER_REFRESH_INTERVAL_MS/)
   assert.match(app, /path === RoutePath\.Orders && businessProfile && <OrdersPage/)
-  const publicPage = await readFile(new URL('../src/ui/pages/PublicDesignPage/PublicDesignPage.tsx', import.meta.url), 'utf8')
+  const publicPage = await readFile(new URL('../../design-app-liveapp/src/ui/pages/PublicDesignPage/PublicDesignPage.tsx', import.meta.url), 'utf8')
   assert.doesNotMatch(publicPage, /refreshIntervalMs|ORDER_REFRESH_INTERVAL_MS/)
 })
 

@@ -11,8 +11,9 @@ import { buildDesignMiniatures } from '@/helpers/designMiniatures'
 import { parseTemplateExportConfiguration } from '@/helpers/templateExportConfiguration'
 import type { TemplateExportConfiguration } from '@/data/entities/TemplateExportConfiguration'
 import { businessSocialUrl } from '@/helpers/businessSocialLinks'
+import type { PublicDesignEventType, PublicDesignSource } from '@/data/entities/PublicDesignEvent'
 
-const legacyDesignViewSelect = '*, categoria:CategoriasDisenos(id, slug, nombre), estadisticas:EstadisticasDisenos(*)'
+const legacyDesignViewSelect = '*, negocio:Negocios(slug), categoria:CategoriasDisenos(id, slug, nombre), estadisticas:EstadisticasDisenos(*)'
 const designViewSelect = `${legacyDesignViewSelect}, qr:DisenosCodigosQR!DisenosCodigosQR_disenoId_fkey(destinoDisenoId, bloqueadoPorKit, kitId, destino:Disenos!DisenosCodigosQR_destinoDisenoId_fkey(id, nombre, codigoPublico, modalidad, estado))`
 const inventorySelect = ', inventario:DisenosInventario(productoServicioId, orden, estado)'
 
@@ -230,7 +231,7 @@ export class SupabaseDesignRepository implements DesignRepository {
     }
   }
 
-  async recordPublicEvent(code: string, type: 'VIEW' | 'SHARE' | 'CTA_CLICK'): Promise<void> {
+  async recordPublicEvent(code: string, type: PublicDesignEventType, source: PublicDesignSource = 'DIRECT', eventId?: string): Promise<void> {
     const { data: design, error: designError } = await this.client
       .from('Disenos')
       .select('id')
@@ -241,35 +242,11 @@ export class SupabaseDesignRepository implements DesignRepository {
     if (designError) throw designError
     if (!design) return
 
-    const { data: stats, error: statsError } = await this.client
-      .from('EstadisticasDisenos')
-      .select('id, visualizacionesTotal, visitantesUnicos, clicsTotal, compartidosTotal')
-      .eq('disenoId', design.id)
-      .maybeSingle()
-    if (statsError) throw statsError
-    if (!stats) return
-
-    const increments = {
-      visualizacionesTotal: type === 'VIEW' ? 1 : 0,
-      visitantesUnicos: type === 'VIEW' ? 1 : 0,
-      clicsTotal: type === 'CTA_CLICK' ? 1 : 0,
-      compartidosTotal: type === 'SHARE' ? 1 : 0,
-    }
-    const { error: updateError } = await this.client
-      .from('EstadisticasDisenos')
-      .update({
-        visualizacionesTotal: Number(stats.visualizacionesTotal) + increments.visualizacionesTotal,
-        visitantesUnicos: Number(stats.visitantesUnicos) + increments.visitantesUnicos,
-        clicsTotal: Number(stats.clicsTotal) + increments.clicsTotal,
-        compartidosTotal: Number(stats.compartidosTotal) + increments.compartidosTotal,
-        ultimaVisualizacion: type === 'VIEW' ? new Date().toISOString() : undefined,
-      })
-      .eq('id', stats.id)
-    if (updateError) throw updateError
-
+    // The INSERT and aggregate increments are one database transaction.
     const { error: eventError } = await this.client
       .from('EventosDisenos')
-      .insert({ disenoId: design.id, tipo: type })
+      .insert({ ...(eventId ? { id: eventId } : {}), disenoId: design.id, tipo: type, origen: source })
+    if (eventId && eventError?.code === '23505') return
     if (eventError) throw eventError
   }
 

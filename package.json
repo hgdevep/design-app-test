@@ -16,6 +16,7 @@
     "test:table-tents": "node --experimental-transform-types --test tests/tableTents.test.mjs",
     "test:designs": "node --experimental-strip-types --test tests/designDocument.test.mjs tests/designInventory.test.mjs tests/inventoryContainer.test.mjs",
     "test:basic": "node --experimental-transform-types --test tests/basicEditor.test.mjs",
+    "test:category-settings": "node --experimental-transform-types --test tests/designCategorySettings.test.mjs",
     "test:export": "node --experimental-strip-types --test tests/exportConfiguration.test.mjs tests/paginatedExport.test.mjs tests/directPdf.test.mjs",
     "sync:google-fonts": "node scripts/syncGoogleFonts.mjs",
     "preview": "vite preview"

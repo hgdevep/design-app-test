@@ -152,7 +152,7 @@ test('triangular profile preserves mm geometry: 15 + 140 + 65 + 140 = 360', () =
   assert.equal(validateExportConfiguration({ ...config, tableTent: { ...config.tableTent, foldMarks: false } }, caps), false)
 })
 
-test('table tent export duplicates one face only at output, with real bleed, unprinted glue and exterior marks', () => {
+test('table tent export preserves face size, bleed/glue and complete vector cut/fold guides', () => {
   const caps = capabilities(), config = createExportConfiguration(caps, 'PRINT_PDF')
   const d = { ...design(), publishedTemplateExportConfiguration: caps }
   const before = structuredClone(d.document)
@@ -166,11 +166,53 @@ test('table tent export duplicates one face only at output, with real bleed, unp
   assert.match(pages[0].html, /rotate\(180\)/)
   assert.match(pages[0].html, /viewBox="-30 -30 1060 1460"/)
   assert.match(pages[0].html, /data-glue-reserve/)
-  assert.equal((pages[0].html.match(/data-print-mark="fold"/g) ?? []).length, 6)
-  assert.equal((pages[0].html.match(/data-print-mark="cut"/g) ?? []).length, 8)
+  assert.equal((pages[0].html.match(/data-print-mark="fold"/g) ?? []).length, 9)
+  assert.equal((pages[0].html.match(/data-print-mark="cut"/g) ?? []).length, 14)
+  assert.equal((pages[0].html.match(/data-print-guide="outline"/g) ?? []).length, 6)
+  assert.equal((pages[0].html.match(/data-print-guide="crease"/g) ?? []).length, 3)
   assert.deepEqual(d.document, before)
 })
 
+test('solid cut and dashed fold guides extend through bleed into black paper marks, preserving contrast', () => {
+  const caps = capabilities(), config = createExportConfiguration(caps, 'PRINT_PDF')
+  for (const [background, stroke] of [['#111', '#ffffff'], ['#123456', '#ffffff'], ['#ffffff', '#000000'], ['#bd7b6b', '#000000']]) {
+    const d = { ...design(), publishedTemplateExportConfiguration: caps }
+    d.document.background = '#ffffff'
+    d.document.layers.unshift({ id: 'background', type: 'rect', x: 0, y: 0, width: 1000, height: 1400, fill: background })
+    const page = buildExportPages(d, [], config, [], undefined, { publicOrigin: 'https://app.example.test' })[0]
+    const outline = [...page.html.matchAll(/<line[^>]*data-print-guide="outline"[^>]*>/g)].map(([line]) => line)
+    assert.equal(outline.length, 6)
+    assert.equal(outline.filter(line => line.includes(`stroke="${stroke}"`)).length, stroke === '#000000' ? 6 : 3)
+    assert.match(outline[0], /x1="-3" y1="0" x2="103" y2="0" stroke="#000000"/)
+    assert.match(outline[1], /x1="-3" y1="360" x2="103" y2="360"/)
+    assert.ok(outline.every(line => !line.includes('stroke-dasharray')))
+    const creases = [...page.html.matchAll(/<line[^>]*data-print-guide="crease"[^>]*>/g)].map(([line]) => line)
+    assert.equal(creases.length, 3)
+    assert.ok(creases.every(line => line.includes('x1="-3"') && line.includes('x2="103"') && line.includes('stroke-dasharray="1 1"')))
+    assert.match(creases[0], /y1="15" x2="103" y2="15" stroke="#000000"/)
+    assert.ok(creases.slice(1).every(line => line.includes(`stroke="${stroke}"`)))
+    const exterior = [...page.html.matchAll(/<line[^>]*data-print-mark[^>]*>/g)].map(([line]) => line).filter(line => !line.includes('data-print-guide'))
+    assert.equal(exterior.length, 14)
+    assert.ok(exterior.every(line => line.includes('stroke="#000000"')
+      && (line.includes('data-print-mark="fold"') ? line.includes('stroke-dasharray="1 1"') : !line.includes('stroke-dasharray'))))
+    assert.ok(exterior.some(line => line.includes('x1="-7" y1="155" x2="-3" y2="155"')))
+    assert.ok(exterior.some(line => line.includes('x1="103" y1="155" x2="107" y2="155"')))
+    const repeated = buildExportPages(d, [], { ...config, tableTent: { ...config.tableTent, fillSheet: true } }, [], undefined, { publicOrigin: 'https://app.example.test' })[0]
+    assert.equal((repeated.html.match(/data-print-guide="outline"/g) ?? []).length, 12)
+    assert.equal((repeated.html.match(/data-print-guide="crease"/g) ?? []).length, 6)
+  }
+})
+
+test('optional cut/fold guides can still be disabled', () => {
+  const caps = capabilities()
+  caps.print.cropMarks = 'OPTIONAL'
+  caps.print.tableTent.foldMarks = 'OPTIONAL'
+  const config = createExportConfiguration(caps, 'PRINT_PDF')
+  const page = buildExportPages({ ...design(), publishedTemplateExportConfiguration: caps }, [], {
+    ...config, cropMarks: false, tableTent: { ...config.tableTent, foldMarks: false },
+  }, [], undefined, { publicOrigin: 'https://app.example.test' })[0]
+  assert.doesNotMatch(page.html, /data-print-mark|data-print-guide/)
+})
 test('physical/BOTH table-tent artwork uses reference composition, not mobile menu enlargement', () => {
   assert.ok(usesReferenceArtwork(design()))
   assert.ok(usesReferenceArtwork({ modality: 'BOTH', publishedTemplateExportConfiguration: capabilities() }))

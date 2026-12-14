@@ -11,6 +11,7 @@ import { mergeDesignFonts, resolveDesignTextVariants } from './designText.ts'
 import type { ExchangeRate } from '../data/entities/ExchangeRate.ts'
 import { designQrUrl } from './designQrCode.ts'
 import { usesReferenceArtwork } from './designArtworkMode.ts'
+import { designBackgroundColor } from './designBackground.ts'
 
 type DesignDocumentOptions = {
   products?: Item[]
@@ -167,12 +168,7 @@ export function buildDesignDocument(design: Design, options: DesignDocumentOptio
   const sourceDocument = options.preview
     ? design.previewDocument?.templateDocument ?? design.document ?? design.previewDocument?.document
     : design.document ?? design.previewDocument?.templateDocument ?? design.previewDocument?.document
-  const backgroundLayer = sourceDocument ? findBackgroundLayer(sourceDocument.layers) : undefined
-  const backgroundValue = sourceDocument?.brandOverrides?.backgroundColor
-    ?? (typeof backgroundLayer?.fill === 'string' ? backgroundLayer.fill : sourceDocument?.background)
-  const bodyBackground = typeof backgroundValue === 'string' && /^(#[\da-f]{3,8}|[a-z]+|(?:rgb|hsl)a?\([\d.,%\s/-]+\))$/i.test(backgroundValue)
-    ? backgroundValue
-    : '#FFFFFF'
+  const bodyBackground = designBackgroundColor({ ...design, document: sourceDocument ?? null }, options.colors, options.useBusinessBranding === true)
   const html = buildDesignArtwork(design, { ...options, svgIdPrefix: `${prefix}-reference` })
   const responsive = options.mobileTypography && !options.preview && !usesReferenceArtwork(design)
   const mobileHtml = responsive ? buildDesignArtwork(design, { ...options, ...mobileDesignArtworkOptions, svgIdPrefix: `${prefix}-mobile` }) : ''
@@ -187,17 +183,6 @@ export function buildDesignDocument(design: Design, options: DesignDocumentOptio
   const fontLinks = renderGoogleFontLinks(fonts)
   const fontCss = renderFontCss(fonts, typography)
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${fontLinks}<style>html,body{margin:0;min-height:100%;width:100%}body{box-sizing:border-box;background:${escapeMarkup(bodyBackground)}}svg{max-width:100%}${scrollCss}${paymentSpaceCss}${mobileCss}</style>${fontCss ? `<style id="design-fonts">${escapeStyle(fontCss)}</style>` : ''}</head><body>${artwork}</body></html>`
-}
-
-function findBackgroundLayer(layers: TemplateDocument['layers']): TemplateDocument['layers'][number] | undefined {
-  for (const layer of layers) {
-    if (layer.id === 'background') return layer
-    if (layer.children) {
-      const nested = findBackgroundLayer(layer.children)
-      if (nested) return nested
-    }
-  }
-  return undefined
 }
 
 function renderGoogleFontLinks(fonts: BusinessFont[]): string {

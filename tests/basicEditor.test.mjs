@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { resetDesignImage, resetDesignTextLineHeights, resetDesignTypography, updateDesignBranding } from '../src/helpers/designBranding.ts'
-import { changeDesignTextFont, changeDesignTextVariant, getDesignTextLineHeights, getFontVariantLabel, resolveDesignTextVariants } from '../src/helpers/designText.ts'
+import { changeDesignTextFont, changeDesignTextVariant, getDesignTextLineHeights, getFontVariantLabel, hasDesignPriceBindings, resolveDesignTextVariants } from '../src/helpers/designText.ts'
 import { applyDesignImageOverrides, getEditableDesignImages, isSvgImage } from '../src/helpers/designImages.ts'
 import { expandTemplateLayers, parseTemplateDocument } from '../src/helpers/templateDocument.ts'
 import { buildDesignArtwork, buildDesignDocument, mobileDesignArtworkOptions } from '../src/helpers/designDocument.ts'
@@ -16,6 +16,27 @@ const document = () => ({
     { id: 'text', type: 'text', x: 0, y: 0, text: 'Texto', fill: '{{brand.color1}}' },
     { id: 'logo', type: 'image', x: 0, y: 0, width: 100, height: 100, src: '{{brand.logoUrl}}', isLogo: true },
   ],
+})
+
+test('price color controls require actual visible price tags, not saved colors or layer names', () => {
+  const source = document()
+  source.brandOverrides = { textColors: { price: '#D1020B' } }
+  assert.equal(hasDesignPriceBindings(source), false)
+  source.layers.push({ id: 'product-price', type: 'text', text: 'Escanea el QR' })
+  assert.equal(hasDesignPriceBindings(source), false)
+  for (const namespace of ['product', 'service', 'item', 'inventory']) {
+    for (const field of ['price', 'priceLocal']) {
+      const nested = { ...source, layers: [{ id: 'list', type: 'list', children: [
+        { id: 'arbitrary', type: 'text', text: `{{ ${namespace}.${field} }}` },
+      ] }] }
+      assert.equal(hasDesignPriceBindings(nested), true)
+      assert.equal(hasDesignPriceBindings({ ...nested, layers: [{ ...nested.layers[0], visible: false }] }), false)
+    }
+  }
+  assert.equal(hasDesignPriceBindings({ ...source, layers: [
+    { id: 'image', type: 'image', src: '{{product.price}}' },
+    { id: 'hidden', type: 'text', text: '{{product.price}}', visible: false },
+  ] }), false)
 })
 
 test('logo and palette changes modify only the document and preserve reusable bindings', () => {

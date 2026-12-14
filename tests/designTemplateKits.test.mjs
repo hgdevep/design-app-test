@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { readFile } from 'node:fs/promises'
 import { createClient } from '@supabase/supabase-js'
 import { ManageDesignTemplateKits } from '../src/data/useCases/ManageDesignTemplateKits.ts'
 import { DesignTemplateKitMapper } from '../src/data/mappers/supabase/DesignTemplateKitMapper.ts'
@@ -14,6 +15,17 @@ const row = {
   fechaCreacion: '2026-12-13T12:00:00Z', fechaActualizacion: '2026-12-13T12:01:00Z',
   elementos: [{ disenoPlantillaId: second, orden: 1 }, { disenoPlantillaId: first, orden: 0 }],
 }
+
+test('direct kit detail loads design previews independently, with loading/error guards and no product fetch', async () => {
+  const app = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8')
+  const designsQuery = app.slice(app.indexOf('const designsFetch = useFetch('), app.indexOf('const viewedDesignFetch = useFetch('))
+  assert.match(designsQuery, /getDesigns\.execute/)
+  assert.match(designsQuery, /enabled: Boolean\([^;\n]*isKitDetailPath/)
+  assert.match(app, /if \(\([^\n]*isKitDetailPath\) && designsFetch\.isLoading\) return <DesignsSkeleton/)
+  assert.match(app, /if \(\([^\n]*isKitDetailPath\) && designsFetch\.error\) return <DataError/)
+  const itemsQuery = app.slice(app.indexOf('const itemsFetch = useFetch('), app.indexOf('const categoriesFetch = useFetch('))
+  assert.doesNotMatch(itemsQuery, /isKitDetailPath|isKitsPath/)
+})
 
 test('kit validation rejects invalid names, counts, duplicates and IDs without persistence', async () => {
   let calls = 0

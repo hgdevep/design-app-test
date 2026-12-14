@@ -82,3 +82,13 @@ export function getDesignTextLineHeights(document: TemplateDocument): Record<Tem
   visit(document.layers)
   return { title: 1.2, subtitle: 1.2, body: 1.2, ...defaults, ...document.brandOverrides?.textLineHeights }
 }
+
+/** Saved price-color overrides alone do not imply that the artwork uses prices. */
+export function hasDesignPriceBindings(document: TemplateDocument): boolean {
+  const visit = (layers: TemplateLayer[]): boolean => layers.some((layer) => {
+    if (layer.visible === false) return false
+    return (layer.type === 'text' && /\{\{\s*(?:product|service|item|inventory)\.(?:price|priceLocal)\s*\}\}/.test(layer.text ?? ''))
+      || Boolean(layer.children && visit(layer.children))
+  })
+  return visit(document.layers)
+}

@@ -46,6 +46,7 @@ nav.be-editor-chrome-hidden { height: 0; min-height: 0; overflow: hidden; paddin
   scrollbar-width: none;
 }
 .be-more-sheet { height: auto; max-height: 65dvh; overflow-y: auto; }
+.be-qr-target-menu { max-height: 85dvh; }
 .be-inventory-sheet { height: 75dvh; }
 .be-inventory-content { scrollbar-width: none; }
 .be-inventory-content::-webkit-scrollbar { display: none; }

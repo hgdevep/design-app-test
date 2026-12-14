@@ -262,8 +262,13 @@ function ConfigurationFields({ configuration: config, capabilities, onChange }: 
       </label>)}
       <OptionCards label="Papel de impresión" value={config.sheetSizeId} onChange={(sheetSizeId) => update({ sheetSizeId })} options={print.sheet.sizes.map((size) => [size.id, `${size.name} · ${size.width} × ${size.height} mm`])} />
       {print.tableTent.foldMarks === 'OPTIONAL' && <label className="flex gap-3 text-sm"><input type="checkbox" checked={config.tableTent.foldMarks} onChange={(event) => update({ tableTent: { ...config.tableTent!, foldMarks: event.target.checked } })} />Incluir marcas exteriores de hendido</label>}
-      <label className="flex gap-3 text-sm"><input type="checkbox" checked={config.tableTent.fillSheet} onChange={(event) => update({ tableTent: { ...config.tableTent!, fillSheet: event.target.checked } })} />Llenar el papel con copias del hablador, sin reducir su tamaño</label>
-      <p className="text-xs leading-5 text-muted">QR y marcas vectoriales, arte a {print.rasterDpi} ppp. PDF híbrido RGB; no es una certificación PDF/X o CMYK. Si no cabe, cambia el papel o el tamaño de la cara.</p>
+      <div className="flex items-center justify-between gap-4 border-t border-border py-4">
+        <div><p className="text-sm font-semibold">Llenar el papel con copias del hablador</p><p className="mt-1 text-xs text-muted">Sin reducir su tamaño.</p></div>
+        <button type="button" role="switch" aria-checked={config.tableTent.fillSheet} aria-label="Llenar el papel con copias del hablador" onClick={() => update({ tableTent: { ...config.tableTent!, fillSheet: !config.tableTent!.fillSheet } })}
+          className={`relative h-6 w-11 shrink-0 rounded-full p-0.5 transition ${config.tableTent.fillSheet ? 'bg-creative-purple' : 'bg-border'}`}>
+          <span className={`block h-5 w-5 rounded-full bg-paper shadow-sm transition-transform ${config.tableTent.fillSheet ? 'translate-x-5' : ''}`} />
+        </button>
+      </div>
     </>}
     {config.target === 'PRINT_PDF' && print && <>
       {print.cropMarks === 'OPTIONAL' && <label className="flex items-center gap-3 text-sm"><input type="checkbox" checked={config.cropMarks} onChange={(event) => update({ cropMarks: event.target.checked })} />Incluir marcas exteriores de corte</label>}

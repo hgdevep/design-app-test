@@ -264,6 +264,28 @@ la migración para imprimir enlaces públicos correctos.
 idempotencia, copia independiente por instancia, rollback tras un fallo final,
 conservación de reglas tras editar el catálogo y validación de exportación.
 
+## Configuraciones por categoría — 2026-12-14
+
+`20261214180000_design_category_settings.sql` crea
+`DisenosCategoriasConfiguraciones`, con PK UUIDv7, FK a `CategoriasDisenos`,
+unicidad por categoría/control, orden y lista cerrada de controles. Habilita
+Métodos de pago, Solicitar pedidos y Mostrar tasa de cambio solo en Menús.
+Habladores y las demás categorías empiezan sin configuraciones. No modifica
+diseños, plantillas, opciones guardadas ni el AdminEditor.
+
+RLS permite SELECT a `authenticated` sobre categorías activas; se revocan DML y
+privilegios heredados, incluido TRUNCATE. Solo administración escribe.
+El cliente consulta por GET al abrir el panel, nunca por RPC.
+
+Aplicada en desarrollo `retgmcesiglnprzkildb` y registrada como `20261214180000`,
+tras una simulación con ROLLBACK y comprobaciones en la transacción de aplicación.
+Se verificaron las tres filas de Menús, la ausencia de filas para Habladores y
+los permisos de lectura sin escritura de clientes. No se ejecutaron la baseline
+ni otras incrementales ni se reparó el historial previo.
+
+Pruebas: `designCategorySettings.integration.sql`, `npm run
+test:category-settings` y `/tests/browser/editorCategorySettings.html`.
+
 ## Pruebas sin acceso remoto
 
 ```bash

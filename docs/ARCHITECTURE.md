@@ -237,8 +237,8 @@ no activa comportamiento por ID ni slug. La capacidad opcional
 `print.tableTent` y la composición `TABLE_TENT` declaran la salida triangular.
 `usesReferenceArtwork` conserva la tipografía/geometría de referencia para
 diseños físicos y perfiles de hablador, también en móvil y exportación digital.
-La vista previa de estas piezas es privada y de una cara, no `/v/` de una pieza
-exclusivamente física.
+El lienzo de estas piezas muestra una cara; los diseños exclusivamente físicos
+no ofrecen la acción Vista previa ni abren `/v/`. El molde se ve al exportar.
 
 El listado de diseños individuales ofrece **Crear diseño**, usando el caso de
 uso existente y el catálogo publicado, sin crear plantillas. La solicitud UUID
@@ -305,15 +305,28 @@ quedan congeladas en `DisenosCodigosQR.bloqueadoPorKit`; editar/eliminar miembro
 del catálogo no las cambia. El negocio no puede borrar/ocultar/reemplazar la
 capa QR obligatoria mediante guardado JSON ni modificar la relación directamente.
 
+La ruta de detalle de kit activa la consulta de diseños también al entrar por
+URL directa o recargar, sin depender de haber abierto Individuales. Espera su
+skeleton/estado de error antes de mostrar las filas compartidas `DesignListRow`
+con miniaturas, modalidad, estado y métricas. No activa la descarga de productos
+del negocio para esas miniaturas.
+
 `tableTentGeometry` calcula cara, base, pestaña, sangrado, marcas y papel en mm
 independientes del DPI. `tableTentExport` compone trasera a 180° y frontal a 0°,
 extiende el fondo real al sangrado, reserva la pega en blanco y añade marcas
-exteriores. No imprime textos guía. No se reduce para que quepa en otro papel.
+exteriores, contorno continuo de corte y líneas discontinuas de doblez a todo
+lo ancho, prolongadas a través del sangrado hasta el margen blanco. Las partes
+sobre papel blanco son negras, continuas para corte y discontinuas para doblez.
+Las guías finas son blancas sobre fondos oscuros y negras sobre claros;
+la pestaña blanca conserva sus guías negras. Respetan las opciones de corte/hendido.
+No imprime textos guía. No se reduce para que quepa en otro papel.
 La repetición opcional llena la hoja con moldes completos, nunca con caras sueltas.
 Los atributos técnicos/slots solo transportan SVG escapado; no scripts.
 
 El PDF del molde es **híbrido RGB**: arte a la resolución configurada y QR/marcas
 como operaciones vectoriales de jsPDF, excluidos del JPEG. `pdfPrintVectors`
+conserva el color y grosor físico de cada guía (0,0882 mm), sin forzar negro al
+pasar de la vista previa al PDF. También
 mide las transformaciones SVG reales y rechaza QR con módulos inferiores a
 0,35 mm, deformación, transparencia, recorte o invasión de la zona segura de
 cada cara. Usa el viewport de corte, no el bounding box que incluye sangrado.
@@ -437,6 +450,32 @@ que ninguna consulta pública envía el token privado.
 
 ### BasicEditor de cuenta
 
+`DisenosCategoriasConfiguraciones` declara los controles habilitados por categoría
+(`PAYMENT_METHODS`, `ORDER_REQUESTS`, `EXCHANGE_RATE`), con PK UUIDv7, FK a
+`CategoriasDisenos`, orden y unicidad categoría/control. Solo administración
+escribe; RLS permite GET autenticado de categorías activas. No hay controles de
+configuración de categorías en `/admin/editor`. La incremental habilita las tres
+opciones en Menús y deja Habladores sin filas.
+
+Al abrir Configuración: `SettingsSheet -> GetDesignCategorySettings ->
+DesignCategorySettingsRepository -> SupabaseDesignCategorySettingsRepository ->
+DesignCategorySettingMapper`. Se consulta por `categoriaId`, sin RPC ni descarga
+de inventario. La UI no infiere opciones por slug, modalidad o JSON de plantilla.
+Una lista vacía muestra «Este diseño no tiene configuraciones»; carga/error con
+reintento son estados distintos. Esto declara disponibilidad de controles, no
+reemplaza las RLS ni cambia las opciones ya guardadas en cada diseño.
+
+Posición está disponible también sin inventario. `designBackgroundColor` resuelve
+el fondo real (capa, bindings de marca y overrides, incluidos HEX abreviados) para
+el body HTML y el área libre bajo el lienzo, sin cambiar su tamaño. La barra y los
+sheets conservan los colores de la aplicación; salir del editor restaura el body.
+
+Vinculación QR carga solo el diseño destino por ID/negocio mediante `GetDesign`,
+sin inventario, para mostrar categoría, nombre, preview, modalidad y estado.
+Usa `BottomSheetMenu` con altura según contenido hasta 85dvh, skeletons y Volver a Más, sin botón de
+detalle ni los antiguos párrafos explicativos. Mantiene bloqueo por kit y selector/paginación cuando aplica.
+Las previews de vinculación no descargan productos.
+
 `src/ui/pages/BasicEditor/BasicEditor.tsx` es el editor básico móvil, autenticado,
 separado del AdminEditor de plantillas. La ruta es `/designs/:id/editor`.
 Los enlaces antiguos `/designs/:id/view` se sustituyen en el historial por
@@ -530,6 +569,12 @@ una de sus capas, y la selección explícita sigue accesible aunque un hit-area
 transparente quede por delante. No hay límites de cabecera ni snapping.
 
 ### Assets del BasicEditor
+
+Las muestras de Imágenes usan `useImageTone`/`detectImageTone` (caché acotada por
+fuente, análisis de píxeles visibles) en lista y detalle. Blancas: fondo ink;
+negras: paper; a color/mixtas o con errores de carga/CORS: neutral. El tinte SVG
+efectivo tiene prioridad sobre los colores de la fuente. Solo cambia la muestra,
+no la imagen ni el documento persistido.
 
 `helpers/designImages.ts` descubre recursivamente todas las capas de imagen,
 incluidas las estáticas y fondos de imagen; los logos siguen en Marca y color.

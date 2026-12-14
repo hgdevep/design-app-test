@@ -110,7 +110,7 @@ export function PublicFixture({ allowOrders = true, showExchangeRate = true, sho
 export function SettingsFixture() {
   const [enabled, setEnabled] = useState(false)
   const [showExchangeRate, setShowExchangeRate] = useState(true)
-  return <SettingsSheet showPaymentMethods={true} allowOrderRequests={enabled} onPaymentMethods={async () => {}}
+  return <SettingsSheet loadSettings={async () => ['PAYMENT_METHODS', 'ORDER_REQUESTS', 'EXCHANGE_RATE']} showPaymentMethods={true} allowOrderRequests={enabled} onPaymentMethods={async () => {}}
     showExchangeRate={showExchangeRate} onExchangeRate={setShowExchangeRate}
     onOrderRequests={async (value) => { await new Promise<void>((resolve) => { releaseSetting = resolve }); setEnabled(value) }}
     onBack={() => {}} onClose={() => {}} />
@@ -361,7 +361,7 @@ async function run() {
   check(document.body.textContent?.includes('Bs. 9.395,50'), 'Últimos pedidos muestra referencia en Bs.')
   const saved: TemplateDocument[] = []
   const renderEditor = (document: TemplateDocument, key: string) => root.render(<BasicEditor key={key}
-    design={{ ...design, document }} business={business} products={[product]} inventoryItems={[product]}
+    design={{ ...design, document }} business={business} products={[product]} inventoryItems={[product]} loadSettings={async () => ['PAYMENT_METHODS', 'ORDER_REQUESTS', 'EXCHANGE_RATE']}
     onSave={async (value) => { saved.push(parseTemplateDocument(JSON.parse(JSON.stringify(value)))) }}
     onSaveInventory={async () => {}} onSavePaymentMethodsVisibility={async () => {}} onSaveOrderRequests={async () => {}}
     onBack={() => {}} onPreview={() => {}} onExport={() => {}} />)

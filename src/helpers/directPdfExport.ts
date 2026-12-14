@@ -109,7 +109,7 @@ function drawPrintVectors(pdf: jsPDF, vectors: PdfPrintVector[]) {
   for (const vector of vectors) {
     const [start, ...rest] = vector.points
     if (vector.kind === 'line') {
-      pdf.setDrawColor(0); pdf.setLineWidth(0.0882); pdf.setLineDashPattern(vector.dashed ? [1, 1] : [], 0)
+      pdf.setDrawColor(vector.stroke); pdf.setLineWidth(vector.width); pdf.setLineDashPattern(vector.dashed ? [1, 1] : [], 0)
       pdf.line(start.x, start.y, rest[0].x, rest[0].y)
     } else {
       pdf.setFillColor(vector.fill)

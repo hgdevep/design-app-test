@@ -26,7 +26,8 @@ export function getEditableDesignImages(document: TemplateDocument, data: Templa
         const resolved = resolveTemplateString(source, data)
         const replaceable = /\{\{[^{}]+\}\}/.test(source)
         const url = (replaceable ? override?.url : undefined) ?? resolved
-        const tint = override?.tint ?? resolveTemplateString(layer.tint ?? '', data)
+        const rawTint = override?.tint ?? resolveTemplateString(layer.tint ?? '', data)
+        const tint = /^#[\da-f]{3}$/i.test(rawTint) ? `#${[...rawTint.slice(1)].map((digit) => digit + digit).join('')}` : rawTint
         result.push({
           id: layer.id, label: layer.name?.trim() || `Imagen ${result.length + 1}`,
           url: safeImageSource(url) ?? '',

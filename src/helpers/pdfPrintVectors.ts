@@ -2,7 +2,7 @@ import { minimumQrModuleMm, qrGeometry, resolveQrBackgroundColor } from './desig
 
 export type PdfPoint = { x: number; y: number }
 export type PdfPrintVector = { kind: 'polygon'; points: PdfPoint[]; fill: string }
-  | { kind: 'line'; points: PdfPoint[]; dashed: boolean }
+  | { kind: 'line'; points: PdfPoint[]; dashed: boolean; stroke: string; width: number }
 
 /** Measure the exact nested SVG transforms used by preview; PDF uses mm. */
 export function collectPdfPrintVectors(doc: Document): PdfPrintVector[] {
@@ -60,7 +60,10 @@ export function collectPdfPrintVectors(doc: Document): PdfPrintVector[] {
       const p = new DOMPoint(x, y).matrixTransform(matrix)
       return { x: (p.x - origin.left) * mm, y: (p.y - origin.top) * mm }
     }
-    result.push({ kind: 'line', dashed: node.getAttribute('data-print-mark') === 'fold',
+    const stroke = node.getAttribute('stroke') ?? '#000000'
+    const width = Number(node.getAttribute('stroke-width') ?? '0.0882') * Math.sqrt(Math.abs(matrix.a * matrix.d - matrix.b * matrix.c)) * mm
+    result.push({ kind: 'line', dashed: Boolean(node.getAttribute('stroke-dasharray') && node.getAttribute('stroke-dasharray') !== 'none'),
+      stroke: /^#[\da-f]{6}$/i.test(stroke) ? stroke : '#000000', width: Number.isFinite(width) && width > 0 ? width : 0.0882,
       points: [point(node.x1.baseVal.value, node.y1.baseVal.value), point(node.x2.baseVal.value, node.y2.baseVal.value)] })
   }
   return result

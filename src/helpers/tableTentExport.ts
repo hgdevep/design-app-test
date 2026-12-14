@@ -7,6 +7,8 @@ import type { TemplateExportConfiguration } from '../data/entities/TemplateExpor
 import { buildDesignArtwork, buildDesignDocument } from './designDocument.ts'
 import { tableTentGeometry } from './tableTentGeometry.ts'
 import type { ExportPage } from './designExportDocument.ts'
+import { designBackgroundColor } from './designBackground.ts'
+import { contrastTextColor } from './imageTone.ts'
 
 export function buildTableTentPage(design: Design, products: Item[], config: DesignExportConfiguration, capabilities: TemplateExportConfiguration,
   fonts: BusinessFont[], typography?: BusinessTypography, branding?: PublicDesignBranding): ExportPage {
@@ -19,25 +21,38 @@ export function buildTableTentPage(design: Design, products: Item[], config: Des
   const art = buildDesignArtwork(design, { ...options, svgIdPrefix: 'table-tent-face', canvasSize: { width: g.width, height: g.faceHeight },
     fixedCanvas: true, printBleed: bleed / scale })
   if (!art.startsWith('<svg')) throw new Error('No se pudo componer la cara del hablador.')
-  const background = art.match(/<rect[^>]*fill="([^"]+)"/)?.[1] ?? '#ffffff'
+  const background = designBackgroundColor(design, branding?.colors)
+  const guideColor = contrastTextColor(background) === '#FFFFFF' ? '#ffffff' : '#000000'
   const face = (id: string) => {
     const image = art.replaceAll('clip-table-tent-face', `clip-table-tent-${id}`)
       .replace(/^<svg\b[^>]*>/, (root) => root.replace(/\s(?:width|height|style)="[^"]*"/g, '')
         .replace('>', ` x="${-bleed}" y="${-bleed}" width="${g.width + 2 * bleed}" height="${g.faceHeight + 2 * bleed}" style="overflow:hidden;font-synthesis:none;text-rendering:optimizeLegibility">`))
     return `<svg data-tent-face="" data-safe-mm="${print.safeZoneMm}" width="${g.width}" height="${g.faceHeight}" viewBox="0 0 ${g.width} ${g.faceHeight}" style="overflow:visible">${image}</svg>`
   }
-  const line = (x1: number, y1: number, x2: number, y2: number, fold = false) =>
-    `<line data-print-mark="${fold ? 'fold' : 'cut'}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#000000" stroke-width="0.0882"${fold ? ' stroke-dasharray="1 1"' : ''}/>`
+  const line = (x1: number, y1: number, x2: number, y2: number, fold = false, color = '#000000', guide?: 'outline' | 'crease') =>
+    `<line data-print-mark="${fold ? 'fold' : 'cut'}"${guide ? ` data-print-guide="${guide}"` : ''} x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="0.0882"${fold ? ' stroke-dasharray="1 1"' : ''}/>`
   const copies = Array.from({ length: g.count }, (_, i) => {
     const x = config.tableTent!.fillSheet ? g.margin + i % g.columns * (g.cellWidth + g.gap) + g.padding : (g.sheet.width - g.width) / 2
     const y = config.tableTent!.fillSheet ? g.margin + Math.floor(i / g.columns) * (g.cellHeight + g.gap) + g.padding : (g.sheet.height - g.height) / 2
     const offset = bleed + 1
     const cuts = config.cropMarks ? [
-      ...[0, g.height].flatMap((yy) => [line(-offset - 3, yy, -offset, yy), line(g.width + offset, yy, g.width + offset + 3, yy)]),
-      ...[0, g.width].flatMap((xx) => [line(xx, -offset - 3, xx, -offset), line(xx, g.height + offset, xx, g.height + offset + 3)]),
+      ...[0, g.height].flatMap((yy) => [line(-offset - 3, yy, -bleed, yy), line(g.width + bleed, yy, g.width + offset + 3, yy)]),
+      ...[0, g.width].flatMap((xx) => [line(xx, -offset - 3, xx, -bleed), line(xx, g.height + bleed, xx, g.height + offset + 3)]),
     ].join('') : ''
     const folds = config.tableTent!.foldMarks ? g.folds.flatMap((yy) =>
-      [line(-offset - 3, yy, -offset, yy, true), line(g.width + offset, yy, g.width + offset + 3, yy, true)]).join('') : ''
+      [line(-offset - 3, yy, -bleed, yy, true), line(g.width + bleed, yy, g.width + offset + 3, yy, true)]).join('') : ''
+    // Solid cut/dashed fold guides meet black exterior segments at the bleed boundary.
+    // Cut positions stay fixed; only the guide extensions reach the white paper.
+    const outline = config.cropMarks ? [
+      line(-bleed, 0, g.width + bleed, 0, false, '#000000', 'outline'),
+      line(-bleed, g.height, g.width + bleed, g.height, false, guideColor, 'outline'),
+      ...[0, g.width].flatMap((xx) => [
+        line(xx, -bleed, xx, g.tab, false, '#000000', 'outline'),
+        line(xx, g.tab, xx, g.height + bleed, false, guideColor, 'outline'),
+      ]),
+    ].join('') : ''
+    const creases = config.tableTent!.foldMarks ? g.folds.map((yy) =>
+      line(-bleed, yy, g.width + bleed, yy, true, yy === g.tab ? '#000000' : guideColor, 'crease')).join('') : ''
     return `<g data-tent-copy="${i}" transform="translate(${x} ${y})">
       <defs><clipPath id="tent-dieline-${i}"><rect x="${-bleed}" y="${-bleed}" width="${g.width + 2 * bleed}" height="${g.height + 2 * bleed}"/></clipPath></defs>
       <g clip-path="url(#tent-dieline-${i})">
@@ -45,7 +60,7 @@ export function buildTableTentPage(design: Design, products: Item[], config: Des
         <g transform="translate(${g.width} ${g.tab + g.faceHeight}) rotate(180)">${face(`back-${i}`)}</g>
         <g transform="translate(0 ${g.tab + g.faceHeight + g.base})">${face(`front-${i}`)}</g>
         <rect data-glue-reserve="" x="${-bleed}" y="${-bleed}" width="${g.width + 2 * bleed}" height="${g.tab + bleed}" fill="#ffffff"/>
-      </g>${cuts}${folds}</g>`
+      </g>${cuts}${folds}${outline}${creases}</g>`
   }).join('')
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${g.sheet.width}" height="${g.sheet.height}" viewBox="0 0 ${g.sheet.width} ${g.sheet.height}">${copies}</svg>`
   const shell = buildDesignDocument(design, { ...options, hideScroll: true })

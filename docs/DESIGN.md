@@ -105,8 +105,8 @@ an artwork document. No new visual tokens or kit artwork are introduced.
 Physical designs and templates declaring a triangular table-tent print profile
 are the exception to the responsive menu enlargement below. Show a single,
 proportionally scaled reference face, with no automatic text/logo growth.
-Their private preview also shows one face; the print preview alone shows the
-assembled dieline.
+The editor shows one face; exclusively physical designs have no Preview action.
+The print preview alone shows the assembled dieline.
 
 ### Linked QR and table-tent controls
 
@@ -122,12 +122,18 @@ The designer supplies scan-safe contrast/clear space
 Each selected QR-bearing template in Kits can choose another digital member as
 its mandatory target, or leave selection to the business.
 
-Touching a QR on the business artwork opens **Diseño vinculado al QR**, with
+Touching a QR on the business artwork opens **Vinculación QR**, with
 search, current target, paginated digital designs and clear unavailable states.
-Inactive/draft targets are shown but disabled. A kit-locked QR shows its target
-and explanation without a selector. **Más** provides the same action for keyboard
+Inactive/draft targets are shown but disabled. The linked design shows category,
+name, rounded artwork preview, modality/status badges and description, without
+downloading inventory or offering a detail button. A kit-locked QR shows its
+target and explanation without a selector. **Más** provides the same action for keyboard
 access. Errors preserve the selection; saving prevents dismissal/double submit.
-Changing the target must explain that existing printed copies do not change.
+Use the shared bottom sheet, sized to content up to 85dvh to avoid unnecessary
+scroll (retain scrolling for overflow and small screens), **Volver** to
+Más and Close. While the linked design loads, show artwork/text/badge skeletons,
+not visible loading text. Omit the old explanatory paragraphs about the locked
+target and previously printed QRs; the mandatory-target subtitle remains.
 
 The shared full-screen sheet now traps focus, supports Escape, restores focus
 and scroll, and respects its caller's saving lock. **Crear kit** on the business
@@ -141,8 +147,19 @@ Admin print settings expose **Hablador triangular · editar una sola cara**,
 face size presets/custom limits, base, unprinted glue tab, paper, bleed, safe zone
 and exterior fold marks. Business export distinguishes **face size**, **cut
 dieline size** and **paper size**, with optional full-sheet repetition at 1:1.
-Never silently reduce a mold or stretch its QR. Describe output as hybrid RGB,
-not certified PDF/X/CMYK.
+Use a purple switch (the same pattern as Configuración) for **Llenar el papel con
+copias del hablador**, with the hint **Sin reducir su tamaño.** Omit the old
+technical paragraph beginning “QR y marcas vectoriales, arte a…”.
+Never silently reduce a mold or stretch its QR. The PDF remains hybrid RGB, not
+certified PDF/X/CMYK; do not add that technical paragraph back to the form.
+
+Table-tent print guides include a thin, solid cut outline and dashed fold lines
+across the full width, meeting the exterior marks through the bleed. Guide
+segments on white paper are black and keep the same convention: solid for cuts,
+dashed for folds. Use white on dark artwork
+backgrounds and black on light ones; guides on the white glue tab stay black.
+Keep line width at 0.0882 mm, preserve their color as PDF vectors, respect the
+crop/fold options, and never change finished face dimensions or QR geometry.
 
 In `/designs/:id/editor` and `/v/:code`, widths up to 640 px display artwork
 with text 50% larger and logos 10% larger than the JSON's reference sizes.
@@ -181,9 +198,20 @@ Paginated exports continue distributing all eligible items across pages.
 
 The account editor in `src/ui/pages/BasicEditor/` uses a full-height, scrollable
 artwork area and a persistent white bottom toolbar, with safe-area padding.
-Toolbar labels are Marca y color, Textos, Imágenes, optional Inventario, and Más.
+Toolbar labels are Marca y color, Textos, Imágenes, Posición, and Más.
 Purple-soft marks the open tool; placeholder tools do not perform edits.
 The back action and save status float over the artwork in compact paper surfaces.
+
+**Posición** is available also for table tents without inventory. Inventario
+remains in Más when applicable. Keep the artwork's original dimensions and extend
+its actual resolved background into the unused space below, including short HEX
+fills such as `#111`; do not stretch the canvas. Toolbars and sheets remain paper.
+
+Configuración loads available controls from the design's category only on opening.
+Menús initially has Métodos de pago, Solicitar pedidos and Mostrar tasa de cambio;
+Habladores initially has none. With no controls show exactly **Este diseño no
+tiene configuraciones**, not empty switches. Distinguish loading and errors with
+retry. There is no AdminEditor UI for configuring categories.
 
 Posición adds selection and dragging directly to the existing SVG. Opening or
 closing it must not replace the artwork, resize typography, move headers, change
@@ -222,6 +250,11 @@ that changes affect only this design. Más uses a smaller non-modal sheet.
 
 ### Image assets in BasicEditor
 
+White assets use an ink preview tile and black assets a paper tile, in both list
+and detail. Colored/mixed assets retain neutral. Classify visible pixels only,
+or the effective SVG tint when set. Loading/CORS errors fall back to neutral.
+This changes only the preview surface, never the artwork or saved asset.
+
 Imágenes lists every image layer recursively, including fixed decorations and
 image backgrounds. Logos remain in Marca y color. Show “Imagen estática” or
 “Reemplazable”; only bound sources show Cambiar imagen. Both fixed and bound SVGs
@@ -231,6 +264,11 @@ show the SVG color control. Keep size and per-image Reestablecer actions.
 The list and detail scroll independently below the persistent sheet header.
 
 ### Text settings in BasicEditor
+
+In Colores, show Precio only when visible text layers actually use a price
+binding (`product`/`service`/`item`/`inventory`, `price` or `priceLocal`), including
+nested lists. A saved color/default alone does not enable it. If no additional
+controls apply, omit the entire Adicionales heading, separator and section.
 
 Textos lists Tipografías, Tamaños, Interlineado, then Colores in a non-modal sheet
 capped at 50dvh so the artwork remains visible. Use the ParagraphSpacing icon for

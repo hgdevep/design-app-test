@@ -19,6 +19,7 @@ import { CreateKitSheet } from '../../src/ui/pages/DesignsPage/CreateKitSheet'
 import { CreateDesignSheet } from '../../src/ui/pages/DesignsPage/CreateDesignSheet'
 import { EditorCanvas } from '../../src/ui/pages/AdminEditor/components/EditorCanvas'
 import { LayerInspector } from '../../src/ui/pages/AdminEditor/components/LayerInspector'
+import { DesignExportPage } from '../../src/ui/pages/DesignsPage/DesignExportPage'
 import '../../src/index.css'
 
 const checks: string[] = []
@@ -195,18 +196,14 @@ async function run() {
   await frame()
   const before = queryCount
   document.querySelector('.be-artwork-reference [data-qr-code], .be-artwork-reference [data-qr-placeholder]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-  await until(() => document.body.textContent!.includes('No se puede cambiar desde el negocio.'), 'locked QR')
+  await until(() => document.body.textContent!.includes('Destino obligatorio de este kit.'), 'locked QR')
   check(!document.querySelector('[role=dialog] input') && queryCount === before, 'El QR obligatorio muestra su destino sin consultar ni ofrecer alternativas')
-  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-  await until(() => !document.querySelector('[aria-labelledby=full-sheet-menu-title]'), 'escape')
+  document.querySelector('.be-qr-target-menu')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  await until(() => !document.querySelector('.be-qr-target-menu'), 'escape')
   check(document.body.style.overflow !== 'hidden', 'Cerrar el sheet restaura el scroll')
   button('Más').click()
-  await until(() => Boolean(button('Vista previa')), 'more options')
-  button('Vista previa').click()
-  await until(() => document.body.textContent!.includes('Vista previa de una cara'), 'private physical preview')
-  check(document.querySelectorAll('[aria-labelledby=full-sheet-menu-title] svg[role=img]').length === 1 && publicPreviews === 0, 'La vista previa física muestra una sola cara sin abrir un enlace público inexistente')
-  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-  await until(() => !document.querySelector('[aria-labelledby=full-sheet-menu-title]'), 'close physical preview')
+  await until(() => Boolean(button('Configuración')), 'more options')
+  check(!button('Vista previa') && publicPreviews === 0, 'El hablador físico no ofrece Vista previa ni abre un enlace público inexistente')
 
   // Kit creation uses one request token across an error/retry.
   const tokens: string[] = []
@@ -229,6 +226,19 @@ async function run() {
   button('Crear para mi negocio').click()
   await until(() => individualTokens.length === 2 && !button('Crear para mi negocio').disabled, 'individual retry')
   check(individualTokens[0] === individualTokens[1], 'Crear un hablador individual también conserva su solicitud en los reintentos')
+  const fixtureUrl = window.location.href
+  window.history.replaceState({}, '', `${window.location.pathname}?step=2`)
+  root.render(<DesignExportPage design={design} products={[]} branding={branding}
+    onBack={() => {}} onViewPreview={() => {}} onExportComplete={() => {}} />)
+  await until(() => Boolean(document.querySelector('[role=switch][aria-label="Llenar el papel con copias del hablador"]')), 'table-tent switch')
+  const fillSheet = document.querySelector<HTMLButtonElement>('[role=switch][aria-label="Llenar el papel con copias del hablador"]')!
+  check(fillSheet.getAttribute('aria-checked') === 'false', 'Repetir habladores se presenta como switch desactivado por defecto')
+  fillSheet.click()
+  await until(() => fillSheet.getAttribute('aria-checked') === 'true', 'fill sheet enabled')
+  fillSheet.click()
+  await until(() => fillSheet.getAttribute('aria-checked') === 'false', 'fill sheet disabled')
+  check(!document.body.textContent!.includes('QR y marcas vectoriales, arte a'), 'El formulario omite el párrafo técnico de QR y marcas')
+  window.history.replaceState({}, '', fixtureUrl)
   root.unmount()
 
   const config = createExportConfiguration(print, 'PRINT_PDF')
@@ -240,7 +250,15 @@ async function run() {
   const faces = [...doc.querySelectorAll<SVGSVGElement>('svg[data-tent-face]')]
   const transform = faces[0].getScreenCTM()!
   check(faces.length === 2 && Math.abs(Math.hypot(transform.a, transform.b) * faces[0].viewBox.baseVal.width * 25.4 / 96 - 100) < 0.01, 'El molde muestra dos caras de 100 mm a escala 1:1')
-  check(vectors.filter((item) => item.kind === 'line').length === 14, 'Corte e hendido se generan solo como marcas exteriores')
+  check(vectors.filter((item) => item.kind === 'line').length === 23, 'Corte y hendido conservan marcas exteriores y completan el contorno y los dobleces')
+  check(doc.querySelectorAll('[data-print-guide=outline]').length === 6 && doc.querySelectorAll('[data-print-guide=crease]').length === 3,
+    'Cada molde lleva contorno continuo y tres guías de doblez prolongadas hasta el margen blanco')
+  check(vectors.filter((item) => item.kind === 'line' && item.dashed).length === 9
+    && vectors.filter((item) => item.kind === 'line' && !item.dashed).length === 14,
+    'El PDF distingue corte continuo de doblez discontinuo, también en el margen blanco')
+  check(vectors.filter((item) => item.kind === 'line' && item.stroke === '#ffffff').length === 5
+    && vectors.filter((item) => item.kind === 'line').every((item) => Math.abs(item.width - 0.0882) < 0.0001),
+    'Las guías sobre fondo oscuro conservan blanco y grosor fino al pasarlas a vectores PDF')
   const qrNodes = [...doc.querySelectorAll('[data-qr-code]')]
   const expectedRuns = qrNodes.reduce((sum, node) => sum + qrGeometry(node.getAttribute('data-qr-payload')!).runs.length, 0)
   check(qrNodes.length === 2 && qrNodes.every((node) => !node.querySelector('rect'))
@@ -262,15 +280,17 @@ async function run() {
   const pdf = await buildDirectPdf(pages, 300, 'Hablador triangular de prueba')
   const bytes = new Uint8Array(await pdf.arrayBuffer()), text = new TextDecoder('latin1').decode(bytes)
   check(/\/MediaBox \[0 0 792(?:\.0*)? 1224(?:\.0*)?\]/.test(text), 'El PDF real conserva Tabloide de 279,4 × 431,8 mm')
-  let vectorFills = 0
+  let vectorFills = 0, whiteStrokes = 0
   for (const match of text.matchAll(/<<[^>]*\/Filter \/FlateDecode[^>]*>>\s*stream\r?\n/g)) {
     const length = Number(match[0].match(/\/Length (\d+)/)?.[1])
     if (!length) continue
     const start = match.index! + match[0].length
     const decoded = await new Response(new Blob([bytes.slice(start, start + length)]).stream().pipeThrough(new DecompressionStream('deflate'))).text()
     vectorFills += (decoded.match(/\nf\b/g) ?? []).length
+    whiteStrokes += (decoded.match(/(?:^|\n)1(?:\.0*)? G\n/g) ?? []).length
   }
   check(vectorFills > 100, 'El PDF contiene las formas vectoriales de los QR, no solo una fotografía de la hoja')
+  check(whiteStrokes >= 5, 'El PDF real imprime también el borde y los dobleces blancos sobre el fondo oscuro')
   const image = await jpegOf(pdf)
   check(image.width === 3300 && image.height === 5100, 'El fondo del PDF mantiene los 300 ppp en todo el pliego')
   const raster = document.createElement('canvas')

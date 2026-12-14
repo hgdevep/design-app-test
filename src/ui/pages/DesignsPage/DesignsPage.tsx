@@ -10,8 +10,6 @@ import type { PaymentMethod } from '@/data/entities/PaymentMethod'
 import type { BusinessFont, BusinessTypography } from '@/data/entities/BusinessFont'
 import { buildDesignDocument } from '@/helpers/designDocument'
 import { LoadingBackdrop } from '@/ui/components/LoadingBackdrop'
-import { CreateDesignSheet } from './CreateDesignSheet'
-import type { DesignTemplate } from '@/data/entities/DesignTemplate'
 import {
   FacebookIcon,
   FacebookMessengerIcon,
@@ -33,20 +31,19 @@ import {
 
 type DesignsPageProps = {
   designs: Design[]
+  businessName?: string
+  logoUrl?: string | null
   fonts: BusinessFont[]
   typography: BusinessTypography
   colors: string[]
   onBack: () => void
   onOpenDesign: (id: string) => void
-  loadTemplates?: () => Promise<DesignTemplate[]>
-  onCreate?: (id: string, requestId: string) => Promise<void>
 }
 
-export function DesignsPage({ designs, fonts, typography, colors, onBack, onOpenDesign, loadTemplates, onCreate }: DesignsPageProps) {
+export function DesignsPage({ designs, businessName, logoUrl, fonts, typography, colors, onBack, onOpenDesign }: DesignsPageProps) {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('Todas')
   const [isExiting, setIsExiting] = useState(false)
-  const [creating, setCreating] = useState(false)
 
   const handleBack = () => {
     setIsExiting(true)
@@ -75,8 +72,6 @@ export function DesignsPage({ designs, fonts, typography, colors, onBack, onOpen
           </div>
         </header>
 
-        {loadTemplates && onCreate && <button type="button" onClick={() => setCreating(true)} className="mt-5 rounded-xl bg-ink px-5 py-3 text-sm font-semibold text-paper">Crear diseño</button>}
-        {creating && loadTemplates && onCreate && <CreateDesignSheet load={loadTemplates} onCreate={onCreate} onClose={() => setCreating(false)} />}
         {designs.length > 0 && (
           <>
             <div className="relative mt-6">
@@ -93,7 +88,7 @@ export function DesignsPage({ designs, fonts, typography, colors, onBack, onOpen
 
         {visibleDesigns.length > 0 ? (
           <div className="mt-7 divide-y divide-border border-y border-border">
-              {visibleDesigns.map((design) => <DesignListRow key={design.id} design={design} fonts={fonts} typography={typography} colors={colors} thumbnailVariant="square" onOpen={() => onOpenDesign(design.id)} />)}
+              {visibleDesigns.map((design) => <DesignListRow key={design.id} design={design} businessName={businessName} logoUrl={logoUrl} fonts={fonts} typography={typography} colors={colors} onOpen={() => onOpenDesign(design.id)} />)}
           </div>
         ) : (
           <EmptyDesignsState hasFilters={designs.length > 0} />
@@ -103,7 +98,7 @@ export function DesignsPage({ designs, fonts, typography, colors, onBack, onOpen
   )
 }
 
-export function DesignDetailPage({ design, fonts, typography, colors, singleItem, onBack, onView, onExport, onOpenItem, onDelete }: { design: Design; fonts: BusinessFont[]; typography: BusinessTypography; colors: string[]; singleItem: Item | null; onBack: () => void; onView: () => void; onExport: () => void; onOpenItem: (id: string) => void; onDelete: () => Promise<void> }) {
+export function DesignDetailPage({ design, products = [], fonts, typography, colors, businessName, logoUrl, singleItem, onBack, onView, onExport, onOpenItem, onDelete }: { design: Design; products?: Item[]; fonts: BusinessFont[]; typography: BusinessTypography; colors: string[]; businessName?: string; logoUrl?: string | null; singleItem: Item | null; onBack: () => void; onView: () => void; onExport: () => void; onOpenItem: (id: string) => void; onDelete: () => Promise<void> }) {
   const hasDigitalStats = design.stats && (design.modality === 'DIGITAL' || design.modality === 'BOTH')
   const [isExiting, setIsExiting] = useState(false)
   const [showDeleteSheet, setShowDeleteSheet] = useState(false)
@@ -130,7 +125,7 @@ export function DesignDetailPage({ design, fonts, typography, colors, singleItem
         </header>
 
         <div className="mt-7 overflow-hidden rounded-3xl border border-border bg-neutral">
-           <DesignPreview design={design} fonts={fonts} typography={typography} colors={colors} large />
+           <DesignPreview design={design} products={products} fonts={fonts} typography={typography} colors={colors} businessName={businessName} logoUrl={logoUrl} large />
         </div>
 
         <div className="mt-5 flex flex-wrap gap-2">
@@ -321,12 +316,15 @@ export function DesignViewPage({ design, products, paymentMethods, businessName,
   return <CategoryDesignViewPage design={design} products={products} paymentMethods={paymentMethods} businessName={businessName} logoUrl={logoUrl} primaryColor={primaryColor} secondaryColor={secondaryColor} fonts={fonts} typography={typography} colors={colors} onBack={onBack} />
 }
 
-function DesignPreview({ design, fonts, typography, colors, large = false }: { design: Design; fonts: BusinessFont[]; typography: BusinessTypography; colors: string[]; large?: boolean }) {
+function DesignPreview({ design, products = [], fonts, typography, colors, businessName, logoUrl, large = false }: { design: Design; products?: Item[]; fonts: BusinessFont[]; typography: BusinessTypography; colors: string[]; businessName?: string; logoUrl?: string | null; large?: boolean }) {
   const frameClass = large ? 'aspect-[16/10] sm:aspect-[16/8]' : 'aspect-[4/3]'
-   const miniature = large ? design.documentMiniatures.nineTen : design.documentMiniatures.square
-   if (miniature) return <iframe title={`Miniatura de ${design.name}`} srcDoc={buildDesignDocument({ ...design, document: miniature }, { fonts, typography, colors, hideScroll: true })} sandbox="" scrolling="no" className={`pointer-events-none w-full border-0 bg-paper ${frameClass}`} />
+    // The detail preview must use the same source document as the editor. The
+    // generated miniature can have a different crop/flow height and make the
+    // header overlap the inventory.
+    const miniature = large ? undefined : design.documentMiniatures.square
+    if (miniature) return <iframe title={`Miniatura de ${design.name}`} srcDoc={buildDesignDocument({ ...design, document: miniature }, { products, fonts, typography, colors, businessName, logoUrl, useBusinessBranding: true, fitInventoryToContainer: true, hideScroll: true })} sandbox="" scrolling="no" className={`pointer-events-none w-full border-0 bg-paper ${frameClass}`} />
    if (design.document || design.previewDocument) {
-       return <iframe title={`Vista previa de ${design.name}`} srcDoc={buildDesignDocument(design, { fonts, typography, colors, hideScroll: true, preview: true })} sandbox="" scrolling="no" className={`pointer-events-none w-full border-0 bg-paper ${frameClass}`} />
+        return <iframe title={`Vista previa de ${design.name}`} srcDoc={buildDesignDocument(design, { products, fonts, typography, colors, businessName, logoUrl, useBusinessBranding: true, fitInventoryToContainer: true, hideScroll: true })} sandbox="" scrolling="no" className={`pointer-events-none w-full border-0 bg-paper ${frameClass}`} />
    }
    if (design.thumbnailUrl) return <img src={design.thumbnailUrl} alt="" className={`w-full object-cover ${frameClass}`} />
   return (

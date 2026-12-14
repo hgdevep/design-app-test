@@ -22,6 +22,7 @@ type Props = {
   variantIds: Partial<Record<Role, string>>
   lineHeights: Record<Role, number>
   colors: Partial<Record<ColorRole, string>>
+  hasPriceBindings?: boolean
   onFont: (role: Role, font: BusinessFont | null) => void
   onScale: (role: Role, value: number) => void
   onVariant: (role: Role, id: string | null) => void
@@ -34,7 +35,7 @@ type Props = {
   onClose: () => void
 }
 
-export function TextSettingsSheet({ fonts, loadFonts, fontIds, scales, weights, variantIds, lineHeights, colors, onFont, onScale, onVariant, onLineHeight, onColor, onResetTypography, onResetScales, onResetLineHeights, onResetColors, onClose }: Props) {
+export function TextSettingsSheet({ fonts, loadFonts, fontIds, scales, weights, variantIds, lineHeights, colors, hasPriceBindings = false, onFont, onScale, onVariant, onLineHeight, onColor, onResetTypography, onResetScales, onResetLineHeights, onResetColors, onClose }: Props) {
   const [section, setSection] = useStateSection()
   const [selectedTextColor, setSelectedTextColor] = useState<ColorRole | null>(null)
   const [picker, setPicker] = useState<{ role: Role; type: 'font' | 'variant' } | null>(null)
@@ -101,7 +102,7 @@ export function TextSettingsSheet({ fonts, loadFonts, fontIds, scales, weights, 
             <span className="min-w-0 flex-1"><span className="block text-sm font-semibold">{labels[role]}</span><span className="mt-1 block text-sm text-ink">{colors[role] ?? '#111111'}</span></span>
             <ArrowRight size={19} weight="Outline" aria-hidden />
           </button>)}
-          {colors.price && <div className="mt-5 border-t border-border pt-4">
+          {hasPriceBindings && colors.price && <div className="mt-5 border-t border-border pt-4">
             <h3 className="mb-2 text-sm font-semibold">Adicionales</h3>
             <button type="button" onClick={() => setSelectedTextColor('price')} className="flex w-full items-center gap-3 rounded-xl py-2 text-left transition hover:bg-neutral/60">
               <span className="h-11 w-11 shrink-0 rounded-xl border border-border" style={{ backgroundColor: colors.price }} aria-hidden />

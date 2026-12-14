@@ -17,7 +17,13 @@ const runtimeEnvironment = () => import.meta.env?.VITE_ENVIRONMENT ?? 'productio
 const isLoopback = (hostname: string) => hostname === 'localhost' || hostname.endsWith('.localhost')
   || /^127(?:\.\d{1,3}){3}$/.test(hostname) || hostname === '[::1]'
 
-export function publicDesignUrl(code: string, origin = import.meta.env?.VITE_PUBLIC_APP_URL ?? '', environment = runtimeEnvironment()): string | null {
+function configuredPublicOrigin(): string {
+  const configured = import.meta.env?.VITE_PUBLIC_APP_URL
+  if (configured) return configured
+  return typeof window !== 'undefined' ? window.location.origin : ''
+}
+
+export function publicDesignUrl(code: string, origin = configuredPublicOrigin(), environment = runtimeEnvironment()): string | null {
   try {
     const base = new URL(origin)
     const local = isLoopback(base.hostname)

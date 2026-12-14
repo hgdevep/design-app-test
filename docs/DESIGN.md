@@ -300,8 +300,8 @@ copy controls for POS. The owner can remove it through the existing confirmation
 
 El detalle privado del diseño conserva los cuatro indicadores de Rendimiento
 digital y añade **Origen de las visitas** con tarjetas del mismo estilo:
-**Enlace desde app**, **Código QR**, **Enlace directo**. Un texto aclara que el
-desglose empieza al activar el registro y no reclasifica el histórico.
+**Código QR** y **Enlace directo**. El contador técnico de enlaces desde la app
+se conserva en la base de datos, pero no se presenta en esta pantalla.
 No cambian los controles visuales de Compartir/Copiar/QR; solo sus destinos.
 
 Desde 2026-12-14 esta UI vive exclusivamente en `../design-app-liveapp`,

@@ -43,7 +43,8 @@ regenerarse para llevar el nuevo marcador.
 `20261214210000_public_design_visit_sources.sql` añade los contadores
 `visualizacionesApp`, `visualizacionesQR`, `visualizacionesDirectas` y
 `EventosDisenos.origen`. El mapper expone `appViews`, `qrViews`, `directViews`;
-el detalle privado muestra ese desglose. Los totales históricos no se reclasifican:
+el detalle privado muestra solo QR y directo; el contador APP se conserva para
+agregación pero no se muestra en UI. Los totales históricos no se reclasifican:
 eventos anteriores `UNKNOWN`, nuevos contadores inicialmente cero.
 
 `recordPublicEvent` inserta únicamente un evento con tipo, origen e ID opcional.

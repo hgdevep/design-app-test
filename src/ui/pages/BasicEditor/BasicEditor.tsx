@@ -13,6 +13,7 @@ import { isRecord } from '@/helpers/templateDocument'
 import { designBackgroundColor } from '@/helpers/designBackground'
 import { contrastTextColor } from '@/helpers/imageTone'
 import { getEditableDesignImages, isSvgImage } from '@/helpers/designImages'
+import { getEditableDesignTexts, updateDesignTextValue } from '@/helpers/designTextContent'
 import { useBasicEditorDocument } from './useBasicEditorDocument'
 import { useExchangeRate } from '@/ui/hooks/useExchangeRate'
 import { BrandColorSheet } from './BrandColorSheet'
@@ -149,14 +150,15 @@ export function BasicEditor({ design, business, products, inventoryItems, loadFo
       setLeaving(false)
     }
   }
-  const canvasBackground = colors[0]
+  const flatArtwork = Boolean((design.publishedTemplateExportConfiguration ?? design.previewDocument?.configuration?.exportConfiguration)?.print?.flatArtwork)
+  const canvasBackground = flatArtwork ? 'var(--color-neutral)' : colors[0]
   useEffect(() => {
     const previous = document.body.style.backgroundColor
     document.body.style.backgroundColor = canvasBackground
     return () => { document.body.style.backgroundColor = previous }
   }, [canvasBackground])
   return (
-    <main className="be-root" style={{ backgroundColor: colors[0] }}>
+    <main className={`be-root${flatArtwork ? ' be-flat-artwork' : ''}`} style={{ backgroundColor: canvasBackground }}>
       {fontsUrl && <link rel="stylesheet" href={fontsUrl} />}
       <header className={`be-editor-chrome pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-3 p-3 ${controlsVisible ? '' : 'be-editor-chrome-hidden'}`}>
         <button type="button" disabled={leaving} onClick={() => void leave(onBack)} aria-label="Volver al diseño" className="pointer-events-auto rounded-xl border border-border bg-paper p-3 text-ink shadow-sm disabled:opacity-50"><ArrowLeft2 size={18} weight="Outline" /></button>
@@ -167,7 +169,7 @@ export function BasicEditor({ design, business, products, inventoryItems, loadFo
           setPanel('qrTarget'); setControlsVisible(true); return
         }
         if (panel !== 'position') setControlsVisible((visible) => !visible)
-      }} className="be-canvas-scroll" style={{ backgroundColor: colors[0], paddingBottom: panel ? '50dvh' : undefined }}>
+      }} className="be-canvas-scroll" style={{ backgroundColor: canvasBackground, paddingBottom: panel ? '50dvh' : undefined }}>
         <PositionArtwork document={editor.document} artwork={artwork} active={panel === 'position'} selectedId={selectedPositionId} onSelect={setSelectedPositionId} onPatch={(id, patch) => editor.change(updateLayer(editor.document, id, patch))} />
       </section>
       {editor.error && <p className="be-error" role="alert">{editor.error}</p>}
@@ -178,6 +180,8 @@ export function BasicEditor({ design, business, products, inventoryItems, loadFo
           ? { backgroundColor: color }
           : { colors: colors.slice(1).map((value, position) => position === index - 1 ? color : value) }))} />}
       {panel === 'text' && <TextSettingsSheet
+        texts={getEditableDesignTexts(editor.document, design.previewDocument?.sampleData)}
+        onText={(path, value) => editor.change(updateDesignTextValue(editor.document, path, value))}
         fonts={fonts}
         loadFonts={loadFonts}
         fontIds={textFontIds}

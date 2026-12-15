@@ -3,6 +3,7 @@ export type ExportOrientation = 'ORIGINAL' | 'PORTRAIT' | 'LANDSCAPE'
 export type ExportShape = 'RECTANGLE' | 'SQUARE' | 'CIRCLE' | 'ROUNDED'
 export type ImageExportFormat = 'PNG' | 'JPG' | 'WEBP'
 export type CropMarksPolicy = 'OFF' | 'OPTIONAL' | 'REQUIRED'
+export type PrintFinish = 'KISS_CUT' | 'DIE_CUT'
 
 /** Dimensions are mm for print and px for images, never canvas coordinates. */
 export interface ExportSize {
@@ -20,6 +21,12 @@ export interface ExportSizeOptions {
 }
 
 export interface TemplatePrintConfiguration {
+  /** Flat physical artwork (labels, stickers, cards). Independent of category. */
+  flatArtwork?: {
+    cornerRadiusMm: number
+    finishes: PrintFinish[]
+    allowRotation90: boolean
+  }
   /** A single editable face composed into a triangular table tent at export. */
   tableTent?: {
     base: { value: number; min: number; max: number; allowCustom: boolean }

@@ -12,8 +12,12 @@ import { hasDesignPositionOffsets } from './designPosition.ts'
 import { getDesignQrBlocker } from './designQrCode.ts'
 import { buildTableTentPage } from './tableTentExport.ts'
 import { usesReferenceArtwork } from './designArtworkMode.ts'
+import { buildFlatArtworkPages } from './flatArtworkExport.ts'
 
-export interface ExportPage { index: number; html: string; width: number; height: number; sourcePageIndices?: number[]; vectorPrint?: boolean }
+export interface ExportPage {
+  index: number; html: string; width: number; height: number; sourcePageIndices?: number[]; vectorPrint?: boolean
+  printBoxes?: { bleed: { x: number; y: number; width: number; height: number }; trim: { x: number; y: number; width: number; height: number } }
+}
 
 /** All destinations use the same composition; preview and download never invent separate page breaks. */
 export function buildExportPages(design: Design, products: Item[], configuration: DesignExportConfiguration, fonts: BusinessFont[] = [], typography?: BusinessTypography, branding?: PublicDesignBranding): ExportPage[] {
@@ -21,6 +25,9 @@ export function buildExportPages(design: Design, products: Item[], configuration
   if (!capabilities || !validateExportConfiguration(configuration, capabilities)) throw new Error('Configuración de exportación inválida.')
   if (configuration.target === 'PRINT_PDF' && configuration.composition === 'TABLE_TENT') {
     return [buildTableTentPage(design, products, configuration, capabilities, fonts, typography, branding)]
+  }
+  if (configuration.target === 'PRINT_PDF' && capabilities.print?.flatArtwork) {
+    return buildFlatArtworkPages(design, products, configuration, capabilities, fonts, typography, branding)
   }
   const piece = getExportDimensions(configuration)
   if (configuration.composition !== 'PAGINATED') {
@@ -99,7 +106,7 @@ export function getExportRenderBlocker(design: Design, configuration: DesignExpo
   if (!design.document && !design.previewDocument?.templateDocument) return 'Este diseño no tiene un documento JSON renderizable.'
   const qrBlocker = getDesignQrBlocker(design)
   if (qrBlocker) return qrBlocker
-  if (configuration.target === 'PRINT_PDF' && capabilities.print!.bleedMm > 0 && configuration.composition !== 'TABLE_TENT') {
+  if (configuration.target === 'PRINT_PDF' && capabilities.print!.bleedMm > 0 && configuration.composition !== 'TABLE_TENT' && !capabilities.print!.flatArtwork) {
     return 'Esta plantilla requiere sangrado real. Puedes revisar la composición, pero su descarga necesita un motor de imprenta que extienda el arte fuera del corte; el navegador todavía no lo implementa.'
   }
   return null

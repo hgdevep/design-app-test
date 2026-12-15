@@ -82,7 +82,7 @@ function bottom(layers: TemplateLayer[], width: number): number {
 }
 
 /** Safe, script-free SVG. Shared by device, thumbnails, inline and print previews. */
-export function renderTemplateDocument(input: TemplateDocument, data: TemplateData, { fontScale = 1, logoScale = 1, textScales = {}, textWeights = {}, textVariants = {}, textLineHeights = {}, textColors = {}, idPrefix = 'design', mobileResponsive = false, fitInventoryToContainer = false, canvasSize, pageLayout, compactInventoryText, includeLayerMetadata = false, alignInventoryToHeader = false, fixedCanvas = false, printBleed = 0 }: { fontScale?: number; logoScale?: number; textScales?: Partial<Record<'title' | 'subtitle' | 'body', number>>; textWeights?: TemplateBrandOverrides['textWeights']; textVariants?: Partial<Record<'title' | 'subtitle' | 'body', Pick<BusinessFontVariant, 'weight' | 'style'>>>; textLineHeights?: TemplateBrandOverrides['textLineHeights']; textColors?: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>; idPrefix?: string; mobileResponsive?: boolean; fitInventoryToContainer?: boolean; canvasSize?: { width: number; height: number }; pageLayout?: (document: TemplateDocument) => TemplateDocument[]; compactInventoryText?: string; includeLayerMetadata?: boolean; alignInventoryToHeader?: boolean; fixedCanvas?: boolean; printBleed?: number } = {}): string {
+export function renderTemplateDocument(input: TemplateDocument, data: TemplateData, { fontScale = 1, logoScale = 1, textScales = {}, textWeights = {}, textVariants = {}, textLineHeights = {}, textColors = {}, idPrefix = 'design', mobileResponsive = false, fitInventoryToContainer = false, canvasSize, pageLayout, compactInventoryText, includeLayerMetadata = false, alignInventoryToHeader = false, fixedCanvas = false, printBleed = 0, includePrintMetadata = false }: { fontScale?: number; logoScale?: number; textScales?: Partial<Record<'title' | 'subtitle' | 'body', number>>; textWeights?: TemplateBrandOverrides['textWeights']; textVariants?: Partial<Record<'title' | 'subtitle' | 'body', Pick<BusinessFontVariant, 'weight' | 'style'>>>; textLineHeights?: TemplateBrandOverrides['textLineHeights']; textColors?: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>; idPrefix?: string; mobileResponsive?: boolean; fitInventoryToContainer?: boolean; canvasSize?: { width: number; height: number }; pageLayout?: (document: TemplateDocument) => TemplateDocument[]; compactInventoryText?: string; includeLayerMetadata?: boolean; alignInventoryToHeader?: boolean; fixedCanvas?: boolean; printBleed?: number; includePrintMetadata?: boolean } = {}): string {
   const document = parseTemplateDocument(input)
   // Work only on the parsed copy, before expansion, so auto-height lists and
   // flow groups reserve space for the larger text instead of merely zooming it.
@@ -113,6 +113,7 @@ export function renderTemplateDocument(input: TemplateDocument, data: TemplateDa
         if (typeof layer.letterSpacing === 'number') layer.letterSpacing *= textScales[role] ?? 1
       }
       const isLogo = layer.isLogo === true || /\{\{\s*brand\.(logo|logoUrl)\s*\}\}/.test(layer.src ?? '')
+      if (includePrintMetadata && isLogo) layer.isLogo = true
       if (layer.type === 'image' && isLogo && layer.id !== 'background' && mediaScale !== 1) {
         // Enlarge only logos around their center, retaining crop, aspect ratio
         // and rotation. Flow layouts then reserve the scaled dimensions.
@@ -129,7 +130,7 @@ export function renderTemplateDocument(input: TemplateDocument, data: TemplateDa
       if (layer.children) enlarge(layer.children)
     }
   }
-  if (scale !== 1 || mediaScale !== 1 || hasTextScale || hasTextStyle) enlarge(document.layers)
+  if (scale !== 1 || mediaScale !== 1 || hasTextScale || hasTextStyle || includePrintMetadata) enlarge(document.layers)
   if (mobileResponsive) fitMobileInventoryWidth(document.layers, document.width)
   const renderData = configureTemplateInventory(data, { hasInventory: true, inventoryType: 'BOTH', uniqueItemType: null }, document.inventoryLimits)
   const layers = expandTemplateLayers(document.layers, renderData, {
@@ -155,10 +156,10 @@ export function renderTemplateDocument(input: TemplateDocument, data: TemplateDa
   applyTemplatePositionOffsets(layers)
   const expanded = { ...document, background: resolveTemplateString(document.background, data), layers }
   const pages = pageLayout ? pageLayout(expanded) : [expanded]
-  return pages.map((page, index) => renderExpandedTemplate(page, `${idPrefix}${pageLayout ? `-page-${index}` : ''}`, textColors, Boolean(pageLayout) || fixedCanvas, pageLayout ? undefined : canvasSize, mobileResponsive, includeLayerMetadata, printBleed)).join('')
+  return pages.map((page, index) => renderExpandedTemplate(page, `${idPrefix}${pageLayout ? `-page-${index}` : ''}`, textColors, Boolean(pageLayout) || fixedCanvas, pageLayout ? undefined : canvasSize, mobileResponsive, includeLayerMetadata, printBleed, includePrintMetadata)).join('')
 }
 
-function renderExpandedTemplate(document: TemplateDocument, idPrefix: string, textColors: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>, fixedHeight: boolean, canvasSize?: { width: number; height: number }, fitTextWidth = false, includeLayerMetadata = false, printBleed = 0): string {
+function renderExpandedTemplate(document: TemplateDocument, idPrefix: string, textColors: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>, fixedHeight: boolean, canvasSize?: { width: number; height: number }, fitTextWidth = false, includeLayerMetadata = false, printBleed = 0, includePrintMetadata = false): string {
   const layers = document.layers
   const prefix = `clip-${idPrefix.replace(/[^a-zA-Z0-9_-]/g, '-')}`
   const contentHeight = fixedHeight ? document.height : Math.max(document.height, bottom(layers, document.width))
@@ -267,12 +268,20 @@ function renderExpandedTemplate(document: TemplateDocument, idPrefix: string, te
     if (layer.id === 'background' && layer.type === 'rect') content = `<rect width="${fullBleed ? viewportWidth : document.width}" height="${fullBleed ? viewportHeight : contentHeight}" fill="${fill}"/>`
     const metadata = includeLayerMetadata && typeof layer.sourceId === 'string'
       ? ` data-layer-id="${escapeMarkup(layer.id)}" data-source-id="${escapeMarkup(layer.sourceId)}" data-position-scale-x="${number(layer.positionScaleX, 1)}"` : ''
-    return `<g${metadata} transform="${transform}" opacity="${number(layer.opacity, 1)}">${content}</g>`
+    const critical = includePrintMetadata && (['text', 'qrCode'].includes(layer.type) || (layer.type === 'image' && layer.isLogo === true))
+      ? ` data-print-critical="${layer.type}" data-print-label="${escapeMarkup(layer.name ?? layer.id)}"` : ''
+    return `<g${metadata}${critical} transform="${transform}" opacity="${number(layer.opacity, 1)}">${content}</g>`
   }
   const sourceSize = canvasSize ? ` data-artwork-width="${document.width}" data-artwork-height="${contentHeight}"` : ''
   // Own typography inside the artwork: an iframe cannot inherit the app's
   // font-synthesis:none, otherwise single-weight fonts acquire fake bold/italic.
-  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="${viewportX} ${viewportY} ${viewportWidth} ${viewportHeight}" width="${canvasSize?.width ?? document.width}" height="${canvasSize?.height ?? contentHeight}"${sourceSize} role="img" aria-label="Diseño" style="display:block;width:100%;height:auto;font-synthesis:none;text-rendering:optimizeLegibility"><rect x="${viewportX}" y="${viewportY}" width="${viewportWidth}" height="${viewportHeight}" fill="${paint(document.background, '#FFFFFF')}"/>${layers.map((layer) => render(layer, document.width)).join('')}</svg>`
+  const artwork = layers.map((layer) => {
+    const content = render(layer, document.width)
+    // Independent wrappers preserve layer order and leave the full-bleed background fixed.
+    const backdrop = layer.id === 'background' && ['rect', 'image'].includes(layer.type)
+    return includePrintMetadata && !backdrop ? `<g data-print-content="">${content}</g>` : content
+  }).join('')
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="${viewportX} ${viewportY} ${viewportWidth} ${viewportHeight}" width="${canvasSize?.width ?? document.width}" height="${canvasSize?.height ?? contentHeight}"${sourceSize} role="img" aria-label="Diseño" style="display:block;width:100%;height:auto;font-synthesis:none;text-rendering:optimizeLegibility"><rect x="${viewportX}" y="${viewportY}" width="${viewportWidth}" height="${viewportHeight}" fill="${paint(document.background, '#FFFFFF')}"/>${artwork}</svg>`
 }
 
 function fitMobileInventoryWidth(layers: TemplateLayer[], documentWidth: number): void {

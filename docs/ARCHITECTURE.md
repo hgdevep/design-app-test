@@ -282,6 +282,22 @@ y `/tests/browser/templateKits.html` con Vite, sin escrituras remotas.
 
 ### Habladores, QR vinculados y creación de kits
 
+Las piezas planas (stickers, etiquetas, tarjetas) añaden la capacidad genérica
+`print.flatArtwork`, sin tablas ni detección por categoría. Reutilizan
+`SINGLE_PAGE`/`REPEATED_GRID`, publicación y copias de diseños existentes.
+`flatPrintGeometry` calcula corte/sangrado/seguridad y cuadrícula en mm;
+`flatArtworkExport` construye las hojas exactas y sus cajas PDF individuales;
+`flatPrintPreflight` mide texto/logo/QR con fuentes congeladas y transformaciones
+SVG reales. `directPdfExport` conserva QR/marcas vectoriales y escribe cajas
+en puntos. Las guías administrativas son un overlay separado del Stage exportable.
+No se desactiva el bloqueo de sangrado de otros modos no implementados.
+Los moldes y medidas se declaran en el JSON de la plantilla, no en catálogos
+de código importados por AdminEditor. El editor importa/conserva esas capacidades
+y permite editarlas mediante el campo JSON genérico de exportación. Los ejemplos
+de producto viven en documentación y las combinaciones de prueba en fixtures,
+fuera del código de la aplicación.
+Ver [`STICKERS.md`](STICKERS.md) para contratos y límites.
+
 El hablador es un `Disenos` normal con documento de **una cara**. Su categoría
 no activa comportamiento por ID ni slug. La capacidad opcional
 `print.tableTent` y la composición `TABLE_TENT` declaran la salida triangular.
@@ -541,6 +557,17 @@ guarda antes de abrir `VITE_LIVE_PUBLIC_APP_URL/{slug}/{codigo}` en `_blank`,
 sin publicar ni cambiar la modalidad y manteniendo el editor operativo.
 
 La personalización se persiste en `documento.brandOverrides`:
+
+**Textos → Editar textos** aparece primero y descubre con `designTextContent`
+solo bindings `{{text.*}}` de capas de texto, incluidos hijos de grupos/listas,
+sin duplicados ni campos fijos de marca/inventario. La lista usa el valor actual
+(`brandOverrides.textValues[path]` o el dato publicado, plano/anidado). Al tocar
+una fila se enfoca el campo, multilínea para párrafos, sin sustituir el binding.
+`textValues` guarda cadenas por ruta completa, incluidos vacíos intencionales.
+El parser rechaza otros namespaces, valores no string y rutas peligrosas.
+El builder aplica estas claves antes de resolver el SVG en editor, miniaturas,
+exportación y visor live; la preview congelada no cambia. Se reutiliza el
+autoguardado existente, sin columnas/tablas ni migraciones.
 
 ```json
 { "colors": ["#E66321", "#2B2A2A", "#FFFFFF"], "logoUrl": "https://.../logo.png" }

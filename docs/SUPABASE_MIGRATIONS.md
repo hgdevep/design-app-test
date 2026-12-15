@@ -1,5 +1,14 @@
 # Supabase migrations
 
+## Piezas planas — 2026-12-14
+
+`20261214220000_flat_artwork_print.sql` amplía el validador JSON de exportación
+para la capacidad opcional `print.flatArtwork`. Conserva el validador anterior y
+los constraints que lo referencian; no crea tablas/columnas, modifica datos ni
+amplía RLS. Aplicar después de `20261213130000_table_tents_and_linked_qr.sql`
+y del resto del historial previo, nunca ejecutar la baseline sobre una base existente.
+Prueba aislada: `tests/stickers.integration.sql`.
+
 ## Inicial consolidada — 2026-12-10
 
 `supabase/migrations/20261210000000_initial_schema.sql` sustituye las 45

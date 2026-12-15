@@ -7,6 +7,8 @@ import { templateTextContent } from '@/helpers/templateText'
 import { configureTemplateInventory } from '@/helpers/templatePublication'
 import { designPositionPatch } from '@/helpers/designPosition'
 import { isQrCodeUrl, qrGeometry, resolveQrBackgroundColor } from '@/helpers/designQrCode'
+import type { TemplatePrintConfiguration } from '@/data/entities/TemplateExportConfiguration'
+import { flatPrintGeometry, flatShapeSvg } from '@/helpers/flatPrintGeometry'
 
 function color(value: unknown, fallback = 'transparent'): string {
   return typeof value === 'string' && CSS.supports('color', value) && !value.startsWith('var(') ? value : fallback
@@ -76,9 +78,10 @@ interface EditorCanvasProps {
   scale: number
   preview: boolean
   resolveMedia?: boolean
+  printConfiguration?: TemplatePrintConfiguration | null
 }
 
-export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPatch, stageRef, scale, preview, resolveMedia = false }: EditorCanvasProps) {
+export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPatch, stageRef, scale, preview, resolveMedia = false, printConfiguration }: EditorCanvasProps) {
   const transformerRef = useRef<Konva.Transformer>(null)
   const contentRef = useRef<Konva.Group>(null)
   const [contentHeight, setContentHeight] = useState(document.height)
@@ -141,10 +144,10 @@ export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPat
       const content = contentRef.current
       if (!stage || !content) return
       const bounds = content.getClientRect({ relativeTo: content.getParent() ?? stage })
-      setContentHeight(Math.max(document.height, Math.ceil(bounds.y + bounds.height + 24)))
+      setContentHeight(printConfiguration?.flatArtwork ? document.height : Math.max(document.height, Math.ceil(bounds.y + bounds.height + 24)))
     }
     measure()
-  }, [rendered, document.height, scale, stageRef, fontRevision])
+  }, [rendered, document.height, scale, stageRef, fontRevision, printConfiguration?.flatArtwork])
   useEffect(() => {
     const node = stageRef.current?.findOne((candidate: Konva.Node) => candidate.getAttr('sourceId') === selectedId || candidate.id() === selectedId)
     transformerRef.current?.nodes(node && !selected?.locked && selected?.visible !== false ? [node] : [])
@@ -238,6 +241,7 @@ export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPat
   }
 
   return (
+    <div style={{ position: 'relative', width: document.width * scale, height: document.height * scale }}>
     <div className="ae-artboard-scroll" aria-label="Hoja del diseño" tabIndex={0} onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)} style={{ width: document.width * scale, height: document.height * scale }}>
     <div style={{ height: contentHeight * scale }}>
     <div style={{ position: 'sticky', top: 0 }}>
@@ -257,5 +261,24 @@ export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPat
     </div>
     </div>
     </div>
+    {printConfiguration?.flatArtwork && <FlatPrintGuides document={document} print={printConfiguration} scale={scale} />}
+    </div>
   )
+}
+
+function FlatPrintGuides({ document, print, scale }: { document: TemplateDocument; print: TemplatePrintConfiguration; scale: number }) {
+  const size = print.sizes.presets[0]
+  if (!size) return null
+  let g: ReturnType<typeof flatPrintGeometry>
+  try {
+    g = flatPrintGeometry(size.width, size.height, print.shapes[0], print.bleedMm, print.safeZoneMm, print.flatArtwork!.cornerRadiusMm)
+  } catch { return null }
+  const k = document.width * scale / size.width
+  return <svg data-role="editor-guide" aria-label="Guías: corte continuo, seguridad discontinua, sangrado exterior punteado"
+      viewBox={`${g.bleed.x} ${g.bleed.y} ${g.bleed.width} ${g.bleed.height}`}
+      style={{ position: 'absolute', pointerEvents: 'none', overflow: 'visible', left: -print.bleedMm * k, top: -print.bleedMm * k, width: g.bleed.width * k, height: g.bleed.height * k }}>
+      <g fill="none" stroke="var(--color-creative-purple)" strokeWidth={1.5 / k} dangerouslySetInnerHTML={{ __html: flatShapeSvg(g.shape, g.trim) }} />
+      <g fill="none" stroke="var(--color-ink)" strokeWidth={1 / k} strokeDasharray={`${4 / k} ${4 / k}`} dangerouslySetInnerHTML={{ __html: flatShapeSvg(g.shape, g.safe) }} />
+      <g fill="none" stroke="var(--color-muted)" strokeWidth={1 / k} strokeDasharray={`${1 / k} ${4 / k}`} dangerouslySetInnerHTML={{ __html: flatShapeSvg(g.shape, g.bleed) }} />
+    </svg>
 }

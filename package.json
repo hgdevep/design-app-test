@@ -14,6 +14,7 @@
     "test:editor": "node --experimental-transform-types --test tests/templateDocument.test.mjs tests/templateDraft.test.mjs",
     "test:kits": "node --experimental-transform-types --test tests/designTemplateKits.test.mjs",
     "test:table-tents": "node --experimental-transform-types --test tests/tableTents.test.mjs",
+    "test:stickers": "node --experimental-transform-types --test tests/stickers.test.mjs",
     "test:designs": "node --experimental-strip-types --test tests/designDocument.test.mjs tests/designInventory.test.mjs tests/inventoryContainer.test.mjs",
     "test:basic": "node --experimental-transform-types --test tests/basicEditor.test.mjs",
     "test:category-settings": "node --experimental-transform-types --test tests/designCategorySettings.test.mjs",

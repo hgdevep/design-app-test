@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowLeft2, ArrowRight, Palette, ParagraphSpacing, Size, Text, X } from 'reicon-react'
+import { ArrowLeft2, ArrowRight, NoteText, Palette, ParagraphSpacing, Size, Text, X } from 'reicon-react'
 import { HexColorInput, HexColorPicker } from 'react-colorful'
 import type { BusinessFont } from '@/data/entities/BusinessFont'
 import type { TemplateTextWeight } from '@/data/entities/DesignTemplate'
@@ -7,6 +7,7 @@ import { Button } from '@/ui/components/Button'
 import { FontSelectionSheet, type LoadFontPage } from '@/ui/components/FontSelectionSheet'
 import { getFontVariantLabel } from '@/helpers/designText'
 import { FontVariantSheet } from './FontVariantSheet'
+import type { EditableDesignText } from '@/helpers/designTextContent'
 
 type Role = 'title' | 'subtitle' | 'body'
 type ColorRole = Role | 'price'
@@ -14,6 +15,8 @@ const roles: Role[] = ['title', 'subtitle', 'body']
 const labels: Record<ColorRole, string> = { title: 'Títulos', subtitle: 'Subtítulos', body: 'Textos', price: 'Precio' }
 
 type Props = {
+  texts: EditableDesignText[]
+  onText: (path: string, value: string) => void
   fonts: BusinessFont[]
   loadFonts?: LoadFontPage
   fontIds: Partial<Record<Role, string | null>>
@@ -35,27 +38,42 @@ type Props = {
   onClose: () => void
 }
 
-export function TextSettingsSheet({ fonts, loadFonts, fontIds, scales, weights, variantIds, lineHeights, colors, hasPriceBindings = false, onFont, onScale, onVariant, onLineHeight, onColor, onResetTypography, onResetScales, onResetLineHeights, onResetColors, onClose }: Props) {
+export function TextSettingsSheet({ texts, onText, fonts, loadFonts, fontIds, scales, weights, variantIds, lineHeights, colors, hasPriceBindings = false, onFont, onScale, onVariant, onLineHeight, onColor, onResetTypography, onResetScales, onResetLineHeights, onResetColors, onClose }: Props) {
   const [section, setSection] = useStateSection()
+  const [selectedContent, setSelectedContent] = useState<{ path: string; multiline: boolean } | null>(null)
+  const selectedText = texts.find((text) => text.path === selectedContent?.path)
   const [selectedTextColor, setSelectedTextColor] = useState<ColorRole | null>(null)
   const [picker, setPicker] = useState<{ role: Role; type: 'font' | 'variant' } | null>(null)
-  const title = section === 'menu' ? 'Textos' : section === 'typography' ? 'Tipografías' : section === 'sizes' ? 'Tamaños' : section === 'lineHeight' ? 'Interlineado' : 'Colores'
+  const title = section === 'menu' ? 'Textos' : section === 'content' ? selectedText?.label ?? 'Editar textos' : section === 'typography' ? 'Tipografías' : section === 'sizes' ? 'Tamaños' : section === 'lineHeight' ? 'Interlineado' : 'Colores'
   return (
     <section id="basic-text-sheet" role="dialog" aria-modal="false" aria-labelledby="basic-text-title" className="be-sheet">
       <header className="flex shrink-0 items-center justify-between px-5 py-3">
         <div className="flex min-w-0 items-center gap-3">
-          {section !== 'menu' && <button type="button" onClick={() => setSection('menu')} aria-label="Volver a Textos" className="rounded-xl border border-ink/30 bg-paper p-2 text-ink transition hover:bg-ink/5"><ArrowLeft2 size={19} weight="Outline" aria-hidden /></button>}
-          <h2 id="basic-text-title" className="font-display text-lg font-semibold">{title}</h2>
+          {section !== 'menu' && <button type="button" onClick={() => selectedText ? setSelectedContent(null) : setSection('menu')} aria-label={selectedText ? 'Volver a la lista de textos' : 'Volver a Textos'} className="shrink-0 rounded-xl border border-ink/30 bg-paper p-2 text-ink transition hover:bg-ink/5"><ArrowLeft2 size={19} weight="Outline" aria-hidden /></button>}
+          <h2 id="basic-text-title" className="truncate font-display text-lg font-semibold">{title}</h2>
         </div>
-        <button type="button" onClick={onClose} aria-label="Cerrar Textos" className="rounded-full border border-ink/30 p-2 transition hover:bg-neutral"><X size={21} weight="Outline" aria-hidden /></button>
+        <button type="button" onClick={onClose} aria-label="Cerrar Textos" className="shrink-0 rounded-full border border-ink/30 p-2 transition hover:bg-neutral"><X size={21} weight="Outline" aria-hidden /></button>
       </header>
       {section === 'menu' && <div className="be-brand-content divide-y divide-border px-5" aria-label="Opciones de textos">
+        <button type="button" onClick={() => setSection('content')} className="flex w-full items-center justify-between py-4 text-left text-sm font-semibold transition hover:bg-neutral/60"><span className="flex items-center gap-3"><NoteText size={21} weight="Outline" aria-hidden />Editar textos</span><ArrowRight size={19} weight="Outline" aria-hidden /></button>
         <button type="button" onClick={() => setSection('typography')} className="flex w-full items-center justify-between py-4 text-left text-sm font-semibold transition hover:bg-neutral/60"><span className="flex items-center gap-3"><Text size={21} weight="Outline" aria-hidden />Tipografías</span><ArrowRight size={19} weight="Outline" aria-hidden /></button>
         <button type="button" onClick={() => setSection('sizes')} className="flex w-full items-center justify-between py-4 text-left text-sm font-semibold transition hover:bg-neutral/60"><span className="flex items-center gap-3"><Size size={21} weight="Outline" aria-hidden />Tamaños</span><ArrowRight size={19} weight="Outline" aria-hidden /></button>
         <button type="button" onClick={() => setSection('lineHeight')} className="flex w-full items-center justify-between py-4 text-left text-sm font-semibold transition hover:bg-neutral/60"><span className="flex items-center gap-3"><ParagraphSpacing size={21} weight="Outline" aria-hidden />Interlineado</span><ArrowRight size={19} weight="Outline" aria-hidden /></button>
         <button type="button" onClick={() => setSection('colors')} className="flex w-full items-center justify-between py-4 text-left text-sm font-semibold transition hover:bg-neutral/60"><span className="flex items-center gap-3"><Palette size={21} weight="Outline" aria-hidden />Colores</span><ArrowRight size={19} weight="Outline" aria-hidden /></button>
       </div>}
       {section !== 'menu' && <div key={section} className="be-brand-content be-brand-slide-in px-5 py-2">
+        {section === 'content' && !selectedText && <div className="divide-y divide-border" aria-label="Textos editables">
+          {texts.length ? texts.map((text) => <button key={text.path} type="button" aria-label={`Editar texto: ${text.label}`} onClick={() => setSelectedContent({ path: text.path, multiline: text.multiline })} className="flex w-full items-center gap-3 py-3 text-left transition hover:bg-neutral/60">
+            <span className="flex h-14 w-16 shrink-0 items-center justify-center rounded-xl border border-border bg-neutral"><Text size={24} weight="Outline" aria-hidden /></span>
+            <span className="min-w-0 flex-1"><span className="block text-sm font-semibold">{text.label}</span><span className="mt-1 block truncate text-xs text-muted">{text.value || 'Sin texto'}</span></span><ArrowRight size={19} weight="Outline" aria-hidden />
+          </button>) : <p className="py-4 text-sm text-muted">Esta plantilla no tiene textos editables.</p>}
+        </div>}
+        {section === 'content' && selectedText && <label key={selectedText.path} className="block py-2">
+          <span className="mb-2 block text-sm font-semibold">{selectedText.label}</span>
+          {selectedContent?.multiline
+            ? <textarea autoFocus aria-label={`Editar ${selectedText.label}`} value={selectedText.value} onChange={(event) => onText(selectedText.path, event.target.value)} rows={3} className="block w-full min-w-0 resize-y rounded-xl border border-border bg-paper px-3 py-3 text-base outline-none focus:border-creative-purple" />
+            : <input autoFocus type="text" aria-label={`Editar ${selectedText.label}`} value={selectedText.value} onChange={(event) => onText(selectedText.path, event.target.value)} className="block h-11 w-full min-w-0 rounded-xl border border-border bg-paper px-3 text-base outline-none focus:border-creative-purple" />}
+        </label>}
         {section === 'typography' && <div className="space-y-3">
           {roles.map((role) => {
             const font = fonts.find((entry) => entry.id === fontIds[role])
@@ -132,6 +150,6 @@ export function TextSettingsSheet({ fonts, loadFonts, fontIds, scales, weights, 
 }
 
 function useStateSection() {
-  const [section, setSection] = useState<'menu' | 'typography' | 'sizes' | 'lineHeight' | 'colors'>('menu')
+  const [section, setSection] = useState<'menu' | 'content' | 'typography' | 'sizes' | 'lineHeight' | 'colors'>('menu')
   return [section, setSection] as const
 }

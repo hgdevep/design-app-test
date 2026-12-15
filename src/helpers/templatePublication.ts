@@ -123,6 +123,10 @@ export async function createPublishedTemplatePreview(
   if (!input.exportConfiguration || !hasExportTargets(parseTemplateExportConfiguration(input.exportConfiguration))) {
     throw new Error('Configura al menos una salida de exportación antes de publicar.')
   }
+  const print = input.exportConfiguration.print
+  if (print?.flatArtwork && print.sizes.presets.some((size) => Math.abs(size.width / size.height - input.document.width / input.document.height) > 0.001)) {
+    throw new Error('Los tamaños de corte deben conservar la proporción del lienzo. Usa otra variante de composición para una proporción diferente.')
+  }
   const uploads = new Map<string, string>()
   const materialize = async (value: TemplateValue): Promise<TemplateValue> => {
     if (typeof value === 'string' && value.startsWith('data:image/')) {

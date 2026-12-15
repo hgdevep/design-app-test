@@ -102,6 +102,33 @@ an artwork document. No new visual tokens or kit artwork are introduced.
 
 ## Mobile business artwork
 
+En el panel **Textos**, **Editar textos** es la primera opción y usa un icono de
+nota distinto al icono tipográfico. El sheet puede crecer hasta `72dvh` para
+mostrar el menú completo sin scroll vertical innecesario. Su lista reutiliza
+las filas de Imágenes: miniatura tipográfica neutral, etiqueta, extracto del valor
+actual y flecha. Solo lista variables `{{text.*}}` reales. Tocar una fila abre un
+campo con autofocus y el valor actual; párrafos admiten saltos de línea. Usa tamaño
+de fuente de entrada de 16 px para evitar zoom móvil, autoguardado y Volver a la
+lista, sin modificar los controles de tipografía/tamaño/interlineado/color.
+Una plantilla sin bindings muestra el estado vacío; el contenido largo se
+desplaza dentro del panel, sin desbordamiento horizontal.
+
+Las plantillas de piezas planas (`print.flatArtwork`) conservan el arte de
+referencia y muestran el contorno acabado en el negocio, sin guías. AdminEditor
+permanece genérico: no ofrece moldes, catálogos ni activadores de stickers.
+Forma, tamaños y capacidad física se declaran en el JSON importado; el detalle
+**Configuración JSON** permite editar el contrato de exportación completo con
+el componente compartido, sin valores de producto inyectados. El overlay no interactivo
+de autoría distingue corte continuo en creative-purple, seguridad discontinua
+en ink y sangrado exterior punteado en muted; no se incluye en el PNG de autoría.
+La exportación del negocio ofrece PDF individual por defecto o **Pliegos ·
+cantidad exacta**, acabado, papel, cantidad y resumen de tamaño real/sangrado.
+Indicar imprimir al 100 % sin ajustar, y no presentar el PDF RGB como
+CutContour/PDF-X/CMYK. No añade tokens ni modifica el estilo de otras categorías.
+En BasicEditor, solo las piezas planas se presentan sobre neutral con espacio
+exterior y ancho máximo 560 px, para distinguir su contorno del fondo del arte.
+Habladores y menús mantienen el fondo extendido que ya tenían.
+
 Physical designs and templates declaring a triangular table-tent print profile
 are the exception to the responsive menu enlargement below. Show a single,
 proportionally scaled reference face, with no automatic text/logo growth.

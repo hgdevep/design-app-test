@@ -33,7 +33,7 @@ export function BrandColorSheet({ logos, logoUrl, logoScale, colors, onLogo, onC
           <button type="button" onClick={onClose} aria-label="Cerrar Marca y color" className="rounded-full border border-ink/30 p-2 transition hover:bg-neutral"><X size={21} weight="Outline" aria-hidden /></button>
         </div>
       </header>
-      <div key={section} className="be-brand-content be-brand-slide-in overflow-visible px-5 py-4">
+      <div key={section} className="be-brand-content be-brand-slide-in px-5 py-4">
         {section === 'menu' && <div className="divide-y divide-border" aria-label="Opciones de marca y color">
           <button type="button" onClick={() => setSection('logos')} className="flex w-full items-center justify-between py-4 text-left text-sm font-semibold transition hover:bg-neutral/60">
             <span className="flex items-center gap-3"><Image size={21} weight="Outline" aria-hidden />Logotipos</span><ArrowRight size={19} weight="Outline" aria-hidden />
@@ -44,7 +44,7 @@ export function BrandColorSheet({ logos, logoUrl, logoScale, colors, onLogo, onC
         </div>}
         {section === 'logos' && <fieldset>
           <legend className="sr-only">Logotipos</legend>
-          {logos.length ? <div className="horizontal-scroll min-w-0 flex gap-2 overflow-x-auto overflow-y-hidden pb-1">{logos.map((logo, index) => (
+          {logos.length ? <div className="be-logo-scroll horizontal-scroll flex gap-2 overflow-x-auto overflow-y-hidden pb-1">{logos.map((logo, index) => (
             <LogoOption key={logo.id} logo={logo} index={index} selected={logoUrl === logo.url} onSelect={() => onLogo(logo.url)} />
           ))}</div> : <p className="text-sm text-muted">Tu negocio aún no tiene logotipos activos.</p>}
           <div className="mt-4 flex items-center justify-between gap-3">

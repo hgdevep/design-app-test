@@ -9,6 +9,7 @@ import { designPositionPatch, getDesignPositionLayers } from '../src/helpers/des
 import { createDocumentSaveQueue } from '../src/helpers/documentSaveQueue.ts'
 import { SaveDesignDocument } from '../src/data/useCases/SaveDesignDocument.ts'
 import { Router, RoutePath } from '../src/ui/routers/Router.ts'
+import { getEditableDesignTexts, updateDesignTextValue } from '../src/helpers/designTextContent.ts'
 
 const document = () => ({
   version: 1, width: 1080, height: 1528, background: '{{brand.color0}}',
@@ -16,6 +17,55 @@ const document = () => ({
     { id: 'text', type: 'text', x: 0, y: 0, text: 'Texto', fill: '{{brand.color1}}' },
     { id: 'logo', type: 'image', x: 0, y: 0, width: 100, height: 100, src: '{{brand.logoUrl}}', isLogo: true },
   ],
+})
+
+test('editable text content discovers only actual text.* bindings, deduplicates nested layers and reads published values', () => {
+  const source = parseTemplateDocument({ ...document(), layers: [
+    { id: 'title', type: 'text', x: 0, y: 0, text: 'Hola {{ text.title }} y {{text.custom.offer}}' },
+    { id: 'literal', type: 'text', x: 0, y: 0, text: 'Fijo {{brand.name}} {{product.name}} {{text.__proto__.bad}}' },
+    { id: 'image', type: 'image', x: 0, y: 0, src: '{{text.notText}}' },
+    { id: 'group', type: 'group', x: 0, y: 0, children: [
+      { id: 'subtitle', type: 'text', x: 0, y: 0, text: '{{text.subtitle}} {{text.title}}' },
+      { id: 'list', type: 'list', x: 0, y: 0, source: 'items', itemTemplate: {
+        layers: [{ id: 'paragraph', type: 'text', x: 0, y: 0, text: '{{text.paragraph0}}' }],
+      } },
+    ] },
+  ] })
+  const data = { text: { title: 'Título actual', subtitle: 'Subtítulo anidado', paragraph0: 'Primera\nSegunda', custom: { offer: 'Oferta' } }, 'text.subtitle': 'Valor plano' }
+  const texts = getEditableDesignTexts(source, data)
+  assert.deepEqual(texts.map((text) => [text.path, text.value]), [
+    ['text.title', 'Título actual'], ['text.custom.offer', 'Oferta'],
+    ['text.subtitle', 'Valor plano'], ['text.paragraph0', 'Primera\nSegunda'],
+  ])
+  assert.equal(texts.at(-1).multiline, true)
+  assert.deepEqual(getEditableDesignTexts(document()), [])
+  const blank = updateDesignTextValue(source, 'text.title', '')
+  assert.equal(getEditableDesignTexts(blank, data)[0].value, '')
+  assert.equal(updateDesignTextValue(source, 'text.unknown', 'No'), source)
+  assert.equal(updateDesignTextValue(source, 'brand.name', 'No'), source)
+})
+
+test('text values survive save/reload, render escaped in all design views and leave frozen snapshots untouched', () => {
+  const source = parseTemplateDocument({ ...document(), layers: [
+    { id: 'title', type: 'text', x: 0, y: 0, width: 1000, fontSize: 20, text: '{{text.title}}' },
+    { id: 'subtitle', type: 'text', x: 0, y: 50, width: 1000, text: '{{text.subtitle}}' },
+  ] })
+  const previewDocument = { templateDocument: source, sampleData: { 'text.title': 'Original plano', text: { subtitle: 'Original anidado' } } }
+  const before = structuredClone(previewDocument)
+  let changed = updateDesignTextValue(source, 'text.title', '<script> & nuevo')
+  changed = parseTemplateDocument(JSON.parse(JSON.stringify(updateDesignTextValue(changed, 'text.subtitle', ''))))
+  assert.deepEqual(changed.layers, source.layers)
+  assert.deepEqual(getEditableDesignTexts(changed, previewDocument.sampleData).map((text) => text.value), ['<script> & nuevo', ''])
+  const design = { document: changed, previewDocument }
+  for (const html of [buildDesignArtwork(design), buildDesignDocument(design, { mobileTypography: true })]) {
+    assert.match(html, /&lt;script&gt; &amp; nuevo/)
+    assert.doesNotMatch(html, /<script>|Original plano|Original anidado|\{\{text\./)
+  }
+  assert.match(buildDesignArtwork(design, { preview: true }), /Original plano/)
+  assert.deepEqual(previewDocument, before)
+  for (const invalid of [null, [], { 'brand.name': 'No' }, { 'text.__proto__.x': 'No' }, { 'text.constructor': 'No' }, { 'text.title': 123 }]) {
+    assert.throws(() => updateDesignBranding(source, { textValues: invalid }))
+  }
 })
 
 test('price color controls require actual visible price tags, not saved colors or layer names', () => {

@@ -97,6 +97,16 @@ export function parseTemplateExportConfiguration(value: unknown): TemplateExport
       }
       requireValue(['OFF', 'OPTIONAL', 'REQUIRED'].includes(String(tent.foldMarks)), 'marcas de hendido inválidas.')
     }
+    if (print.flatArtwork !== undefined) {
+      const flat = print.flatArtwork
+      requireValue(record(flat) && numeric(flat.cornerRadiusMm, 0, 100)
+        && choices(flat.finishes, ['KISS_CUT', 'DIE_CUT']) && typeof flat.allowRotation90 === 'boolean', 'configuración de pieza plana inválida.')
+      requireValue(print.tableTent === undefined && (print.layouts as string[]).every((layout) => ['SINGLE_PAGE', 'REPEATED_GRID'].includes(layout)),
+        'la pieza plana admite solo PDF individual y pliegos, sin hablador ni paginación.')
+      requireValue((print.orientations as string[]).length === 1 && (print.orientations as string[])[0] === 'ORIGINAL', 'la pieza plana conserva las medidas del corte.')
+      requireValue(print.sizes.presets.every((size) => !(print.shapes as string[]).includes('ROUNDED')
+        || Number(flat.cornerRadiusMm) <= Math.min(size.width, size.height) / 2), 'el radio excede la mitad del corte.')
+    }
     requireValue(['OFF', 'OPTIONAL', 'REQUIRED'].includes(String(print.cropMarks)), 'política de marcas de corte inválida.')
     requireValue(numeric(print.bleedMm, 0, 20) && numeric(print.safeZoneMm, 0, 50), 'sangrado o zona segura fuera de rango.')
     requireValue(numeric(print.rasterDpi, 72, 1200) && Number.isInteger(print.rasterDpi), 'resolución entre 72 y 1200 ppp.')

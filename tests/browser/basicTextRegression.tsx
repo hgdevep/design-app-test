@@ -1,7 +1,7 @@
 import { createRoot } from 'react-dom/client'
 import type { BusinessProfile } from '../../src/data/entities/BusinessProfile'
 import type { Design } from '../../src/data/entities/Design'
-import type { TemplateDocument } from '../../src/data/entities/DesignTemplate'
+import type { TemplateData, TemplateDocument } from '../../src/data/entities/DesignTemplate'
 import type { BusinessFont } from '../../src/data/entities/BusinessFont'
 import { BusinessMode } from '../../src/data/enums/BusinessMode'
 import { parseTemplateDocument } from '../../src/helpers/templateDocument'
@@ -54,8 +54,11 @@ const checks: string[] = []
 const fixture = document.getElementById('fixture')!
 const root = createRoot(fixture)
 let generation = 0
-function render(document = initial) {
-  root.render(<BasicEditor key={generation++} design={{ ...design, document, fonts: savedFonts }} business={business} products={[]} inventoryItems={[]} loadFonts={loadFonts}
+function render(document = initial, sampleData?: TemplateData) {
+  root.render(<BasicEditor key={generation++} design={{ ...design, document, fonts: savedFonts, previewDocument: sampleData ? {
+    version: 1, templateDocument: document, document, sampleData,
+    configuration: { name: design.name, description: '', categoryId: design.categoryId, modality: 'BOTH', hasInventory: false, uniqueProductService: false, inventoryType: null, uniqueItemType: null },
+  } : null }} business={business} products={[]} inventoryItems={[]} loadFonts={loadFonts}
     onSave={async (value, resolvedFonts) => { saved.push(parseTemplateDocument(JSON.parse(JSON.stringify(value)))); savedFonts = resolvedFonts ?? [] }}
     onSaveInventory={async () => {}} onSavePaymentMethodsVisibility={async () => {}} onSaveOrderRequests={async () => {}}
     onBack={() => {}} onPreview={() => {}} onExport={() => {}} />)
@@ -84,10 +87,15 @@ async function run() {
   await until(() => Boolean(button('Textos')))
   button('Textos').click()
   await until(() => Boolean(button('Interlineado')))
-  const menu = [...fixture.querySelectorAll('#basic-text-sheet .be-brand-content button')].map((node) => node.textContent)
-  check(menu.join('|') === 'Tipografías|Tamaños|Interlineado|Colores', 'Interlineado aparece debajo de Tamaños')
+  const menu = [...fixture.querySelectorAll('#basic-text-sheet .be-brand-content button')].map((node) => node.textContent?.trim())
+  check(menu.join('|') === 'Editar textos|Tipografías|Tamaños|Interlineado|Colores', 'Editar textos aparece primero; Interlineado debajo de Tamaños')
   check(button('Tipografías').querySelector('svg')?.innerHTML !== button('Interlineado').querySelector('svg')?.innerHTML, 'Interlineado usa un icono propio, diferente de Tipografías')
   check(saved.length === 0, 'Abrir Textos no escribe cambios')
+  button('Editar textos').click()
+  await until(() => fixture.textContent?.includes('Esta plantilla no tiene textos editables.') === true)
+  check(saved.length === 0, 'Sin bindings muestra estado vacío y no escribe cambios')
+  back()
+  await frame()
   button('Tipografías').click()
   await until(() => Boolean(byLabel('Fuente para títulos')))
   check(!fixture.querySelector('select') && !fixture.textContent?.includes('Grosor'), 'Tipografías muestra filas y Variante, sin selects ni Grosor')
@@ -169,6 +177,67 @@ async function run() {
   await until(() => byLabel('Fuente para títulos').textContent?.includes('Inter') === true)
   check(text('subtitle').getAttribute('font-weight') === '700', 'Restablecer tipografías recupera variantes originales')
   check(text('body').getAttribute('font-size') === '44', 'Restablecer tipografías no borra tamaños')
+  const contentDocument = parseTemplateDocument({ ...initial, layers: [
+    { ...initial.layers[0], text: '{{text.title}}' },
+    { ...initial.layers[1], text: '{{text.subtitle}}' },
+    { ...initial.layers[2], text: 'Texto fijo {{brand.name}}' },
+    { id: 'nested', type: 'group', x: 0, y: 700, children: [
+      { id: 'paragraph', type: 'text', x: 0, y: 0, width: 900, fontSize: 25, text: '{{text.paragraph0}}' },
+      { id: 'duplicate', type: 'text', x: 0, y: 100, text: '{{ text.title }}' },
+      { id: 'offer', type: 'text', name: 'Promoción', x: 0, y: 150, text: '{{text.offer}}' },
+    ] },
+  ] })
+  const sampleData = { text: { title: 'CALIFORNIA', subtitle: 'Subtítulo actual', paragraph0: 'Primera línea\nSegunda línea', offer: 'Oferta actual' }, 'text.subtitle': 'Plano actual' }
+  render(contentDocument, sampleData)
+  await until(() => !fixture.querySelector('#basic-text-sheet'))
+  button('Textos').click()
+  await until(() => Boolean(button('Editar textos')))
+  button('Editar textos').click()
+  await until(() => Boolean(byLabel('Editar texto: Título')))
+  check(byLabel('Textos editables').querySelectorAll('button').length === 4, 'Lista detecta text.*, anidados y personalizados, sin duplicados ni textos fijos/marca')
+  check(byLabel('Editar texto: Subtítulo').textContent?.includes('Plano actual'), 'La lista muestra el valor actual con prioridad de claves planas')
+  const edit = (value: string) => {
+    const input = fixture.querySelector<HTMLInputElement | HTMLTextAreaElement>('#basic-text-sheet input, #basic-text-sheet textarea')!
+    const prototype = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+    Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  byLabel<HTMLButtonElement>('Editar texto: Título').click()
+  await until(() => Boolean(byLabel('Editar Título')))
+  check(document.activeElement === byLabel('Editar Título') && byLabel<HTMLInputElement>('Editar Título').value === 'CALIFORNIA', 'Touch abre input enfocado con el texto actual')
+  edit('Nuevo título')
+  await until(() => text('title').textContent === 'Nuevo título')
+  check(text('title', 'mobile').textContent === 'Nuevo título', 'Edición actualiza inmediatamente el lienzo móvil y de referencia')
+  byLabel<HTMLButtonElement>('Volver a la lista de textos').click()
+  await until(() => Boolean(byLabel('Editar texto: Título')))
+  byLabel<HTMLButtonElement>('Editar texto: Título').click()
+  await until(() => byLabel<HTMLInputElement>('Editar Título')?.value === 'Nuevo título')
+  check(true, 'Al reabrir el input muestra la última edición')
+  byLabel<HTMLButtonElement>('Volver a la lista de textos').click()
+  await frame()
+  byLabel<HTMLButtonElement>('Editar texto: Párrafo 0').click()
+  await until(() => Boolean(fixture.querySelector('textarea')))
+  check(document.activeElement === fixture.querySelector('textarea') && fixture.querySelector('textarea')!.value === 'Primera línea\nSegunda línea', 'Párrafos abren campo multilínea enfocado con contenido actual')
+  edit('Nuevo párrafo\nSegunda línea editada')
+  await frame()
+  byLabel<HTMLButtonElement>('Volver a la lista de textos').click()
+  await frame()
+  byLabel<HTMLButtonElement>('Editar texto: Subtítulo').click()
+  await until(() => Boolean(byLabel('Editar Subtítulo')))
+  edit('')
+  await until(() => saved.at(-1)?.brandOverrides?.textValues?.['text.subtitle'] === '')
+  const contentStored = saved.at(-1)!
+  check(JSON.stringify(contentStored.layers) === JSON.stringify(contentDocument.layers), 'Autoguardado preserva variables y capas originales')
+  render(contentStored, sampleData)
+  await until(() => !fixture.querySelector('#basic-text-sheet'))
+  check(text('title').textContent === 'Nuevo título' && text('subtitle').textContent === '', 'Cambios y vacíos persisten al recargar sin recuperar textos de ejemplo')
+  button('Textos').click()
+  await until(() => Boolean(button('Editar textos')))
+  button('Editar textos').click()
+  await until(() => Boolean(byLabel('Editar texto: Subtítulo')))
+  byLabel<HTMLButtonElement>('Editar texto: Subtítulo').click()
+  await until(() => Boolean(byLabel('Editar Subtítulo')))
+  check(byLabel<HTMLInputElement>('Editar Subtítulo').value === '', 'Un campo vacío permanece editable y enfocado al reabrir')
   const result = document.getElementById('results')!
   result.textContent = `${checks.length}/${checks.length} correctos\n${checks.join('\n')}`
   result.dataset.passed = 'true'

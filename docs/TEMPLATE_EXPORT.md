@@ -28,8 +28,9 @@ Circular y cuadrada exigen dimensiones iguales. «Conservar medidas» respeta
 
 La grilla reserva margen, separación y, por pieza, espacio de sangrado/marcas.
 Si no cabe ninguna pieza se rechaza; hay un límite de 1.000 copias por hoja para
-proteger al navegador. Repetible es una hoja completa del mismo diseño, no una
-colección de productos distintos ni una cantidad/paginación de producción.
+proteger al navegador. Repetible es una hoja completa del mismo diseño, salvo
+`print.flatArtwork`, que permite cantidad exacta y varias hojas. No es una
+colección de productos distintos.
 
 ### Ejemplos sin reglas por categoría
 
@@ -118,7 +119,7 @@ reservada para el renderer profesional.
   archivo: Android no puede sustituir A4 horizontal por Carta vertical al generarlo.
   Cada hoja se rasteriza a los `rasterDpi` configurados (normalmente 300), desde
   SVG con imágenes y fuentes resueltas. No depende del viewport ni del DPR.
-  Es un PDF RGB de imágenes: salvo QR/marcas del modo `TABLE_TENT`, no conserva
+  Es un PDF RGB de imágenes: salvo QR/marcas de `TABLE_TENT` y `print.flatArtwork`, no conserva
   vectores ni texto seleccionable.
   Usa JPEG a calidad 0,98 sin reducir los ppp, evitando copias PNG/RGBA en jsPDF.
   Un fallo de fuentes/imágenes bloquea la descarga completa. La pantalla de éxito
@@ -131,13 +132,21 @@ reservada para el renderer profesional.
   El progreso indica la etapa/hoja. **Cancelar exportación** aborta las peticiones
   y no descarga archivos parciales. No se permiten PDF simultáneos y el tiempo
   total máximo es de 2 minutos.
-- **Sangrado > 0 bloquea la descarga de impresión fuera de `TABLE_TENT`** hasta implementar arte de
+- **Sangrado > 0 bloquea la descarga fuera de `TABLE_TENT` o `print.flatArtwork`** hasta implementar arte de
   sangrado y un renderer adecuado. Se permite configurar y previsualizar.
-  No se certifica CMYK, PDF/X, cajas técnicas PDF, fuentes PDF incrustadas o
+  No se certifica CMYK, PDF/X, fuentes PDF incrustadas o
   resolución efectiva de los recursos originales.
 - Las formas recortan visualmente el arte; no generan una capa técnica de troquel.
-- Colecciones, hojas de fabricante (pitch exacto), impresión dúplex, cantidades,
+- Colecciones, hojas de fabricante (pitch exacto), impresión dúplex,
   imposición industrial, preflight y worker de PDF profesional quedan pendientes.
+
+## Piezas planas: stickers, etiquetas y tarjetas
+
+`print.flatArtwork` habilita sangrado real, radio físico, acabados solicitados,
+rotación opcional y pliegos con cantidad exacta. PDF individual es el valor inicial.
+Se conservan QR vectoriales y se escriben cajas TrimBox/BleedBox individuales.
+La categoría no decide el modo. Véase [`STICKERS.md`](STICKERS.md) para autoría,
+medidas, adaptación del documento externo, pruebas y límites de preprensa.
 
 ## Hablador triangular (`TABLE_TENT`)
 

@@ -1,8 +1,10 @@
 import { minimumQrModuleMm, qrGeometry, resolveQrBackgroundColor } from './designQrCode.ts'
+import { flatCutPath, type FlatCutPathOp } from './flatCutPath.ts'
 
 export type PdfPoint = { x: number; y: number }
 export type PdfPrintVector = { kind: 'polygon'; points: PdfPoint[]; fill: string }
   | { kind: 'line'; points: PdfPoint[]; dashed: boolean; stroke: string; width: number }
+  | { kind: 'contour'; path: FlatCutPathOp[]; dashed: boolean; stroke: string; width: number }
 
 /** Measure the exact nested SVG transforms used by preview; PDF uses mm. */
 export function collectPdfPrintVectors(doc: Document): PdfPrintVector[] {
@@ -10,7 +12,7 @@ export function collectPdfPrintVectors(doc: Document): PdfPrintVector[] {
   const origin = sheet.getBoundingClientRect()
   const mm = 25.4 / 96
   const result: PdfPrintVector[] = []
-  if (doc.querySelector('[data-qr-placeholder]')) throw new Error('El hablador tiene un QR sin destino público.')
+  if (doc.querySelector('[data-qr-placeholder]')) throw new Error('El diseño tiene un QR sin destino público.')
   for (const node of doc.querySelectorAll<SVGGraphicsElement>('[data-qr-code]')) {
     const matrix = node.getScreenCTM()
     if (!matrix) throw new Error('No se pudo medir el QR para impresión.')
@@ -26,8 +28,8 @@ export function collectPdfPrintVectors(doc: Document): PdfPrintVector[] {
     if (Math.abs(mx - my) > 0.001 || Math.abs(matrix.a * matrix.c + matrix.b * matrix.d) > 0.001) {
       throw new Error('El QR está deformado. Usa escalas uniformes, también en sus grupos.')
     }
-    const face = node.closest<SVGSVGElement>('svg[data-tent-face]')
-    if (face) {
+    const face = node.closest<SVGSVGElement>('svg[data-tent-face],svg[data-flat-face]')
+    if (face?.hasAttribute('data-tent-face')) {
       // Nested SVG bounding boxes include overflowing bleed artwork. Measure
       // the CUT viewport, not that painted bounding box, for safe-zone checks.
       const faceMatrix = face.getScreenCTM()!
@@ -45,7 +47,8 @@ export function collectPdfPrintVectors(doc: Document): PdfPrintVector[] {
       }
     }
     for (let parent: Element | null = node; parent && parent !== face && parent !== sheet; parent = parent.parentElement) {
-      if (Number(parent.getAttribute('opacity') ?? 1) !== 1 || parent.hasAttribute('clip-path')) {
+      const bleedMask = face?.hasAttribute('data-flat-face') && parent.parentNode === face
+      if (Number(parent.getAttribute('opacity') ?? 1) !== 1 || (parent.hasAttribute('clip-path') && !bleedMask)) {
         throw new Error('El QR debe imprimirse sin transparencia ni grupos que lo recorten.')
       }
     }
@@ -65,6 +68,20 @@ export function collectPdfPrintVectors(doc: Document): PdfPrintVector[] {
     result.push({ kind: 'line', dashed: Boolean(node.getAttribute('stroke-dasharray') && node.getAttribute('stroke-dasharray') !== 'none'),
       stroke: /^#[\da-f]{6}$/i.test(stroke) ? stroke : '#000000', width: Number.isFinite(width) && width > 0 ? width : 0.0882,
       points: [point(node.x1.baseVal.value, node.y1.baseVal.value), point(node.x2.baseVal.value, node.y2.baseVal.value)] })
+  }
+  for (const node of doc.querySelectorAll<SVGGraphicsElement>('[data-print-contour]')) {
+    const matrix = node.getScreenCTM()
+    if (!matrix) throw new Error('No se pudo medir el borde de corte.')
+    const path = flatCutPath(Number(node.dataset.widthMm), Number(node.dataset.heightMm), Number(node.dataset.radiusMm))
+      .map((step) => {
+        const c: number[] = []
+        for (let i = 0; i < step.c.length; i += 2) {
+          const p = new DOMPoint(step.c[i], step.c[i + 1]).matrixTransform(matrix)
+          c.push((p.x - origin.left) * mm, (p.y - origin.top) * mm)
+        }
+        return { op: step.op, c }
+      })
+    result.push({ kind: 'contour', path, dashed: true, stroke: '#000000', width: 0.0882 })
   }
   return result
 }

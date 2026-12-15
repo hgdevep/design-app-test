@@ -12,6 +12,7 @@ import type { ExchangeRate } from '../data/entities/ExchangeRate.ts'
 import { designQrUrl } from './designQrCode.ts'
 import { usesReferenceArtwork } from './designArtworkMode.ts'
 import { designBackgroundColor } from './designBackground.ts'
+import { flatPrintGeometry, flatShapeSvg } from './flatPrintGeometry.ts'
 
 type DesignDocumentOptions = {
   products?: Item[]
@@ -44,6 +45,7 @@ type DesignDocumentOptions = {
   publicOrigin?: string
   fixedCanvas?: boolean
   printBleed?: number
+  includePrintMetadata?: boolean
 }
 
 /** One mobile composition for BasicEditor, public devices and single-page digital output. */
@@ -134,8 +136,12 @@ export function buildDesignArtwork(design: Design, options: DesignDocumentOption
     data = applyCategoryInventory(data, items, design, document.showExchangeRate !== false ? options.exchangeRate ?? null : null)
   }
   const overrides = !options.preview ? parseTemplateBrandOverrides(document.brandOverrides ?? {}) : null
+  // Flat keys take precedence over both flat and nested published sample text.
+  if (overrides?.textValues) data = { ...data, ...overrides.textValues }
+  const print = (design.publishedTemplateExportConfiguration ?? design.previewDocument?.configuration?.exportConfiguration)?.print
+  const finishedShape = print?.flatArtwork && !options.includePrintMetadata && !options.printBleed && !options.canvasSize && !options.pageLayout
   try {
-    return renderTemplateDocument(document, data, {
+    const artwork = renderTemplateDocument(document, data, {
       fontScale: options.fontScale,
       logoScale: (overrides?.logoScale ?? 1) * (options.logoScale ?? 1),
       textScales: overrides?.textScales ?? options.textScales,
@@ -151,9 +157,17 @@ export function buildDesignArtwork(design: Design, options: DesignDocumentOption
       compactInventoryText: options.compactInventoryText,
       includeLayerMetadata: options.includeLayerMetadata,
       alignInventoryToHeader: options.alignInventoryToHeader,
-      fixedCanvas: options.fixedCanvas,
+      fixedCanvas: options.fixedCanvas ?? Boolean(print?.flatArtwork),
       printBleed: options.printBleed,
+      includePrintMetadata: options.includePrintMetadata,
     })
+    if (!finishedShape || !print?.flatArtwork || !print.sizes.presets[0]) return artwork
+    const size = print.sizes.presets[0], k = document.width / size.width
+    const geometry = flatPrintGeometry(size.width, size.height, print.shapes[0], 0, print.safeZoneMm, print.flatArtwork.cornerRadiusMm)
+    const region = { x: 0, y: 0, width: document.width, height: document.height, radius: geometry.trim.radius * k }
+    const id = `clip-${(options.svgIdPrefix ?? 'design').replace(/[^a-zA-Z0-9_-]/g, '-')}-finished`
+    return artwork.replace(/^(<svg\b[^>]*>)([\s\S]*)<\/svg>$/, (_match, root: string, content: string) =>
+      `${root}<defs><clipPath id="${id}">${flatShapeSvg(print.shapes[0], region)}</clipPath></defs><g clip-path="url(#${id})">${content}</g></svg>`)
   }
   catch (error) {
     if (options.pageLayout) throw error

@@ -10,6 +10,7 @@
     "lint": "oxlint",
     "test:db": "python3 tests/runDatabaseTests.py",
     "test:prices": "node --experimental-transform-types --test tests/inventoryPrice.test.mjs tests/nullablePrices.test.mjs",
+    "test:catalog-scan": "node --experimental-transform-types --test tests/catalogScan.test.mjs tests/catalogImportRepository.test.mjs",
     "test:inventory-order": "node --experimental-transform-types --test tests/designInventoryOrder.test.mjs tests/designInventory.test.mjs tests/publicDesignAccess.test.mjs",
     "test:orders": "node --experimental-transform-types --test tests/orders.test.mjs tests/publicDesignAccess.test.mjs",
     "test:exchange-rate": "node --experimental-transform-types --test tests/exchangeRate.test.mjs",

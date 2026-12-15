@@ -12,7 +12,7 @@ import { SignInPage } from '@/ui/pages/SignInPage/SignInPage'
 import { SignStartPage } from '@/ui/pages/SignStartPage/SignStartPage'
 import { SignUpPage } from '@/ui/pages/SignUpPage/SignUpPage'
 import { InventoryPage } from '@/ui/pages/InventoryPage/InventoryPage'
-import { AddInventoryPage } from '@/ui/pages/InventoryPage/AddInventoryPage'
+import { InventoryAddFlow } from '@/ui/pages/InventoryPage/InventoryAddFlow'
 import { InventoryItemPage } from '@/ui/pages/InventoryPage/InventoryItemPage'
 import { EditInventoryPage } from '@/ui/pages/InventoryPage/EditInventoryPage'
 import { InventorySkeleton } from '@/ui/pages/InventoryPage/InventorySkeleton'
@@ -92,6 +92,10 @@ import { DevelopmentExchangeRateRepository } from '@/data/repositories/local/Dev
 import { GetDesignCategorySettings } from '@/data/useCases/GetDesignCategorySettings'
 import { SupabaseDesignCategorySettingsRepository } from '@/data/repositories/supabase/SupabaseDesignCategorySettingsRepository'
 import { ScanPage } from '@/ui/pages/ScanPage/ScanPage'
+import { SupabaseCatalogScanRepository } from '@/data/repositories/supabase/SupabaseCatalogScanRepository'
+import { ScanCatalog } from '@/data/useCases/ScanCatalog'
+import { ImportInventory } from '@/data/useCases/ImportInventory'
+import type { ScannedCatalogItem } from '@/data/entities/ScannedCatalog'
 
 const AdminEditor = lazy(() => import('@/ui/pages/AdminEditor'))
 const manageDesignTemplates = new ManageDesignTemplates(new SupabaseDesignTemplateRepository())
@@ -119,6 +123,8 @@ const updatePaymentMethod = new UpdatePaymentMethod(paymentMethodRepository)
 const saveBusinessProfile = new SaveBusinessProfile(businessProfileRepository)
 const deleteBusinessVisualResource = new DeleteBusinessVisualResource(businessProfileRepository)
 const createItem = new CreateItem(itemRepository)
+const scanCatalog = new ScanCatalog(new SupabaseCatalogScanRepository())
+const importInventory = new ImportInventory(itemRepository)
 const getItems = new GetItems(itemRepository)
 const getItem = new GetItem(itemRepository)
 const updateItem = new UpdateItem(itemRepository)
@@ -420,9 +426,9 @@ function AppRoutes() {
   if ((path === RoutePath.BusinessProfilePaymentMethod || path === RoutePath.BusinessProfilePaymentMethodEdit) && !currentPaymentMethod) return <DataError title="No se encontró el método de pago" message="Este método ya no está disponible." />
   if (isInventoryPath && businessError) return <DataError message={businessError} />
   if (isInventoryPath && !businessProfile) return <InventorySkeleton />
-  if (isInventoryPath && categoriesFetch.error) return <DataError message={categoriesFetch.error.message} />
+  if (isInventoryPath && path !== RoutePath.InventoryAdd && categoriesFetch.error) return <DataError message={categoriesFetch.error.message} />
   if (isInventoryListPath && itemsFetch.isLoading) return <InventorySkeleton />
-  if (isInventoryPath && categoriesFetch.isLoading) return <InventorySkeleton />
+  if (isInventoryPath && path !== RoutePath.InventoryAdd && categoriesFetch.isLoading) return <InventorySkeleton />
   if (isInventoryItemPath && itemFetch.isLoading) return <InventorySkeleton />
        if ((isIndividualDesignsPath || isDesignDetailPath || isDesignInventoryPath || isDesignExportSuccessPath || isKitDetailPath) && designsFetch.error) return <DataError title="No se pudieron cargar los diseños" message={designsFetch.error.message} />
        if ((isIndividualDesignsPath || isDesignDetailPath || isDesignInventoryPath || isDesignExportSuccessPath || isKitDetailPath) && designsFetch.isLoading) return <DesignsSkeleton />
@@ -477,8 +483,19 @@ function AppRoutes() {
   const handleCreateItem = async (input: Omit<CreateItemInput, 'negocioId'>): Promise<Item> => {
     if (!businessProfile) throw new Error('No se encontró el negocio')
     const created = await createItem.execute({ ...input, negocioId: businessProfile.id })
-    itemsFetch.setData([...(itemsFetch.data ?? []), created])
+    itemsFetch.refetch()
+    categoriesFetch.refetch()
     return created
+  }
+  const handleImportInventory = async (items: ScannedCatalogItem[]): Promise<void> => {
+    if (!businessProfile) throw new Error('No se encontró el negocio')
+    try {
+      await importInventory.execute(businessProfile.id, items)
+    } finally {
+      // Refresh also after an interrupted import; retries retain the same IDs.
+      itemsFetch.refetch()
+      categoriesFetch.refetch()
+    }
   }
   const handleUpdateItem = async (input: Omit<UpdateItemInput, 'negocioId' | 'id'>): Promise<Item> => {
     if (!businessProfile || !currentItemId) throw new Error('No se encontró el producto o servicio')
@@ -511,8 +528,8 @@ function AppRoutes() {
              await manageDesignQr.saveTarget(businessProfile.id, sourceId, targetId, externalUrl)
              await recentDesignsFetch.refetch()
            }}
-           onBack={() => navigate(RoutePath.Home)} onDone={() => navigate(RoutePath.Home)} />}
-        {path === RoutePath.Orders && businessProfile && <OrdersPage key={businessProfile.id} businessId={businessProfile.id} loadPage={(page) => manageOrders.getPage(businessProfile.id, page, 20)} onOpen={(id) => navigate(`/manage/orders/${id}` as RoutePath)} onBack={() => navigate(RoutePath.Home)} />}
+            onBack={() => navigate(RoutePath.Home)} onDone={() => navigate(RoutePath.Home)} />}
+         {path === RoutePath.Orders && businessProfile && <OrdersPage key={businessProfile.id} businessId={businessProfile.id} loadPage={(page) => manageOrders.getPage(businessProfile.id, page, 20)} onOpen={(id) => navigate(`/manage/orders/${id}` as RoutePath)} onBack={() => navigate(RoutePath.Home)} />}
         {path === RoutePath.Order && orderFetch.data && <OrderDetailPage order={orderFetch.data} onBack={() => navigate(RoutePath.Orders)} />}
        {path === RoutePath.SignStart && <SignStartPage onSignIn={() => navigate(RoutePath.SignIn)} onSignUp={() => navigate(RoutePath.SignUp)} />}
         {path === RoutePath.SignIn && <SignInPage onBack={() => navigate(RoutePath.SignStart)} onCheckEmail={handleCheckEmail} onSubmit={handleSignIn} />}
@@ -580,7 +597,7 @@ function AppRoutes() {
           {path === RoutePath.Kits && kitsFetch.data && businessProfile && <KitsPage kits={kitsFetch.data} onBack={() => navigate(RoutePath.Designs)} onOpenKit={(id) => navigate(`/designs/kits/${id}` as RoutePath)} />}
           {path === RoutePath.Kit && currentKit && businessProfile && <KitDetailPage kit={currentKit} designs={designsFetch.data ?? []} businessName={businessProfile.name} logoUrl={businessProfile.visualIdentity.logoUrl} fonts={businessProfile.availableFonts} typography={businessProfile.visualIdentity.typography} colors={[...businessProfile.visualIdentity.colors].sort((left, right) => left.order - right.order).map((color) => color.value)} onBack={() => navigate(RoutePath.Kits)} onOpenDesign={(id) => navigate(`/designs/${id}?fromKit=${currentKit.id}` as RoutePath)} />}
        {path === RoutePath.Inventory && itemsFetch.error ? <DataError message={itemsFetch.error.message} /> : path === RoutePath.Inventory && itemsFetch.data && <InventoryPage items={itemsFetch.data} onBack={() => navigate(RoutePath.Home)} onAdd={() => navigate(RoutePath.InventoryAdd)} onOpenItem={(id) => navigate(`/manage/inventory/item/${id}` as RoutePath)} />}
-       {path === RoutePath.InventoryAdd && categoriesFetch.data && <AddInventoryPage categories={categoriesFetch.data} onBack={() => navigate(RoutePath.Inventory)} onSave={handleCreateItem} />}
+       {path === RoutePath.InventoryAdd && businessProfile && <InventoryAddFlow key={businessProfile.id} categories={categoriesFetch.data ?? []} onBack={() => navigate(RoutePath.Inventory)} onSave={handleCreateItem} onScan={(image) => scanCatalog.execute(businessProfile.id, image)} onImport={handleImportInventory} />}
        {path === RoutePath.InventoryItem && itemFetch.error ? <DataError message={itemFetch.error.message} /> : path === RoutePath.InventoryItem && itemFetch.data && <InventoryItemPage item={itemFetch.data} onBack={() => navigate(RoutePath.Inventory)} onDelete={handleDeleteItem} onEdit={(section) => navigate(`/manage/inventory/item/${currentItemId}/edit/${section}` as RoutePath)} />}
        {path === RoutePath.InventoryItemEdit && itemFetch.data && categoriesFetch.data && <EditInventoryPage item={itemFetch.data} categories={categoriesFetch.data} section={window.location.pathname.split('/').pop() ?? 'general'} onBack={() => navigate(`/manage/inventory/item/${currentItemId}` as RoutePath)} onSave={handleUpdateItem} onAddImages={handleAddItemImages} />}
         {path === RoutePath.BusinessProfile && businessProfile && <BusinessProfilePage profile={businessProfile} onHome={() => navigate(RoutePath.Home)} onEdit={() => navigate(RoutePath.BusinessProfileEdit)} onEditVisual={() => navigate(RoutePath.BusinessProfileVisualEdit)} onEditSection={(section) => navigate(section === 'general' ? RoutePath.BusinessProfileGeneralEdit : section === 'contact' ? RoutePath.BusinessProfileContactEdit : section === 'location' ? RoutePath.BusinessProfileLocationEdit : section === 'payments' ? RoutePath.BusinessProfilePaymentMethods : RoutePath.BusinessProfileResourcesEdit)} />}

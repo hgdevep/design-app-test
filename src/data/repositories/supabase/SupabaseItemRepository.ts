@@ -3,10 +3,12 @@ import type { Item } from '@/data/entities/Item'
 import type {
   CreateItemImageInput,
   CreateItemInput,
+  ImportItemInput,
   ItemRepository,
   UpdateItemInput,
 } from '@/data/repositories/ItemRepository'
 import { supabase } from '@/data/config/supabase/SupabaseConfig'
+import type { InventoryImportRepository } from '../InventoryImportRepository'
 import {
   ItemMapper,
   type CategorySupabaseRow,
@@ -39,7 +41,7 @@ function groupBy<T>(rows: T[], key: (row: T) => string): Map<string, T[]> {
   }, new Map<string, T[]>())
 }
 
-export class SupabaseItemRepository implements ItemRepository {
+export class SupabaseItemRepository implements ItemRepository, InventoryImportRepository {
   async getAll(negocioId: string): Promise<Item[]> {
     const { data, error } = await supabase
       .from('ProductosServicios')
@@ -116,6 +118,89 @@ export class SupabaseItemRepository implements ItemRepository {
       return this.addImages(input.negocioId, itemId, input.images)
     }
     return created
+  }
+
+  async importItems(inputs: ImportItemInput[]): Promise<void> {
+    if (inputs.length === 0) return
+    const businessId = inputs[0].negocioId
+    if (inputs.some((input) => input.negocioId !== businessId)) throw new Error('El inventario debe pertenecer al mismo negocio.')
+    if (inputs.some((input) => !['CREATE', 'UPDATE'].includes(input.action))) throw new Error('Acción de inventario inválida.')
+    if (new Set(inputs.map((input) => input.id)).size !== inputs.length) throw new Error('La selección contiene registros repetidos.')
+    const updateIds = inputs.filter((input) => input.action === 'UPDATE').map((input) => input.id)
+    if (updateIds.length > 0) {
+      // A match is a hint, not authorization. Never turn a missing/inaccessible
+      // UPDATE into an INSERT, even when the catalog has changed since scanning.
+      const { data, error } = await supabase.from('ProductosServicios')
+        .select('id').in('id', updateIds).eq('negocioId', businessId).eq('estado', 'ACTIVE')
+      if (error) throw error
+      const foundIds = new Set((data ?? []).map((row: { id: string }) => row.id))
+      if (updateIds.some((id) => !foundIds.has(id))) throw new Error('Un elemento a actualizar ya no está disponible en tu negocio. Vuelve a escanear.')
+    }
+    const categoryIds = new Map<string, string>()
+    const rows: Omit<ItemSupabaseRow, 'fechaCreacion' | 'fechaEliminacion'>[] = []
+    for (const input of inputs) {
+      const key = `${input.tipo}:${normalize(input.categoria).toLocaleLowerCase()}`
+      let categoryId = categoryIds.get(key)
+      if (!categoryId) {
+        categoryId = await this.ensureCategory(businessId, input.tipo, input.categoria)
+        categoryIds.set(key, categoryId)
+      }
+      rows.push({
+        id: input.id,
+        negocioId: businessId,
+        categoriaId: categoryId,
+        tipo: input.tipo,
+        nombre: normalize(input.name),
+        precio: input.price,
+        moneda: input.currency,
+        estado: 'ACTIVE',
+      })
+    }
+    const createIds = new Set(inputs.filter((input) => input.action === 'CREATE').map((input) => input.id))
+    const createRows = rows.filter((row) => createIds.has(row.id))
+    // CREATE uses stable IDs for safe retries. UPDATE uses scoped PATCH only,
+    // preserving the existing item ID, images, references and creation date.
+    if (createRows.length > 0) {
+      const { error } = await supabase.from('ProductosServicios')
+        .upsert(createRows, { onConflict: 'id', ignoreDuplicates: true })
+      if (error) throw error
+    }
+    for (const row of rows.filter((row) => !createIds.has(row.id))) {
+      const { error } = await supabase.from('ProductosServicios')
+        .update({ categoriaId: row.categoriaId, tipo: row.tipo, nombre: row.nombre, precio: row.precio, moneda: row.moneda })
+        .eq('id', row.id).eq('negocioId', businessId).eq('estado', 'ACTIVE')
+        .select('id').single()
+      if (error) throw error
+    }
+    const characteristics = inputs.flatMap((input) => input.characteristics
+      .filter((value) => value.text.trim())
+      .map((value, order) => ({
+        id: value.id,
+        productoServicioId: input.id,
+        texto: value.text.trim(),
+        orden: order,
+        estado: 'ACTIVE',
+      })))
+    if (characteristics.length > 0) {
+      const { error: characteristicsError } = await supabase.from('CaracteristicasProductosServicios')
+        .upsert(characteristics, { onConflict: 'id', ignoreDuplicates: true })
+      if (characteristicsError) throw characteristicsError
+    }
+    if (updateIds.length > 0) {
+      // Install the new snapshot first, then retire only old features.
+      // Retrying never retires features already saved by this same import.
+      const { data, error } = await supabase.from('CaracteristicasProductosServicios')
+        .select('id,productoServicioId').in('productoServicioId', updateIds).eq('estado', 'ACTIVE')
+      if (error) throw error
+      const desiredIds = new Set(characteristics.map((feature) => feature.id))
+      const staleIds = (data ?? []).filter((row: { id: string }) => !desiredIds.has(row.id)).map((row: { id: string }) => row.id)
+      if (staleIds.length > 0) {
+        const { error: retireError } = await supabase.from('CaracteristicasProductosServicios')
+          .update({ estado: 'DELETED', fechaEliminacion: new Date().toISOString() })
+          .in('id', staleIds).in('productoServicioId', updateIds).eq('estado', 'ACTIVE')
+        if (retireError) throw retireError
+      }
+    }
   }
 
   async update(input: UpdateItemInput): Promise<Item> {

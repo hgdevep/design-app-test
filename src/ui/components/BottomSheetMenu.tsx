@@ -14,7 +14,9 @@ export function BottomSheetMenu({ title, onClose, onBack, children, busy = false
     section.current?.focus()
     return () => {
       if (closeTimer.current) window.clearTimeout(closeTimer.current)
-      document.body.style.overflow = previousOverflow
+      document.body.style.overflow = document.querySelector('[role="dialog"]')
+        ? previousOverflow
+        : previousOverflow === 'hidden' ? '' : previousOverflow
       previousFocus?.focus()
     }
   }, [])

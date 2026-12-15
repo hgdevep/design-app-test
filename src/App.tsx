@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { publicDesignUrl } from '@/helpers/designQrCode'
 import type { Session } from '@supabase/supabase-js'
 import { RoutePath, Router } from '@/ui/routers/Router'
 import { SplashScreen } from '@/ui/components/SplashScreen'
@@ -89,6 +90,7 @@ import { ExchangeRateProvider } from '@/ui/components/ExchangeRateProvider'
 import { DevelopmentExchangeRateRepository } from '@/data/repositories/local/DevelopmentExchangeRateRepository'
 import { GetDesignCategorySettings } from '@/data/useCases/GetDesignCategorySettings'
 import { SupabaseDesignCategorySettingsRepository } from '@/data/repositories/supabase/SupabaseDesignCategorySettingsRepository'
+import { ScanPage } from '@/ui/pages/ScanPage/ScanPage'
 
 const AdminEditor = lazy(() => import('@/ui/pages/AdminEditor'))
 const manageDesignTemplates = new ManageDesignTemplates(new SupabaseDesignTemplateRepository())
@@ -228,7 +230,7 @@ function AppRoutes() {
   }
 
   const isOrdersPath = path === RoutePath.Orders || path === RoutePath.Order
-  const shouldFetchBusiness = Boolean(session && (path === RoutePath.Home || isOrdersPath || businessPaths.has(path) || inventoryPaths.has(path) || designPaths.has(path)))
+  const shouldFetchBusiness = Boolean(session && (path === RoutePath.Home || path === RoutePath.Scan || isOrdersPath || businessPaths.has(path) || inventoryPaths.has(path) || designPaths.has(path)))
   const businessProfileFetch = useFetch(() => getBusinessProfile.execute(), {
     enabled: shouldFetchBusiness,
     cacheKey: `${session?.user.id ?? 'anonymous'}:business-profile`,
@@ -321,6 +323,7 @@ function AppRoutes() {
   const loadDesignSettings = useCallback(() => getDesignCategorySettings.execute(viewedDesign?.categoryId ?? ''), [viewedDesign?.categoryId])
   const loadQrTargetDesign = useCallback((id: string) => getDesign.execute(businessProfile?.id ?? '', id), [businessProfile?.id])
   const loadQrTargets = useCallback((search: string, page: number) => manageDesignQr.getTargets(businessProfile?.id ?? '', currentDesignId ?? '', search, page), [businessProfile?.id, currentDesignId])
+  const loadQrTargetsFor = useCallback((sourceId: string, search: string, page: number) => manageDesignQr.getTargets(businessProfile?.id ?? '', sourceId, search, page), [businessProfile?.id])
   const viewedInventoryFetch = useFetch(
     async () => ({ designId: viewedDesign?.id, items: await getDesignInventory.execute(viewedDesign) }),
     {
@@ -385,7 +388,7 @@ function AppRoutes() {
     return <SplashScreen />
   }
 
-  const isBusinessDataPath = path === RoutePath.Home || isOrdersPath || businessPaths.has(path) || inventoryPaths.has(path) || designPaths.has(path)
+   const isBusinessDataPath = path === RoutePath.Home || path === RoutePath.Scan || isOrdersPath || businessPaths.has(path) || inventoryPaths.has(path) || designPaths.has(path)
   if (isInventoryPath && isBusinessLoading) return <InventorySkeleton />
   if (isDesignPath && isBusinessLoading) return <DesignsSkeleton />
   if (isBusinessDataPath && isBusinessLoading && path === RoutePath.Home) return <DashboardSkeleton />
@@ -497,7 +500,16 @@ function AppRoutes() {
 
   return (
     <div key={screenKey} className="screen-transition min-h-screen bg-paper">
-        {path === RoutePath.Home && businessProfile && <DashboardPage profile={businessProfile} designs={recentDesignsFetch.data ?? []} orders={recentOrdersFetch.data ?? []} ordersLoading={recentOrdersFetch.isLoading} ordersError={recentOrdersFetch.error?.message ?? null} onRetryOrders={recentOrdersFetch.refetch} onOrders={() => navigate(RoutePath.Orders)} onOpenOrder={(id) => navigate(`/manage/orders/${id}` as RoutePath)} onDesigns={() => navigate(RoutePath.Designs)} onOpenDesign={(id) => navigate(`/designs/${id}` as RoutePath)} onInventory={() => navigate(RoutePath.Inventory)} onBusiness={() => navigate(RoutePath.BusinessProfile)} onSignOut={handleSignOut} />}
+         {path === RoutePath.Home && businessProfile && <DashboardPage profile={businessProfile} designs={recentDesignsFetch.data ?? []} orders={recentOrdersFetch.data ?? []} ordersLoading={recentOrdersFetch.isLoading} ordersError={recentOrdersFetch.error?.message ?? null} onRetryOrders={recentOrdersFetch.refetch} onOrders={() => navigate(RoutePath.Orders)} onOpenOrder={(id) => navigate(`/manage/orders/${id}` as RoutePath)} onDesigns={() => navigate(RoutePath.Designs)} onOpenDesign={(id) => navigate(`/designs/${id}` as RoutePath)} onInventory={() => navigate(RoutePath.Inventory)} onBusiness={() => navigate(RoutePath.BusinessProfile)} onScan={() => navigate(RoutePath.Scan)} onSignOut={handleSignOut} />}
+         {path === RoutePath.Scan && businessProfile && <ScanPage business={businessProfile}
+           loadQr={(code) => manageDesignQr.getByCode(businessProfile.id, code)}
+           loadTargets={loadQrTargetsFor}
+           loadDesign={(id) => getDesign.execute(businessProfile.id, id)}
+           onSave={async (sourceId, targetId, externalUrl) => {
+             await manageDesignQr.saveTarget(businessProfile.id, sourceId, targetId, externalUrl)
+             await recentDesignsFetch.refetch()
+           }}
+           onBack={() => navigate(RoutePath.Home)} onDone={() => navigate(RoutePath.Home)} />}
         {path === RoutePath.Orders && businessProfile && <OrdersPage key={businessProfile.id} businessId={businessProfile.id} loadPage={(page) => manageOrders.getPage(businessProfile.id, page, 20)} onOpen={(id) => navigate(`/manage/orders/${id}` as RoutePath)} onBack={() => navigate(RoutePath.Home)} />}
         {path === RoutePath.Order && orderFetch.data && <OrderDetailPage order={orderFetch.data} onBack={() => navigate(RoutePath.Orders)} />}
        {path === RoutePath.SignStart && <SignStartPage onSignIn={() => navigate(RoutePath.SignIn)} onSignUp={() => navigate(RoutePath.SignUp)} />}
@@ -520,8 +532,14 @@ function AppRoutes() {
            }} />}
                {isBasicEditorPath && currentDesign?.document && businessProfile && <BasicEditor key={currentDesign.id} design={{ ...currentDesign, document: currentDesign.document }} business={businessProfile} products={currentDesignItems} inventoryItems={itemsFetch.data ?? []} loadFonts={loadBusinessFonts}
                 loadSettings={loadDesignSettings} loadQrTargetDesign={loadQrTargetDesign}
-               loadQrTargets={loadQrTargets} onSaveQrTarget={async (id) => {
-                 await manageDesignQr.saveTarget(businessProfile.id, currentDesign.id, id)
+                onLoadQrUrl={async () => {
+                  const code = await manageDesignQr.ensureCode(businessProfile.id, currentDesign.id)
+                  const url = publicDesignUrl(code, 'q')
+                  if (!url) throw new Error('Configura el dominio público de la aplicación live.')
+                  return url
+                }}
+               loadQrTargets={loadQrTargets} onSaveQrTarget={async (id, externalUrl) => {
+                 await manageDesignQr.saveTarget(businessProfile.id, currentDesign.id, id, externalUrl)
                  const updated = await getDesign.execute(businessProfile.id, currentDesign.id)
                  if (!updated) throw new Error('No se pudo cargar el diseño actualizado.')
                  viewedDesignFetch.setData(updated)

@@ -128,7 +128,7 @@ export function TemplateKitsPanel({ kits, catalog, categories, catalogLoading, c
             }}>
               <option value="">El negocio elige el destino</option>
               {catalog.filter((target) => input.templateIds.includes(target.id) && target.id !== source.id && ['DIGITAL', 'BOTH'].includes(target.modality))
-                .map((target) => <option key={target.id} value={target.id}>{target.name} · obligatorio en este kit</option>)}
+                .map((target) => <option key={target.id} value={target.id}>{target.name} · destino inicial</option>)}
             </select>
             <small className="ae-hint">Apunta a la copia de ese diseño en cada kit del negocio. No cambia kits ya creados.</small>
           </label>)}

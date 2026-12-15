@@ -73,21 +73,24 @@ categoría. Puedes añadir formatos de cara/papel, limitar tamaños personalizad
 y decidir si el negocio cambia base/pestaña. La pega queda sin impresión.
 
 En Kits, el campo **QR de [plantilla]** permite elegir el elemento digital
-destino obligatorio. Deben estar seleccionados ambos en el mismo kit; publicar
+destino inicial, editable por el negocio. Deben estar seleccionados ambos en el mismo kit; publicar
 las plantillas es independiente de guardar el kit. El catálogo del negocio solo
 ofrece kits con todas las plantillas publicadas y reglas resolubles en esas
 publicaciones. Las copias ya creadas conservan sus reglas aunque luego cambies
 el catálogo.
 
-Configurar `VITE_PUBLIC_APP_URL=https://dominio-publico` antes de imprimir.
+Configurar `VITE_LIVE_PUBLIC_APP_URL=https://live.luceloo.com` antes de imprimir.
 Para pruebas con `VITE_ENVIRONMENT=development` se admite, por ejemplo,
-`VITE_PUBLIC_APP_URL=http://localhost:5173`; producción sigue rechazando HTTP y
+`VITE_LIVE_PUBLIC_APP_URL=http://localhost:5174`; producción sigue rechazando HTTP y
 loopback. Un QR localhost solo abre el servidor del dispositivo que lo escanea
 (en un teléfono requiere una conexión local apropiada, como ADB reverse).
 El negocio puede usar **Diseños → Crear diseño** para una pieza independiente,
-o **Kits → Crear kit** para obtener todas las copias y sus vínculos obligatorios.
-El negocio toca el QR para elegir un diseño digital público propio; si el kit
-lo fija, solo ve el destino obligatorio. No se imprimen QR sin destino público.
+o **Kits → Crear kit** para obtener todas las copias y sus vínculos iniciales.
+El negocio toca el QR para elegir un diseño digital público propio o un enlace
+externo HTTP(S), con `https://` inicial. Puede cambiar también el destino del kit.
+El arte codifica `/q/{codigoQr}`; cambiar destino crea un código nuevo, conserva
+el anterior como DELETED y exige regenerar/reimprimir. No se imprime sin
+vinculación válida. La migración de historial conserva el menú del hablador existente.
 El PDF duplica la cara a 180°/0° al exportar, no al editar. Conserva QR y marcas
 vectoriales y el resto del arte a los ppp configurados; es RGB híbrido, no
 PDF/X/CMYK certificado. Confirmar con la imprenta cualquier requisito adicional.

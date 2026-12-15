@@ -22,7 +22,7 @@ const qrLayer = { id: 'qr', type: 'image', src: '{{design.qrCode}}', x: 100, y: 
 const source = (layers = [qrLayer]) => ({ version: 1, width: 1000, height: 1400, background: '#123456', layers })
 const target = { id: first, name: 'Menú', publicCode: 'mi-menu', modality: 'DIGITAL', status: 'ACTIVE' }
 const design = () => ({ id: second, businessSlug: 'crispapas', name: 'Hablador', modality: 'PHYSICAL', document: parseTemplateDocument(source()),
-  qrCode: { targetId: first, target, lockedByKit: false, kitId: null }, previewDocument: null })
+  qrCode: { code: '2612150918192001', status: 'ACTIVE', targetId: first, target, lockedByKit: false, kitId: null }, previewDocument: null })
 function capabilities() {
   const print = createPrintConfiguration()
   Object.assign(print, { layouts: ['TABLE_TENT'], shapes: ['RECTANGLE'], orientations: ['ORIGINAL'],
@@ -49,7 +49,7 @@ test('runtime QR ignores dummy values, flat aliases and image overrides', () => 
   d.previewDocument = { sampleData: { design: { qrCode: 'https://evil.test' }, 'design.qrCode': 'https://evil.test' } }
   d.document.brandOverrides = { imageOverrides: { qr: { url: 'https://evil.test/photo.png' } } }
   const svg = buildDesignArtwork(d, { publicOrigin: 'https://app.example.test', useBusinessBranding: true })
-  assert.match(svg, /data-qr-payload="https:\/\/app.example.test\/crispapas\/mi-menu\?shared=qr"/)
+  assert.match(svg, /data-qr-payload="https:\/\/app.example.test\/q\/2612150918192001"/)
   assert.doesNotMatch(svg, /evil\.test/)
   assert.match(svg, /data-qr-code/)
   assert.match(buildDesignArtwork({ ...d, qrCode: null }), /data-qr-placeholder/)
@@ -63,10 +63,10 @@ test('printed URLs require an explicit canonical HTTPS origin; inactive targets 
   for (const origin of ['', 'http://app.example.test', 'https://localhost', 'https://127.0.0.1', 'https://app.example.test/subpath', 'https://user:password@app.example.test']) {
     assert.equal(publicDesignUrl('menu', 'crispapas', origin), null)
   }
-  assert.equal(designQrUrl(design(), 'https://app.example.test'), 'https://app.example.test/crispapas/mi-menu?shared=qr')
+  assert.equal(designQrUrl(design(), 'https://app.example.test'), 'https://app.example.test/q/2612150918192001')
   assert.equal(designQrUrl({ qrCode: { target: { ...target, status: 'INACTIVE' } } }, 'https://app.example.test'), null)
   assert.match(getDesignQrBlocker({ ...design(), qrCode: null }), /Selecciona/)
-  assert.match(getDesignQrBlocker({ ...design(), qrCode: { target: { ...target, status: 'INACTIVE' } } }), /ya no está público/)
+  assert.match(getDesignQrBlocker({ ...design(), qrCode: { ...design().qrCode, target: { ...target, status: 'INACTIVE' } } }), /ya no está público/)
 })
 
 test('QR is exactly the raw matrix with transparent gaps, no background and no automatic margin', () => {
@@ -111,7 +111,7 @@ test('QR backing color is opt-in, persists through JSON, and never changes modul
 
 test('local HTTP QR links work throughout validation in development, never in production or unknown environments', () => {
   for (const origin of ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://[::1]:5173', 'https://localhost:5173']) {
-    const url = `${origin}/crispapas/mi-menu?shared=qr`
+    const url = `${origin}/q/2612150918192001`
     assert.equal(publicDesignUrl('mi-menu', 'crispapas', origin, 'development'), `${origin}/crispapas/mi-menu`)
     assert.equal(designQrUrl(design(), origin, 'development'), url)
     assert.equal(getDesignQrBlocker(design(), origin, 'development'), null)

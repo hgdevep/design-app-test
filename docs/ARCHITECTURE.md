@@ -326,15 +326,34 @@ sobrescribe el contexto `design` y sus alias planos: datos dummy u
 `imageOverrides` nunca deciden el destino real. El QR no aparece en Imágenes.
 Solo la preview administrativa utiliza un enlace de ejemplo.
 
-`DisenosCodigosQR` guarda una relación única por diseño hacia otro `Disenos`;
-no guarda bitmaps, data URLs ni enlaces arbitrarios. Tiene RLS de lectura del
-negocio y lectura anónima solo cuando el diseño origen es público. No concede
-DML directo a clientes. `ManageDesignQr -> DesignQrRepository ->
-SupabaseDesignQrRepository -> DesignQrMapper` consulta únicamente metadatos
-digitales del negocio, con búsqueda/paginación de 20, y guarda con
-`guardarQRDiseno`. La RPC verifica acceso, negocio, modalidad, estado público y
-bloqueo. `DesignMapper` embebe la referencia y metadatos del destino en la misma
-consulta de diseño usando el cliente privado/anónimo que corresponda.
+`20261215100000_qr_redirect_history.sql` convierte `DisenosCodigosQR` en historial:
+UUIDv7, `negocioId`, `disenoId`, `estado` (`ACTIVE`/`DELETED`), `codigoQr` único y
+`enlaceRedireccion`. Conserva `destinoDisenoId` nullable para distinguir destinos
+digitales y validar su disponibilidad, así como procedencia de kit y fechas.
+Un índice parcial permite solo un registro activo por diseño; el mapper escoge
+ese registro entre las relaciones embebidas. Un cambio marca el anterior como
+DELETED e inserta uno nuevo atómicamente, sin sobrescribir código/destino histórico.
+Repetir el mismo destino es idempotente. Los códigos DELETED dejan de resolver.
+`ManageDesignQr -> DesignQrRepository -> SupabaseDesignQrRepository ->
+DesignQrMapper` consulta metadatos digitales con búsqueda/paginación de 20.
+`guardarQRDisenoConEnlace` verifica acceso, capa QR, negocio, modalidad/publicación
+o enlace externo HTTP(S), sin espacios, credenciales ni protocolos ejecutables.
+El endpoint digital anterior delega al nuevo. No hay DML directo de clientes;
+RLS permite al dueño leer historial, y a anon solo el QR activo de orígenes públicos.
+`obtenerOCrearQRDiseno` atiende la acción QR de pantalla: reutiliza la vinculación
+activa; si no hay capa QR ni vinculación, crea una referencia al propio diseño
+digital público. Nunca reemplaza un destino configurado ni fabrica códigos en JS.
+No modifica la acción Compartir, que conserva el enlace directo con `shared=app`.
+
+`Negocios.codigoNegocio` es un serial inmutable asignado en PostgreSQL: existentes
+por fechaRegistro/ID (`01`, `02`…), nuevas altas mediante secuencia, no COUNT+1.
+Tiene mínimo dos dígitos y crece desde 100, sin reciclar seriales al borrar.
+`codigoQr` concatena fecha UTC `YYMMDDHHmmss`, dos dígitos de centésimas y serial.
+La generación usa bloqueo por negocio y avanza una centésima si colisiona;
+la restricción única es la salvaguarda final. Dos dígitos no representan la
+precisión completa de microsegundos. No contiene bitmap ni data URL.
+Los registros existentes, incluido el hablador vinculado al menú, conservan su
+destino y reciben código generado; se retira `bloqueadoPorKit`.
 Durante el despliegue, una relación QR ausente en el schema cache permite repetir
 solo la lectura de diseños con la selección histórica. Conserva filtros/cliente;
 no oculta errores de permisos ni fallos al guardar QR, ni habilita su impresión
@@ -345,10 +364,17 @@ Con `VITE_ENVIRONMENT=development` se permiten también orígenes de loopback
 HTTP/HTTPS (`localhost`, `127.0.0.1`, `::1`) para pruebas, sin derivar el host
 actual. Generación, SVG, Konva y validación de exportación comparten esta regla.
 Un entorno ausente/desconocido mantiene las restricciones de producción. Sin un
-origen válido, o con un destino no disponible/público, no se imprime el QR. Reasignar
-un destino cambia el QR de futuras exportaciones, no los ejemplares impresos.
+origen válido, o con un destino no disponible/público, no se imprime el QR.
+Todos los QR nuevos (pantalla y arte) codifican `https://live.luceloo.com/q/{codigoQr}`;
+el enlace digital de redirección añade `shared=qr` para conservar las métricas.
+El visor resuelve vía `ResolveQrRedirect -> QrRedirectRepository ->
+SupabaseQrRedirectRepository -> resolverCodigoQR`: solo devuelve la URL activa,
+también si el origen es físico, sin exponer metadatos privados ni historial.
+La UI vuelve a validar HTTP(S) antes de `location.replace`; carga/error/reintento
+son independientes del visor de diseños. El hosting debe servir index.html en `/q/*`.
+Reasignar exige regenerar/reimprimir: el código anterior queda inactivo.
 Las referencias restringen borrar físicamente el destino; el trigger impide
-eliminarlo lógicamente o cambiar su código público mientras está vinculado.
+eliminarlo lógicamente o cambiar su código público mientras otro QR activo lo referencia.
 Inactivarlo no reasigna el QR y bloquea nuevas exportaciones.
 
 El catálogo de kits admite `qrTargets` (plantilla origen → plantilla digital
@@ -367,9 +393,9 @@ Se crean primero todas las copias mediante la RPC existente y luego los enlaces
 QR **entre copias de esa instancia**, nunca buscando “el primer menú” por tipo.
 `KitsDisenos.origenSnapshot`, `kitDisenoPlantillaId` y
 `ElementosKitsDisenos.elementoKitPlantillaId` conservan procedencia. Las reglas
-quedan congeladas en `DisenosCodigosQR.bloqueadoPorKit`; editar/eliminar miembros
-del catálogo no las cambia. El negocio no puede borrar/ocultar/reemplazar la
-capa QR obligatoria mediante guardado JSON ni modificar la relación directamente.
+se conservan como destino inicial, editable por el negocio. El inicializador
+de registros QR ignora el antiguo flag obligatorio, genera código y URL también
+para nuevas instancias del kit. Editar el catálogo no altera copias existentes.
 
 La ruta de detalle de kit activa la consulta de diseños también al entrar por
 URL directa o recargar, sin depender de haber abierto Individuales. Espera su
@@ -399,7 +425,9 @@ cada cara. Usa el viewport de corte, no el bounding box que incluye sangrado.
 Esto no certifica PDF/X, CMYK ni tintas técnicas. Las otras composiciones siguen
 bloqueando sangrado no implementado; no se quita la protección global.
 
-Pruebas: `npm run test:table-tents`, `tableTents.integration.sql` con `test:db`,
+Pruebas: `npm run test:qr`, `qrRedirect.integration.sql` (historial, backfill,
+120 cambios rápidos sin colisiones, aislamiento, validación y QR de pantalla)
+y `npm run test:table-tents`, `tableTents.integration.sql` con `test:db`,
 y `/tests/browser/tableTents.html` con Vite. El navegador comprueba selector,
 reintento, bloqueo, autoguardado posterior y un PDF real Tabloide a 300 ppp,
 incluidos sus comandos vectoriales. Todo usa fixtures locales, sin crear una
@@ -539,7 +567,9 @@ sheets conservan los colores de la aplicación; salir del editor restaura el bod
 Vinculación QR carga solo el diseño destino por ID/negocio mediante `GetDesign`,
 sin inventario, para mostrar categoría, nombre, preview, modalidad y estado.
 Usa `BottomSheetMenu` con altura según contenido hasta 85dvh, skeletons y Volver a Más, sin botón de
-detalle ni los antiguos párrafos explicativos. Mantiene bloqueo por kit y selector/paginación cuando aplica.
+detalle ni los antiguos párrafos explicativos. Ofrece **Diseño digital** con
+selector/paginación o **Enlace externo**, con input inicial `https://`, validación
+y guardado explícito. Los destinos iniciales de kit no bloquean el selector.
 Las previews de vinculación no descargan productos.
 
 `src/ui/pages/BasicEditor/BasicEditor.tsx` es el editor básico móvil, autenticado,

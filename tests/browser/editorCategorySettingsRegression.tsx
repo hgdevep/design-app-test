@@ -111,7 +111,7 @@ async function run() {
   const qrMenu = document.querySelector<HTMLElement>('.be-qr-target-menu')!
   check(qrMenu.getBoundingClientRect().height <= window.innerHeight * 0.85 + 1, 'Vinculación QR puede crecer hasta 85dvh sin ocupar toda la pantalla')
   check(!document.body.textContent!.includes('Vinculado al diseño digital de este kit. No se puede cambiar desde el negocio.') && !document.body.textContent!.includes('Cambiar el destino genera otro QR.'), 'No se muestran los textos de bloqueo ni de cambio del destino')
-  check(document.body.textContent!.includes('Destino obligatorio de este kit.') && !document.querySelector('input[type=search]'), 'Un QR bloqueado conserva su bloqueo y no ofrece selector')
+   check(!document.body.textContent!.includes('Destino obligatorio de este kit.') && Boolean(document.querySelector('input[type=search]')), 'Un QR de kit ofrece selector para cambiar su destino inicial')
   document.querySelector<HTMLButtonElement>('button[aria-label="Volver"]')!.click()
   await until(() => Boolean(button('Configuración')))
   check(!document.querySelector('.be-qr-target-menu'), 'Volver desde Vinculación QR regresa a Más opciones')

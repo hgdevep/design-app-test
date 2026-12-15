@@ -80,7 +80,7 @@ export function DesignsPage({ designs, businessName, logoUrl, fonts, typography,
               <Search className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted" size={18} weight="Outline" aria-hidden />
               <Input value={query} onChange={(event) => setQuery(event.target.value)} className="h-11 rounded-2xl pl-11 pr-4 text-sm" placeholder="Buscar diseños" aria-label="Buscar diseños" />
             </div>
-            <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label="Filtrar diseños por categoría">
+            <div className="horizontal-scroll mt-3 flex gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label="Filtrar diseños por categoría">
               {categories.map((option) => (
                 <button key={option} type="button" onClick={() => setCategory(option)} role="tab" aria-selected={category === option} className={`shrink-0 rounded-full px-3 py-1.5 text-xs transition ${category === option ? 'bg-ink text-paper' : 'bg-neutral text-ink hover:bg-neutral/70'}`}>{option}</button>
               ))}

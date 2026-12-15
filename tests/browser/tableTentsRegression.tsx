@@ -31,6 +31,7 @@ async function until(predicate: () => boolean, label: string) {
 }
 function check(value: unknown, label: string) { if (!value) throw new Error(label); checks.push(label) }
 const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find((entry) => entry.textContent?.trim() === text)!
+const buttonLike = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find((entry) => entry.textContent?.replace(/\s+/g, ' ').includes(text))!
 const source = parseTemplateDocument({
   version: 1, width: 1000, height: 1400, background: '#223344',
   layers: [{ id: 'qr', type: 'qrCode', src: '{{design.qrCode}}', x: 300, y: 700, width: 400, height: 400 }],
@@ -50,7 +51,7 @@ const design = {
   id: 'source', publicCode: 'hablador', name: 'Hablador de prueba', businessId: 'business', businessSlug: 'local', categoryId: 'category',
   modality: 'PHYSICAL', status: 'ACTIVE', document: source, previewDocument: null,
   hasInventory: false, uniqueProductService: false, inventoryType: null, uniqueItemType: null,
-  publishedTemplateExportConfiguration: print, qrCode: { targetId: target.id, target, lockedByKit: false, kitId: null },
+  publishedTemplateExportConfiguration: print, qrCode: { code: '2612150918192001', targetId: target.id, target, lockedByKit: false, kitId: null },
 } as Design & { document: TemplateDocument }
 const business = { id: 'business', name: 'Local', availableFonts: [], resources: [],
   visualIdentity: { colors: [], logoUrl: null, typography: { titleFontId: null, subtitleFontId: null, bodyFontId: null } },
@@ -71,10 +72,11 @@ const loadTargets = async (_search: string, page: number) => {
 }
 function renderEditor() {
   root.render(<BasicEditor design={{ ...design, document: documentState, qrCode: binding }} business={business} products={[]} inventoryItems={[]} loadQrTargets={loadTargets}
-    onSaveQrTarget={async (id) => {
+    onSaveQrTarget={async (id, externalUrl) => {
       saveCount++
       if (failSave) { failSave = false; throw new Error('Guardado simulado fallido') }
-      binding = { targetId: id, target, lockedByKit: false, kitId: null }; renderEditor()
+      binding = { code: externalUrl ? '2612150918192101' : '2612150918192001', targetId: id || null,
+        target: externalUrl ? null : target, redirectUrl: externalUrl, lockedByKit: false, kitId: null }; renderEditor()
     }}
     onSave={async (value) => { saved.push(structuredClone(value)); documentState = value }}
     onSaveInventory={async () => {}} onSavePaymentMethodsVisibility={async () => {}} onSaveOrderRequests={async () => {}}
@@ -102,7 +104,7 @@ async function jpegOf(pdf: Blob) {
 async function run() {
   if (import.meta.env.VITE_ENVIRONMENT === 'development') {
     const localSvg = buildDesignArtwork(design, { publicOrigin: 'http://localhost:5173' })
-    check(localSvg.includes('data-qr-payload="http://localhost:5173/local/menu-elegido?shared=qr"') && !localSvg.includes('data-qr-placeholder'), 'En desarrollo se renderiza el QR HTTP de localhost, no un marcador vacío')
+    check(localSvg.includes('data-qr-payload="http://localhost:5173/q/2612150918192001"') && !localSvg.includes('data-qr-placeholder'), 'En desarrollo se renderiza el QR HTTP de localhost con código generado, no un marcador vacío')
     check(getDesignQrBlocker(design, 'http://localhost:5173') === null, 'El QR localhost permite preparar la exportación durante las pruebas locales')
   }
   const payload = 'https://example.org/v/qr-transparente'
@@ -172,17 +174,28 @@ async function run() {
   check(title.getAttribute('font-size') === '40', 'El hablador conserva el tamaño tipográfico de impresión en móvil')
   const qr = document.querySelector('.be-artwork-reference [data-qr-code], .be-artwork-reference [data-qr-placeholder]')!
   qr.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  await until(() => Boolean(buttonLike('Menú elegido')), 'QR destination sheet')
+  buttonLike('Menú elegido').click()
   await until(() => document.body.textContent!.includes('Consulta simulada fallida'), 'query error')
   button('Reintentar consulta').click()
   await until(() => Boolean(button('Cargar más')), 'target catalog')
-  check(button('Borrador no públicoNo está público · no seleccionable').disabled, 'Los borradores digitales se muestran pero no se pueden seleccionar')
+  check(buttonLike('Borrador no público').disabled, 'Los borradores digitales se muestran pero no se pueden seleccionar')
   button('Cargar más').click()
-  await until(() => Boolean(button('Menú elegidoSeleccionado')), 'pagination')
-  button('Menú elegidoSeleccionado').click()
+  await until(() => Boolean(buttonLike('Menú elegidoSeleccionado')), 'pagination')
+  buttonLike('Menú elegidoSeleccionado').click()
+  await until(() => Boolean(button('Vincular QR')), 'destination sheet after selection')
+  button('Vincular QR').click()
   await until(() => document.body.textContent!.includes('Guardado simulado fallido'), 'save failure')
-  check(Boolean(document.querySelector('[role=dialog] input[type=search]')), 'El error de guardado conserva el selector para reintentar')
-  button('Menú elegidoSeleccionado').click()
-  await until(() => !document.querySelector('[aria-labelledby=full-sheet-menu-title]'), 'selection saved')
+  check(!document.querySelector('[aria-labelledby=full-sheet-menu-title]'), 'El error de guardado conserva la vinculación sin cerrar el sheet')
+  buttonLike('Menú elegido').click()
+  await until(() => Boolean(button('Cargar más')), 'reopen selector')
+  button('Cargar más').click()
+  await until(() => Boolean(buttonLike('Menú elegidoSeleccionado')), 'reopen selector')
+  buttonLike('Menú elegidoSeleccionado').click()
+  await until(() => Boolean(document.querySelector('.be-qr-target-menu')), 'selected target returns to QR sheet')
+  check(Boolean(button('Vincular QR')) && !document.querySelector('[aria-labelledby=full-sheet-menu-title]'), 'Seleccionar un diseño no guarda hasta confirmar Vincular QR')
+  button('Vincular QR').click()
+  await until(() => !document.querySelector('.be-qr-target-menu'), 'selection saved')
   check(saveCount === 2 && binding?.targetId === target.id, 'Se guarda el destino y el reintento no duplica la selección')
   button('Textos').click()
   await until(() => Boolean(button('Interlineado')), 'text settings')
@@ -192,12 +205,27 @@ async function run() {
   await until(() => saved.some((item) => Boolean(item.brandOverrides?.textLineHeights?.title)), 'save after QR')
   check(true, 'Vincular el QR no congela el autoguardado del resto del editor')
   document.querySelector<HTMLButtonElement>('[aria-label="Cerrar Textos"]')!.click()
-  binding = { targetId: target.id, target, lockedByKit: true, kitId: 'kit' }; renderEditor()
+  binding = { code: '2612150918192001', targetId: target.id, target, lockedByKit: true, kitId: 'kit' }; renderEditor()
   await frame()
   const before = queryCount
   document.querySelector('.be-artwork-reference [data-qr-code], .be-artwork-reference [data-qr-placeholder]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-  await until(() => document.body.textContent!.includes('Destino obligatorio de este kit.'), 'locked QR')
-  check(!document.querySelector('[role=dialog] input') && queryCount === before, 'El QR obligatorio muestra su destino sin consultar ni ofrecer alternativas')
+  await until(() => Boolean(buttonLike('Menú elegido')), 'editable kit QR')
+  buttonLike('Menú elegido').click()
+  await until(() => Boolean(document.querySelector('input[aria-label="Buscar diseño digital"]')), 'digital selector')
+  check(queryCount > before && !document.body.textContent!.includes('Destino obligatorio de este kit.'), 'El destino inicial de kit permite consultar y seleccionar alternativas')
+  button('Enlace').click()
+  await until(() => Boolean(document.querySelector('.be-qr-target-menu input[type=url]')), 'external URL')
+  const external = document.querySelector<HTMLInputElement>('.be-qr-target-menu input[type=url]')!
+   check(external.value === 'https://' && button('Vincular QR').disabled, 'El enlace externo comienza con https:// y no permite guardar sin dominio')
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(external, 'https://example.com/menu')
+  external.dispatchEvent(new Event('input', { bubbles: true }))
+   await until(() => !button('Vincular QR').disabled, 'valid external URL')
+   button('Vincular QR').click()
+  await until(() => !document.querySelector('.be-qr-target-menu'), 'external saved')
+  check(binding?.targetId === null && binding.redirectUrl === 'https://example.com/menu', 'La vinculación acepta enlace externo y conserva el valor guardado')
+  document.querySelector('.be-artwork-reference [data-qr-code]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  await until(() => document.querySelector<HTMLInputElement>('.be-qr-target-menu input[type=url]')?.value === 'https://example.com/menu', 'external reopened')
+  check(Boolean(document.querySelector('.be-artwork-reference [data-qr-payload$="/q/2612150918192101"]')), 'El arte usa /q/código nuevo, nunca la URL externa directamente')
   document.querySelector('.be-qr-target-menu')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   await until(() => !document.querySelector('.be-qr-target-menu'), 'escape')
   check(document.body.style.overflow !== 'hidden', 'Cerrar el sheet restaura el scroll')

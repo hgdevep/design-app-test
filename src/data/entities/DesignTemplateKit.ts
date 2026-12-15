@@ -2,7 +2,7 @@ export interface DesignTemplateKitInput {
   name: string
   description: string
   templateIds: string[]
-  /** Source template -> mandatory digital target template, within this kit. */
+  /** Source template -> initial digital target template, editable by the business. */
   qrTargets?: Record<string, string>
 }
 

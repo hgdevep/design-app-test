@@ -84,7 +84,7 @@ export function LayerInspector({ layer, document, sampleData, onPatch, onDelete,
             <button type="button" onClick={() => onPatch({ qrBackgroundColor: '' })}>Fondo transparente</button></>}
           <p className="ae-hint">{qrBackground ? 'Fondo aplicado dentro del QR, sin margen añadido. Los módulos siguen siendo negros.' : 'Fondo transparente. Activa un color si lo necesitas.'}</p>
         </section>
-        <section className="ae-section"><h3>Código QR vinculado</h3><code>{'{{design.qrCode}}'}</code><p className="ae-hint">El negocio elige un diseño digital. Si el kit define un destino obligatorio, se enlaza a su copia del menú digital sin permitir cambiarlo. La vista previa usa un enlace de ejemplo. No se admite tinte, recorte ni reemplazo por imagen.</p></section>
+        <section className="ae-section"><h3>Código QR vinculado</h3><code>{'{{design.qrCode}}'}</code><p className="ae-hint">El negocio elige un diseño digital o un enlace externo. El destino del kit es inicial y puede cambiarse. La vista previa usa un enlace de ejemplo. No se admite tinte, recorte ni reemplazo por imagen.</p></section>
       </>}
       {!['group', 'repeat', 'qrCode'].includes(layer.type) && <section className="ae-section">
         <h3>Apariencia</h3>

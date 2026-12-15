@@ -45,12 +45,13 @@ type Props = {
    onPreview?: () => void
   onExport: () => void
   loadQrTargets?: LoadQrTargets
-  onSaveQrTarget?: (id: string) => Promise<void>
+  onSaveQrTarget?: (id: string, externalUrl?: string) => Promise<void>
+  onLoadQrUrl?: () => Promise<string>
   loadSettings?: LoadDesignSettings
   loadQrTargetDesign?: (id: string) => Promise<Design | null>
 }
 
-export function BasicEditor({ design, business, products, inventoryItems, loadFonts, onSave, onSaveInventory, onSavePaymentMethodsVisibility, onSaveOrderRequests, onBack, onPreview, onExport, loadQrTargets, onSaveQrTarget, loadSettings, loadQrTargetDesign }: Props) {
+export function BasicEditor({ design, business, products, inventoryItems, loadFonts, onSave, onSaveInventory, onSavePaymentMethodsVisibility, onSaveOrderRequests, onBack, onPreview, onExport, loadQrTargets, onSaveQrTarget, onLoadQrUrl, loadSettings, loadQrTargetDesign }: Props) {
   const exchangeRate = useExchangeRate()
   const [panel, setPanel] = useState<'brand' | 'text' | 'images' | 'position' | 'inventory' | 'more' | 'share' | 'settings' | 'qr' | 'qrTarget' | null>(null)
   const [leaving, setLeaving] = useState(false)
@@ -217,9 +218,9 @@ export function BasicEditor({ design, business, products, inventoryItems, loadFo
       {panel === 'position' && <PositionSheet onReset={() => editor.change(resetPositions(editor.document, design.previewDocument?.templateDocument ?? design.document))} onClose={() => { setSelectedPositionId(null); setPanel(null) }} />}
       {panel === 'inventory' && <InventorySheet design={design} items={inventoryItems} selectedItemIds={products.map((item) => item.id)} onSave={onSaveInventory} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
       {panel === 'share' && isDigital && publicUrl && <ShareSheet url={withPublicDesignSource(publicUrl, 'app')} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
-      {panel === 'qr' && isDigital && publicUrl && <QrSheet url={withPublicDesignSource(publicUrl, 'qr')} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
+      {panel === 'qr' && isDigital && onLoadQrUrl && <QrSheet loadUrl={onLoadQrUrl} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
       {panel === 'qrTarget' && loadQrTargets && onSaveQrTarget && <QrTargetSheet binding={design.qrCode ?? null} loadTargets={loadQrTargets} loadDesign={loadQrTargetDesign} business={business} onBack={() => setPanel('more')}
-        onSave={async (id) => { await editor.flush(false); await onSaveQrTarget(id) }} onClose={() => setPanel(null)} />}
+        onSave={async (id, externalUrl) => { await editor.flush(false); await onSaveQrTarget(id, externalUrl) }} onClose={() => setPanel(null)} />}
       {panel === 'settings' && <SettingsSheet categoryId={design.categoryId} loadSettings={loadSettings} showPaymentMethods={design.showPaymentMethods === true} allowOrderRequests={design.allowOrderRequests === true} showExchangeRate={editor.document.showExchangeRate !== false} onExchangeRate={(visible) => editor.change({ ...editor.document, showExchangeRate: visible })} onPaymentMethods={onSavePaymentMethodsVisibility} onOrderRequests={onSaveOrderRequests} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
       {panel === 'more' && (
         <section role="dialog" aria-modal="false" aria-labelledby="basic-more-title" className="be-sheet be-more-sheet">
@@ -230,7 +231,7 @@ export function BasicEditor({ design, business, products, inventoryItems, loadFo
               {hasDesignQrCode(editor.document) && loadQrTargets && onSaveQrTarget && <button type="button" onClick={() => setPanel('qrTarget')} className="be-more-option">Vinculación QR <Qr size={18} weight="Outline" /></button>}
                {isDigital && <button type="button" disabled={leaving || !design.publicCode} onClick={() => void preview()} className="be-more-option">Vista previa <Eye size={18} weight="Outline" /></button>}
               {isDigital && <button type="button" disabled={leaving || !publicUrl} onClick={() => setPanel('share')} className="be-more-option">Compartir <Share size={18} weight="Outline" /></button>}
-              {isDigital && <button type="button" disabled={leaving || !publicUrl} onClick={() => setPanel('qr')} className="be-more-option">QR <Qr size={18} weight="Outline" /></button>}
+               {isDigital && <button type="button" disabled={leaving || !publicUrl || !onLoadQrUrl} onClick={() => setPanel('qr')} className="be-more-option">QR <Qr size={18} weight="Outline" /></button>}
              <button type="button" onClick={() => setPanel('settings')} className="be-more-option">Configuración <Settings2 size={18} weight="Outline" /></button>
           </div>
         </section>

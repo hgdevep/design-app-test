@@ -147,20 +147,25 @@ tokens. This opt-in backing fills only the QR's bounds; modules stay black.
 The designer supplies scan-safe contrast/clear space
 (recommended: at least four modules of clear space around the code).
 Each selected QR-bearing template in Kits can choose another digital member as
-its mandatory target, or leave selection to the business.
+its initial target, or leave selection to the business. The business can change it.
 
 Touching a QR on the business artwork opens **Vinculación QR**, with
 search, current target, paginated digital designs and clear unavailable states.
 Inactive/draft targets are shown but disabled. The linked design shows category,
 name, rounded artwork preview, modality/status badges and description, without
-downloading inventory or offering a detail button. A kit-locked QR shows its
-target and explanation without a selector. **Más** provides the same action for keyboard
+downloading inventory or offering a detail button. A kit target is editable.
+Use two bordered radio options: **Diseño digital** and **Enlace externo**.
+The external URL input starts with `https://`, uses 16px type and a
+**Guardar enlace** button, disabled while invalid/saving. Keep input on errors.
+Show the current `/q/{code}` link and a concise warning that changing destination
+generates a new QR and deactivates the old one. **Más** provides the same action for keyboard
 access. Errors preserve the selection; saving prevents dismissal/double submit.
 Use the shared bottom sheet, sized to content up to 85dvh to avoid unnecessary
 scroll (retain scrolling for overflow and small screens), **Volver** to
 Más and Close. While the linked design loads, show artwork/text/badge skeletons,
-not visible loading text. Omit the old explanatory paragraphs about the locked
-target and previously printed QRs; the mandatory-target subtitle remains.
+not visible loading text. Do not show mandatory-kit subtitles or locked states.
+The standalone QR sheet loads a stored `/q/{code}` before generating its image;
+use neutral skeleton, error/retry and disable download until ready.
 
 The shared full-screen sheet now traps focus, supports Escape, restores focus
 and scroll, and respects its caller's saving lock. **Crear kit** on the business

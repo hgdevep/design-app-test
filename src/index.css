@@ -25,6 +25,8 @@
 
 html, body, #root { max-width: 100%; overflow-x: clip; scrollbar-width: none; }
 html::-webkit-scrollbar, body::-webkit-scrollbar, #root::-webkit-scrollbar { display: none; }
+*, *::before, *::after { scrollbar-width: none; }
+*::-webkit-scrollbar { display: none; }
 body { margin: 0; min-width: 320px; }
 button, input { font: inherit; }
 .no-focus-ring:focus,

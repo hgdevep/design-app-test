@@ -31,7 +31,11 @@ export function FullSheetMenu({ title, description, onClose, children }: FullShe
     }
     document.addEventListener('keydown', onKey)
     return () => {
-      document.body.style.overflow = previousOverflow
+      // A full sheet can be opened above another sheet. If the parent has
+      // already unmounted, do not restore its hidden overflow state forever.
+      document.body.style.overflow = document.querySelector('[role="dialog"]')
+        ? previousOverflow
+        : previousOverflow === 'hidden' ? '' : previousOverflow
       document.removeEventListener('keydown', onKey)
       if (previousFocus?.isConnected) previousFocus.focus()
     }

@@ -10,6 +10,7 @@ import {
   FileText,
   Home,
   Palette,
+  Qr,
   User,
 } from 'reicon-react'
 
@@ -20,12 +21,12 @@ import { DesignListRow } from '@/ui/components/DesignListRow'
 import type { Order } from '@/data/entities/Order'
 import { OrderCard } from '@/ui/pages/OrdersPage/OrderCard'
 
-type DashboardPageProps = { profile: BusinessProfile; designs: Design[]; orders: Order[]; ordersLoading: boolean; ordersError: string | null; onRetryOrders: () => void; onOrders: () => void; onOpenOrder: (id: string) => void; onDesigns: () => void; onOpenDesign: (id: string) => void; onInventory: () => void; onBusiness: () => void; onSignOut: () => Promise<void> }
+type DashboardPageProps = { profile: BusinessProfile; designs: Design[]; orders: Order[]; ordersLoading: boolean; ordersError: string | null; onRetryOrders: () => void; onOrders: () => void; onOpenOrder: (id: string) => void; onDesigns: () => void; onOpenDesign: (id: string) => void; onInventory: () => void; onBusiness: () => void; onScan: () => void; onSignOut: () => Promise<void> }
 
-export function DashboardPage({ profile, designs, orders, ordersLoading, ordersError, onRetryOrders, onOrders, onOpenOrder, onDesigns, onOpenDesign, onInventory, onBusiness, onSignOut }: DashboardPageProps) {
+export function DashboardPage({ profile, designs, orders, ordersLoading, ordersError, onRetryOrders, onOrders, onOpenOrder, onDesigns, onOpenDesign, onInventory, onBusiness, onScan, onSignOut }: DashboardPageProps) {
   const [activeTab, setActiveTab] = useState('Inicio')
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false)
-  const recentDesigns = designs
+  const recentDesigns = designs.slice(0, 4)
   const recentOrders = orders
     .filter((order) => {
       const age = Date.now() - new Date(order.createdAt).getTime()
@@ -114,9 +115,10 @@ export function DashboardPage({ profile, designs, orders, ordersLoading, ordersE
 
       <nav className="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-paper/95 px-4 py-2.5 backdrop-blur md:static md:mx-auto md:mt-8 md:max-w-7xl md:border-t-0 md:bg-transparent md:px-10 md:py-0">
         <div className="mx-auto flex max-w-lg items-center justify-between md:max-w-none">
-          <BottomNavItem icon={<Home size={18} weight="Outline" />} label="Inicio" active={activeTab === 'Inicio'} onClick={() => setActiveTab('Inicio')} />
+           <BottomNavItem icon={<Home size={18} weight="Outline" />} label="Inicio" active={activeTab === 'Inicio'} onClick={() => setActiveTab('Inicio')} />
            <BottomNavItem icon={<FileText size={18} weight="Outline" />} label="Diseños" active={activeTab === 'Diseños'} onClick={onDesigns} />
-          <BottomNavItem icon={<Box size={18} weight="Outline" />} label="Inventario" active={activeTab === 'Productos'} onClick={onInventory} />
+           <BottomNavItem icon={<Qr size={26} weight="Outline" />} label="Escanear" active={false} featured onClick={onScan} />
+           <BottomNavItem icon={<Box size={18} weight="Outline" />} label="Inventario" active={activeTab === 'Productos'} onClick={onInventory} />
           <BottomNavItem icon={<Briefcase size={18} weight="Outline" />} label="Negocio" active={activeTab === 'Negocio'} onClick={onBusiness} />
         </div>
       </nav>
@@ -138,11 +140,11 @@ function QuickLink({ icon, title, description, purple = false, onClick }: { icon
   )
 }
 
-function BottomNavItem({ icon, label, active, onClick }: { icon: ReactNode; label: string; active: boolean; onClick: () => void }) {
+function BottomNavItem({ icon, label, active, featured = false, onClick }: { icon: ReactNode; label: string; active: boolean; featured?: boolean; onClick: () => void }) {
   return (
-    <button onClick={onClick} className={`flex min-w-14 flex-col items-center gap-1 px-1 py-0.5 font-medium transition ${active ? 'text-ink' : 'text-muted hover:text-ink'}`}>
-      <span className={`flex h-8 w-8 items-center justify-center rounded-full ${active ? 'bg-acid-green' : 'bg-transparent'}`}>{icon}</span>
-      <span style={{ fontSize: '12px', lineHeight: '14px' }}>{label}</span>
+    <button onClick={onClick} aria-label={featured ? label : undefined} className={`flex flex-col items-center gap-1 font-medium transition ${featured ? 'h-12 w-12 justify-center rounded-full bg-ink p-0 text-paper shadow-lg hover:bg-ink/90' : 'min-w-14 px-1 py-0.5'} ${!featured && (active ? 'text-ink' : 'text-muted hover:text-ink')}`}>
+      <span className={`flex h-8 w-8 items-center justify-center rounded-full ${featured ? 'bg-transparent' : active ? 'bg-acid-green' : 'bg-transparent'}`}>{icon}</span>
+      {!featured && <span style={{ fontSize: '12px', lineHeight: '14px' }}>{label}</span>}
     </button>
   )
 }

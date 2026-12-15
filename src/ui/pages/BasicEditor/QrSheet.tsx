@@ -2,20 +2,26 @@ import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
 import { ArrowLeft2, Download, X } from 'reicon-react'
 import { Button } from '@/ui/components/Button'
+import { useFetch } from '@/ui/hooks/useFetch'
 
-type Props = { url: string; onBack: () => void; onClose: () => void }
+type Props = { loadUrl: () => Promise<string>; onBack: () => void; onClose: () => void }
 
-export function QrSheet({ url, onBack, onClose }: Props) {
-  const [image, setImage] = useState<string | null>(null)
-  const [error, setError] = useState(false)
+export function QrSheet({ loadUrl, onBack, onClose }: Props) {
+  const destination = useFetch(loadUrl, { cacheKey: 'standalone-design-qr' })
+  const [generated, setGenerated] = useState<{ url: string; image: string } | null>(null)
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+  const image = generated?.url === destination.data ? generated?.image ?? null : null
+  const error = Boolean(destination.data && failedUrl === destination.data && !image)
 
   useEffect(() => {
     let active = true
+    if (!destination.data) return
+    const url = destination.data
     void QRCode.toDataURL(url, { width: 640, margin: 2, errorCorrectionLevel: 'M' })
-      .then((value) => { if (active) setImage(value) })
-      .catch(() => { if (active) setError(true) })
+      .then((value) => { if (active) setGenerated({ url, image: value }) })
+      .catch(() => { if (active) setFailedUrl(url) })
     return () => { active = false }
-  }, [url])
+  }, [destination.data])
 
   const download = async () => {
     if (!image) return
@@ -43,8 +49,10 @@ export function QrSheet({ url, onBack, onClose }: Props) {
     </header>
     <div className="flex flex-col items-center px-5 pb-6 pt-2">
       {image && <img src={image} alt="Código QR del diseño" className="h-64 w-64 rounded-xl border border-border bg-white p-3" />}
-      {error && <p className="text-sm text-red-600" role="alert">No se pudo generar el código QR.</p>}
-      <p className="mt-4 text-center text-sm text-muted">Escanea este código para abrir tu diseño.</p>
+      {destination.isLoading && <div role="status" aria-label="Cargando código QR" className="h-64 w-64 animate-pulse rounded-xl bg-neutral" />}
+      {destination.error && <p className="text-sm text-ink" role="alert">{destination.error.message}<button type="button" onClick={destination.refetch} className="ml-2 underline">Reintentar</button></p>}
+      {error && <p className="text-sm text-ink" role="alert">No se pudo generar el código QR.</p>}
+      <p className="mt-4 text-center text-sm text-muted">Escanea este código para abrir el destino del QR.</p>
       <Button type="button" size="md" onClick={() => void download()} disabled={!image} className="mt-4 inline-flex w-full items-center justify-center gap-2"><Download size={18} weight="Outline" /> Descargar</Button>
     </div>
   </section>

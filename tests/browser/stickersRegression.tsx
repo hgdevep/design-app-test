@@ -37,7 +37,7 @@ const source: TemplateDocument = { version: 1, width: 1000, height: 1000, backgr
 const design = { id: 'sticker-local', businessId: 'local', businessSlug: 'local', name: 'Sticker de prueba', publicCode: 'sticker',
   modality: 'PHYSICAL', categoryId: 'any-category', hasInventory: false, inventoryType: null, uniqueItemType: null, uniqueProductService: false,
   document: source, previewDocument: null, publishedTemplateExportConfiguration: caps,
-  qrCode: { targetId: 'target', lockedByKit: false, kitId: null, target: { id: 'target', name: 'Menú', publicCode: 'menu', modality: 'DIGITAL', status: 'ACTIVE' } },
+  qrCode: { code: '2612150918192001', targetId: 'target', lockedByKit: false, kitId: null, target: { id: 'target', name: 'Menú', publicCode: 'menu', modality: 'DIGITAL', status: 'ACTIVE' } },
 } as Design
 const branding = { fonts: [], colors: [], publicOrigin: 'https://example.test' }
 const root = createRoot(document.getElementById('fixture')!)

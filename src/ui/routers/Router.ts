@@ -1,6 +1,7 @@
 export enum RoutePath {
   AdminEditor = '/admin/editor',
   Home = '/',
+  Scan = '/scan',
   SignStart = '/auth/sign-start',
   SignIn = '/auth/sign-in',
   SignUp = '/auth/sign-up',

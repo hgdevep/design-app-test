@@ -46,7 +46,6 @@ export class SupabaseAuthRepository implements AuthRepository {
 
     return {
       session: data.session,
-      requiresEmailConfirmation: data.session === null,
     }
   }
 

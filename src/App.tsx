@@ -439,7 +439,7 @@ function AppRoutes() {
   const handleSignUp = async (input: { email: string; password: string; name: string }) => {
     const result = await signUp.execute(input)
     if (result.session) navigate(RoutePath.Home)
-    return { requiresEmailConfirmation: result.requiresEmailConfirmation }
+    else navigate(RoutePath.SignIn)
   }
 
   const handleCheckEmail = (email: string) => signUp.isEmailRegistered(email)

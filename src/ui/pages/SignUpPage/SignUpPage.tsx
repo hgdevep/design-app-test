@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { AlertCircle, ArrowLeft2, CheckCircle, Envelope } from 'reicon-react'
+import { AlertCircle, ArrowLeft2, CheckCircle } from 'reicon-react'
 import { Button } from '@/ui/components/Button'
 import { Input } from '@/ui/components/Input'
 import { LoadingBackdrop } from '@/ui/components/LoadingBackdrop'
@@ -13,7 +13,7 @@ type SignUpStep = 'email' | 'name' | 'password'
 type SignUpPageProps = {
   onBack: () => void
   onCheckEmail: (email: string) => Promise<boolean>
-  onSubmit: (input: { email: string; password: string; name: string }) => Promise<{ requiresEmailConfirmation: boolean }>
+  onSubmit: (input: { email: string; password: string; name: string }) => Promise<void>
 }
 
 export function SignUpPage({ onBack, onCheckEmail, onSubmit }: SignUpPageProps) {
@@ -28,7 +28,6 @@ export function SignUpPage({ onBack, onCheckEmail, onSubmit }: SignUpPageProps) 
   const [error, setError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isCheckingEmail, setIsCheckingEmail] = useState(false)
-  const [requiresEmailConfirmation, setRequiresEmailConfirmation] = useState(false)
 
   const goBack = () => {
     if (isSubmitting) return
@@ -71,29 +70,12 @@ export function SignUpPage({ onBack, onCheckEmail, onSubmit }: SignUpPageProps) 
     setError('')
     setIsSubmitting(true)
     try {
-      const result = await onSubmit({ email: email.trim(), password, name: name.trim() })
-      setRequiresEmailConfirmation(result.requiresEmailConfirmation)
+      await onSubmit({ email: email.trim(), password, name: name.trim() })
     } catch (submissionError) {
       setError(toAuthErrorMessage(submissionError))
     } finally {
       setIsSubmitting(false)
     }
-  }
-
-  if (requiresEmailConfirmation) {
-    return (
-      <main className="flex min-h-screen items-start justify-center px-5 py-8 sm:items-center sm:py-12">
-        <section className="w-full max-w-md text-center">
-          <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-acid-green">
-            <Envelope size={28} weight="Outline" aria-hidden />
-          </span>
-          <p className="mt-7 text-lg font-bold text-creative-purple">Revisa tu correo</p>
-          <h1 className="mt-3 text-4xl font-extrabold leading-[1.05] tracking-[-0.04em]">Confirma tu cuenta.</h1>
-          <p className="mt-4 text-base leading-7 text-muted">Te enviamos un enlace de confirmación a <strong className="text-ink">{email}</strong>. Cuando lo confirmes podrás iniciar sesión.</p>
-          <Button type="button" variant="secondary" onClick={onBack} className="mt-8 w-full py-4">Volver a iniciar sesión</Button>
-        </section>
-      </main>
-    )
   }
 
   return (

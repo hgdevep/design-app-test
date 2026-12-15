@@ -1,3 +1,8 @@
+-- Consolidated initial migration for DesignApp.
+-- Includes the final schema and all non-business-specific schema changes.
+-- Intentionally excludes any one-off data/design changes for a specific business.
+-- Apply only to an empty application schema.
+
 -- Consolidated baseline, 2026-12-10.
 -- Supersedes the 45 historical migrations. Apply ONLY to an empty application schema.
 -- Selected data frozen from development; see docs/SUPABASE_MIGRATIONS.md.
@@ -11908,3 +11913,1493 @@ select * from jsonb_populate_recordset(null::public."DisenosPlantillasExportacio
 $baseline$::jsonb);
 
 set check_function_bodies = true;
+
+
+-- ============================================================================
+-- Consolidated from 20261212000000_payment_point_of_sale.sql
+-- ============================================================================
+
+-- Incremental migration; run transactionally through the migration runner.
+
+ALTER TABLE public."MetodosPagoNegocios"
+  ALTER COLUMN "bancoId" DROP NOT NULL,
+  ALTER COLUMN "tipoIdentificacion" DROP NOT NULL,
+  ALTER COLUMN identificacion DROP NOT NULL,
+  DROP CONSTRAINT "MetodosPagoNegocios_tipo_check",
+  DROP CONSTRAINT "MetodosPagoNegocios_identificacion_format_check",
+  DROP CONSTRAINT "MetodosPagoNegocios_check";
+
+ALTER TABLE public."MetodosPagoNegocios"
+  ADD CONSTRAINT "MetodosPagoNegocios_tipo_check"
+    CHECK (tipo IN ('PAGO_MOVIL', 'TRANSFERENCIA', 'PUNTO_VENTA')),
+  ADD CONSTRAINT "MetodosPagoNegocios_identificacion_format_check"
+    CHECK (tipo = 'PUNTO_VENTA' OR (
+      "tipoIdentificacion" IS NOT NULL AND identificacion IS NOT NULL AND
+      (("tipoIdentificacion" = 'CEDULA' AND identificacion ~ '^[0-9]{5,9}$')
+        OR ("tipoIdentificacion" = 'RIF' AND identificacion ~ '^[VJ][0-9]{5,9}$')))),
+  ADD CONSTRAINT "MetodosPagoNegocios_check"
+    CHECK (
+      (tipo = 'PUNTO_VENTA' AND "bancoId" IS NULL AND "tipoIdentificacion" IS NULL
+        AND identificacion IS NULL AND telefono IS NULL AND beneficiario IS NULL AND "numeroCuenta" IS NULL)
+      OR
+      ("bancoId" IS NOT NULL AND (
+        (tipo = 'PAGO_MOVIL' AND telefono IS NOT NULL AND telefono ~ '^04[0-9]{9}$'
+          AND beneficiario IS NULL AND "numeroCuenta" IS NULL)
+        OR
+        (tipo = 'TRANSFERENCIA' AND telefono IS NULL AND beneficiario IS NOT NULL
+          AND length(trim(beneficiario)) > 0 AND "numeroCuenta" IS NOT NULL AND "numeroCuenta" ~ '^[0-9]{20}$'))));
+
+CREATE UNIQUE INDEX "MetodosPagoNegocios_punto_venta_negocio_key"
+  ON public."MetodosPagoNegocios" ("negocioId") WHERE tipo = 'PUNTO_VENTA';
+
+COMMENT ON TABLE public."MetodosPagoNegocios" IS
+  'Métodos de pago del negocio. PUNTO_VENTA indica pago presencial en caja y no almacena datos bancarios.';
+
+
+-- ============================================================================
+-- Consolidated from 20261212120000_customer_orders.sql
+-- ============================================================================
+
+-- Incremental migration. Never reapply the initial baseline to an existing project.
+alter table public."Disenos"
+  add column "solicitarPedidos" boolean not null default false;
+
+create table public."Clientes" (
+  id uuid primary key default public.generaruuid7(),
+  "nombresApellidos" text not null check (length(btrim("nombresApellidos")) between 3 and 160),
+  cedula text not null unique check (cedula ~ '^[0-9]{5,12}$'),
+  "fechaRegistro" timestamptz not null default now(),
+  estado text not null default 'ACTIVE' check (estado = 'ACTIVE')
+);
+
+create table public."ClientesNegocios" (
+  id uuid primary key default public.generaruuid7(),
+  "negocioId" uuid not null references public."Negocios"(id) on delete restrict,
+  -- Historical naming requested by the domain: this references the global customer.
+  "clienteNegocioId" uuid not null references public."Clientes"(id) on delete restrict,
+  fecha timestamptz not null default now(),
+  estado text not null default 'ACTIVE' check (estado = 'ACTIVE'),
+  unique ("negocioId", "clienteNegocioId"),
+  unique (id, "negocioId")
+);
+
+create table public."Pedidos" (
+  id uuid primary key default public.generaruuid7(),
+  "negocioId" uuid not null references public."Negocios"(id) on delete restrict,
+  "disenoId" uuid not null references public."Disenos"(id) on delete restrict,
+  "clienteNegocioId" uuid not null,
+  "solicitudId" uuid not null,
+  numero integer not null check (numero > 0),
+  "clienteNombre" text not null,
+  "clienteCedula" text not null,
+  totales jsonb not null check (jsonb_typeof(totales) = 'object'),
+  estado text not null default 'NEW' check (estado in ('NEW', 'CANCELLED', 'COMPLETED')),
+  "fechaRegistro" timestamptz not null default now(),
+  foreign key ("clienteNegocioId", "negocioId") references public."ClientesNegocios"(id, "negocioId") on delete restrict,
+  unique ("negocioId", numero),
+  unique ("negocioId", "solicitudId")
+);
+create index "Pedidos_negocio_fecha_idx" on public."Pedidos" ("negocioId", "fechaRegistro" desc, id desc);
+create index "Pedidos_cliente_idx" on public."Pedidos" ("clienteNegocioId");
+create index "Pedidos_diseno_idx" on public."Pedidos" ("disenoId");
+create index "ClientesNegocios_cliente_idx" on public."ClientesNegocios" ("clienteNegocioId");
+
+create table public."PedidosDetalle" (
+  id uuid primary key default public.generaruuid7(),
+  "pedidoId" uuid not null references public."Pedidos"(id) on delete cascade,
+  "productoServicioId" uuid not null references public."ProductosServicios"(id) on delete restrict,
+  nombre text not null,
+  tipo text not null check (tipo in ('PRODUCT', 'SERVICE')),
+  cantidad integer not null check (cantidad between 1 and 999),
+  "precioUnitario" numeric(12,2) not null check ("precioUnitario" >= 0),
+  moneda text not null,
+  subtotal numeric(16,2) generated always as (cantidad * "precioUnitario") stored,
+  orden integer not null check (orden >= 0),
+  unique ("pedidoId", "productoServicioId")
+);
+
+alter table public."Clientes" enable row level security;
+alter table public."ClientesNegocios" enable row level security;
+alter table public."Pedidos" enable row level security;
+alter table public."PedidosDetalle" enable row level security;
+
+-- Only the atomic RPC writes. No public SELECT/INSERT on customers or orders.
+revoke all on public."Clientes", public."ClientesNegocios", public."Pedidos", public."PedidosDetalle" from anon, authenticated;
+grant select on public."Clientes", public."ClientesNegocios", public."Pedidos", public."PedidosDetalle" to authenticated;
+create policy "Clientes de negocios relacionados" on public."Clientes" for select to authenticated
+  using (exists (select 1 from public."ClientesNegocios" cn
+    where cn."clienteNegocioId" = "Clientes".id and public.puedeaccedernegocio(cn."negocioId")));
+create policy "ClientesNegocios relacionados" on public."ClientesNegocios" for select to authenticated
+  using (public.puedeaccedernegocio("negocioId"));
+create policy "Pedidos del negocio" on public."Pedidos" for select to authenticated
+  using (public.puedeaccedernegocio("negocioId"));
+create policy "Detalle de pedidos del negocio" on public."PedidosDetalle" for select to authenticated
+  using (exists (select 1 from public."Pedidos" p where p.id = "pedidoId" and public.puedeaccedernegocio(p."negocioId")));
+
+create function public."existeClientePedido"(p_codigo text, p_cedula text) returns boolean
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if p_cedula is null or p_cedula !~ '^[0-9]{5,12}$' then
+    raise exception 'Ingresa una cédula válida de 5 a 12 dígitos.';
+  end if;
+  if not exists (select 1 from public."Disenos" where "codigoPublico" = p_codigo
+    and estado = 'ACTIVE' and modalidad in ('DIGITAL', 'BOTH') and "solicitarPedidos" and "tieneInventario") then
+    raise exception 'Este diseño no admite pedidos.';
+  end if;
+  return exists (select 1 from public."Clientes" where cedula = p_cedula and estado = 'ACTIVE');
+end;
+$$;
+
+create function public."solicitarPedido"(p_codigo text, p_cedula text, p_nombre text,
+  p_items jsonb, p_solicitud_id uuid) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  d public."Disenos";
+  cliente public."Clientes";
+  relacion_id uuid;
+  pedido public."Pedidos";
+  entrada jsonb;
+  producto public."ProductosServicios";
+  lineas jsonb := '[]';
+  v_totales jsonb := '{}';
+  cantidad integer;
+  item_id uuid;
+  ids uuid[] := '{}';
+begin
+  select * into d from public."Disenos" where "codigoPublico" = p_codigo
+    and estado = 'ACTIVE' and modalidad in ('DIGITAL', 'BOTH') and "solicitarPedidos" and "tieneInventario"
+    for share;
+  if not found then raise exception 'Este diseño no admite pedidos.'; end if;
+  if p_cedula is null or p_cedula !~ '^[0-9]{5,12}$' or p_solicitud_id is null then
+    raise exception 'Los datos del pedido no son válidos.';
+  end if;
+  -- Serializes numbering per business, and makes retries idempotent.
+  perform 1 from public."Negocios" where id = d."negocioId" for update;
+  select * into pedido from public."Pedidos"
+    where "negocioId" = d."negocioId" and "solicitudId" = p_solicitud_id;
+  if found then
+    if pedido."clienteCedula" <> p_cedula or pedido."disenoId" <> d.id then
+      raise exception 'La solicitud ya fue utilizada.';
+    end if;
+    return jsonb_build_object('id', pedido.id, 'numero', pedido.numero);
+  end if;
+  if jsonb_typeof(p_items) is distinct from 'array' then raise exception 'Selecciona productos o servicios.'; end if;
+  if jsonb_array_length(p_items) not between 1 and 100 then raise exception 'Selecciona entre 1 y 100 productos o servicios.'; end if;
+  for entrada in select value from jsonb_array_elements(p_items) loop
+    if jsonb_typeof(entrada->'cantidad') is distinct from 'number'
+      or (entrada->>'cantidad') !~ '^[0-9]{1,3}$'
+      or coalesce(entrada->>'productoServicioId', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+      raise exception 'La selección no es válida.';
+    end if;
+    cantidad := (entrada->>'cantidad')::integer;
+    item_id := (entrada->>'productoServicioId')::uuid;
+    if cantidad not between 1 and 999 or item_id = any(ids) then raise exception 'La cantidad no es válida.'; end if;
+    select ps.* into producto from public."ProductosServicios" ps
+      join public."DisenosInventario" di on di."productoServicioId" = ps.id
+      where di."disenoId" = d.id and di.estado = 'ACTIVE'
+        and ps.id = item_id and ps."negocioId" = d."negocioId" and ps.estado = 'ACTIVE'
+        and (d."tipoInventario" = 'BOTH' or (d."tipoInventario" = 'PRODUCTS' and ps.tipo = 'PRODUCT')
+          or (d."tipoInventario" = 'SERVICES' and ps.tipo = 'SERVICE'))
+        and (not d."unicoProductoServicio" or ps.id = (
+          select ps2.id from public."DisenosInventario" di2
+          join public."ProductosServicios" ps2 on ps2.id = di2."productoServicioId"
+          where di2."disenoId" = d.id and di2.estado = 'ACTIVE' and ps2.estado = 'ACTIVE'
+            and ps2."negocioId" = d."negocioId" and ps2.tipo = d."tipoElementoUnico"
+          order by di2.orden, ps2.id limit 1))
+      for share of ps, di;
+    if not found then raise exception 'Un producto o servicio ya no está disponible. Actualiza el menú.'; end if;
+    ids := array_append(ids, item_id);
+    lineas := lineas || jsonb_build_object('id', producto.id, 'nombre', producto.nombre,
+      'tipo', producto.tipo, 'cantidad', cantidad, 'precio', producto.precio, 'moneda', producto.moneda);
+    v_totales := jsonb_set(v_totales, array[producto.moneda],
+      to_jsonb(coalesce((v_totales->>producto.moneda)::numeric, 0) + producto.precio * cantidad));
+  end loop;
+  select * into cliente from public."Clientes" where cedula = p_cedula and estado = 'ACTIVE';
+  if not found then
+    if p_nombre is null or length(btrim(p_nombre)) not between 3 and 160 then
+      raise exception using message = 'Ingresa tu nombre y apellido para completar el pedido.', errcode = 'P0002';
+    end if;
+    insert into public."Clientes" ("nombresApellidos", cedula)
+      values (btrim(p_nombre), p_cedula)
+      on conflict (cedula) do update set cedula = excluded.cedula
+      returning * into cliente;
+  end if;
+  insert into public."ClientesNegocios" ("negocioId", "clienteNegocioId")
+    values (d."negocioId", cliente.id)
+    on conflict ("negocioId", "clienteNegocioId") do update set estado = 'ACTIVE'
+    returning id into relacion_id;
+  insert into public."Pedidos" ("negocioId", "disenoId", "clienteNegocioId", "solicitudId",
+    numero, "clienteNombre", "clienteCedula", totales)
+    select d."negocioId", d.id, relacion_id, p_solicitud_id,
+      coalesce(max(numero), 0) + 1, cliente."nombresApellidos", cliente.cedula, v_totales
+    from public."Pedidos" where "negocioId" = d."negocioId"
+    returning * into pedido;
+  insert into public."PedidosDetalle" ("pedidoId", "productoServicioId", nombre, tipo, cantidad, "precioUnitario", moneda, orden)
+    select pedido.id, (l->>'id')::uuid, l->>'nombre', l->>'tipo', (l->>'cantidad')::integer,
+      (l->>'precio')::numeric, l->>'moneda', (n - 1)::integer
+    from jsonb_array_elements(lineas) with ordinality as items(l, n);
+  return jsonb_build_object('id', pedido.id, 'numero', pedido.numero);
+end;
+$$;
+
+revoke all on function public."existeClientePedido"(text, text) from public;
+revoke all on function public."solicitarPedido"(text, text, text, jsonb, uuid) from public;
+grant execute on function public."existeClientePedido"(text, text) to anon;
+grant execute on function public."solicitarPedido"(text, text, text, jsonb, uuid) to anon;
+
+
+-- ============================================================================
+-- Consolidated from 20261212150000_customer_order_history.sql
+-- ============================================================================
+
+-- Public read of only the requesting customer's orders for the current business/design.
+create function public."obtenerPedidosCliente"(p_codigo text, p_cedula text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  d public."Disenos";
+begin
+  if p_cedula is null or p_cedula !~ '^[0-9]{5,12}$' then
+    raise exception 'Ingresa una cédula válida de 5 a 12 dígitos.';
+  end if;
+  select * into d
+  from public."Disenos"
+  where "codigoPublico" = p_codigo
+    and estado = 'ACTIVE'
+    and modalidad in ('DIGITAL', 'BOTH')
+    and "solicitarPedidos";
+  if not found then
+    raise exception 'Este diseño no admite pedidos.';
+  end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'id', p.id,
+      'number', p.numero,
+      'customerName', p."clienteNombre",
+      'customerIdentification', p."clienteCedula",
+      'createdAt', p."fechaRegistro",
+      'status', p.estado,
+      'totals', p.totales,
+      'lines', coalesce((
+        select jsonb_agg(jsonb_build_object(
+          'name', pd.nombre,
+          'quantity', pd.cantidad
+        ) order by pd.orden, pd.id)
+        from public."PedidosDetalle" pd
+        where pd."pedidoId" = p.id
+      ), '[]'::jsonb)
+    ) order by p."fechaRegistro" desc, p.id desc)
+    from public."Pedidos" p
+    where p."negocioId" = d."negocioId"
+      and p."disenoId" = d.id
+      and p."clienteCedula" = p_cedula
+  ), '[]'::jsonb);
+end;
+$$;
+
+revoke all on function public."obtenerPedidosCliente"(text, text) from public;
+grant execute on function public."obtenerPedidosCliente"(text, text) to anon;
+
+
+-- ============================================================================
+-- Consolidated from 20261212153000_customer_lookup.sql
+-- ============================================================================
+
+create function public."obtenerClientePedido"(p_codigo text, p_cedula text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  cliente public."Clientes";
+begin
+  if p_cedula is null or p_cedula !~ '^[0-9]{5,12}$' then
+    raise exception 'Ingresa una cédula válida de 5 a 12 dígitos.';
+  end if;
+  if not exists (
+    select 1 from public."Disenos"
+    where "codigoPublico" = p_codigo
+      and estado = 'ACTIVE'
+      and modalidad in ('DIGITAL', 'BOTH')
+      and "solicitarPedidos"
+      and "tieneInventario"
+  ) then
+    raise exception 'Este diseño no admite pedidos.';
+  end if;
+  select * into cliente
+  from public."Clientes"
+  where cedula = p_cedula and estado = 'ACTIVE';
+  return jsonb_build_object(
+    'exists', found,
+    'name', case when found then cliente."nombresApellidos" else null end
+  );
+end;
+$$;
+
+revoke all on function public."obtenerClientePedido"(text, text) from public;
+grant execute on function public."obtenerClientePedido"(text, text) to anon;
+
+
+-- ============================================================================
+-- Consolidated from 20261212160000_orders_rest.sql
+-- ============================================================================
+
+-- Direct PostgREST GET/POST on Clientes, Pedidos and PedidosDetalle.
+-- No new tables or views. This replaces the UNAPPLIED view-based draft.
+-- Customers/business links/header/detail still commit in one POST transaction.
+alter table public."Pedidos" add column "solicitudItems" jsonb;
+comment on column public."Pedidos"."solicitudItems" is
+  'Transient POST input. Validated/repriced by BEFORE INSERT and cleared by AFTER INSERT; never financial authority.';
+create index "Pedidos_diseno_cliente_fecha_idx" on public."Pedidos"
+  ("disenoId", "clienteCedula", "fechaRegistro" desc, id desc);
+
+create function public."prepararPedidoRest"() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  d public."Disenos";
+  cliente public."Clientes";
+  relacion_id uuid;
+  pedido public."Pedidos";
+  entrada jsonb;
+  producto public."ProductosServicios";
+  lineas jsonb := '[]';
+  v_totales jsonb := '{}';
+  cantidad integer;
+  item_id uuid;
+  ids uuid[] := '{}';
+  contexto jsonb;
+begin
+  contexto := nullif(coalesce(nullif(current_setting('request.headers', true), ''), '{}')::jsonb
+    ->>'x-order-context', '')::jsonb;
+  if contexto->>'identification' is distinct from new."clienteCedula"
+    or contexto->>'requestId' is distinct from new."solicitudId"::text then
+    raise exception 'Los datos del pedido no son válidos.';
+  end if;
+  select * into d from public."Disenos" where "codigoPublico" = contexto->>'code'
+    and estado = 'ACTIVE' and modalidad in ('DIGITAL', 'BOTH') and "solicitarPedidos" and "tieneInventario"
+    for share;
+  if not found then raise exception 'Este diseño no admite pedidos.'; end if;
+  if new."clienteCedula" is null or new."clienteCedula" !~ '^[0-9]{5,12}$' or new."solicitudId" is null then
+    raise exception 'Los datos del pedido no son válidos.';
+  end if;
+  -- Serialize numbering and simultaneous retries per business.
+  perform 1 from public."Negocios" where id = d."negocioId" for update;
+  select * into pedido from public."Pedidos"
+    where "negocioId" = d."negocioId" and "solicitudId" = new."solicitudId";
+  if found then
+    if pedido."clienteCedula" <> new."clienteCedula" or pedido."disenoId" <> d.id then
+      raise exception 'La solicitud ya fue utilizada.';
+    end if;
+    -- No UPDATE permission/upsert is needed: the client GETs the existing receipt.
+    return null;
+  end if;
+  if jsonb_typeof(new."solicitudItems") is distinct from 'array' then raise exception 'Selecciona productos o servicios.'; end if;
+  if jsonb_array_length(new."solicitudItems") not between 1 and 100 then raise exception 'Selecciona entre 1 y 100 productos o servicios.'; end if;
+  for entrada in select value from jsonb_array_elements(new."solicitudItems") loop
+    if jsonb_typeof(entrada) is distinct from 'object'
+      or jsonb_typeof(entrada->'cantidad') is distinct from 'number'
+      or (entrada->>'cantidad') !~ '^[0-9]{1,3}$'
+      or coalesce(entrada->>'productoServicioId', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+      raise exception 'La selección no es válida.';
+    end if;
+    cantidad := (entrada->>'cantidad')::integer;
+    item_id := (entrada->>'productoServicioId')::uuid;
+    if cantidad not between 1 and 999 or item_id = any(ids) then raise exception 'La cantidad no es válida.'; end if;
+    select ps.* into producto from public."ProductosServicios" ps
+      join public."DisenosInventario" di on di."productoServicioId" = ps.id
+      where di."disenoId" = d.id and di.estado = 'ACTIVE'
+        and ps.id = item_id and ps."negocioId" = d."negocioId" and ps.estado = 'ACTIVE'
+        and (d."tipoInventario" = 'BOTH' or (d."tipoInventario" = 'PRODUCTS' and ps.tipo = 'PRODUCT')
+          or (d."tipoInventario" = 'SERVICES' and ps.tipo = 'SERVICE'))
+        and (not d."unicoProductoServicio" or ps.id = (
+          select ps2.id from public."DisenosInventario" di2
+          join public."ProductosServicios" ps2 on ps2.id = di2."productoServicioId"
+          where di2."disenoId" = d.id and di2.estado = 'ACTIVE' and ps2.estado = 'ACTIVE'
+            and ps2."negocioId" = d."negocioId" and ps2.tipo = d."tipoElementoUnico"
+          order by di2.orden, ps2.id limit 1))
+      for share of ps, di;
+    if not found then raise exception 'Un producto o servicio ya no está disponible. Actualiza el menú.'; end if;
+    ids := array_append(ids, item_id);
+    lineas := lineas || jsonb_build_object('id', producto.id, 'nombre', producto.nombre,
+      'tipo', producto.tipo, 'cantidad', cantidad, 'precio', producto.precio, 'moneda', producto.moneda);
+    v_totales := jsonb_set(v_totales, array[producto.moneda],
+      to_jsonb(coalesce((v_totales->>producto.moneda)::numeric, 0) + producto.precio * cantidad));
+  end loop;
+  select * into cliente from public."Clientes" where cedula = new."clienteCedula" and estado = 'ACTIVE';
+  if not found then
+    if new."clienteNombre" is null or length(btrim(new."clienteNombre")) not between 3 and 160 then
+      raise exception using message = 'Ingresa tu nombre y apellido para completar el pedido.', errcode = 'P0002';
+    end if;
+    insert into public."Clientes" ("nombresApellidos", cedula)
+      values (btrim(new."clienteNombre"), new."clienteCedula")
+      on conflict (cedula) do update set cedula = excluded.cedula
+      returning * into cliente;
+  end if;
+  insert into public."ClientesNegocios" ("negocioId", "clienteNegocioId")
+    values (d."negocioId", cliente.id)
+    on conflict ("negocioId", "clienteNegocioId") do update set estado = 'ACTIVE'
+    returning id into relacion_id;
+  -- Financial and identity snapshots always come from the server.
+  new."negocioId" := d."negocioId";
+  new."disenoId" := d.id;
+  new."clienteNegocioId" := relacion_id;
+  select coalesce(max(numero), 0) + 1 into new.numero
+    from public."Pedidos" where "negocioId" = d."negocioId";
+  new."clienteNombre" := cliente."nombresApellidos";
+  new."clienteCedula" := cliente.cedula;
+  new.totales := v_totales;
+  new.estado := 'NEW';
+  new."fechaRegistro" := now();
+  new."solicitudItems" := lineas;
+  return new;
+end;
+$$;
+
+create function public."completarPedidoRest"() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  insert into public."PedidosDetalle" ("pedidoId", "productoServicioId", nombre, tipo, cantidad, "precioUnitario", moneda, orden)
+    select new.id, (l->>'id')::uuid, l->>'nombre', l->>'tipo', (l->>'cantidad')::integer,
+      (l->>'precio')::numeric, l->>'moneda', (n - 1)::integer
+    from jsonb_array_elements(new."solicitudItems") with ordinality as items(l, n);
+  -- Do not retain duplicate request payloads or expose them in history.
+  update public."Pedidos" set "solicitudItems" = null where id = new.id;
+  return new;
+end;
+$$;
+revoke all on function public."prepararPedidoRest"(), public."completarPedidoRest"() from public, anon, authenticated;
+create trigger "Pedidos_preparar_rest" before insert on public."Pedidos"
+  for each row execute function public."prepararPedidoRest"();
+create trigger "Pedidos_completar_rest" after insert on public."Pedidos"
+  for each row execute function public."completarPedidoRest"();
+
+-- Only the columns used by the public workflow, with exact per-request RLS.
+-- Existing authenticated business SELECT policies/grants stay unchanged.
+grant select ("nombresApellidos", cedula) on public."Clientes" to anon;
+grant select (id, numero, "solicitudId", "disenoId", "clienteNombre", "clienteCedula",
+  "fechaRegistro", estado, totales) on public."Pedidos" to anon;
+grant select ("pedidoId", nombre, cantidad, orden) on public."PedidosDetalle" to anon;
+grant insert ("solicitudId", "clienteCedula", "clienteNombre", "solicitudItems") on public."Pedidos" to anon;
+
+create policy "Cliente exacto del pedido publico" on public."Clientes" for select to anon
+using (
+  cedula = ((nullif(coalesce(nullif(current_setting('request.headers', true), ''), '{}')::jsonb
+    ->>'x-order-context', '')::jsonb)->>'identification')
+  and cedula ~ '^[0-9]{5,12}$'
+  and estado = 'ACTIVE'
+  and exists (select 1 from public."Disenos" d
+    where d."codigoPublico" = ((nullif(coalesce(nullif(current_setting('request.headers', true), ''), '{}')::jsonb
+      ->>'x-order-context', '')::jsonb)->>'code')
+      and d.estado = 'ACTIVE' and d.modalidad in ('DIGITAL', 'BOTH')
+      and d."solicitarPedidos" and d."tieneInventario")
+);
+create policy "Pedidos de cliente publico" on public."Pedidos" for select to anon
+using (
+  "clienteCedula" = ((nullif(coalesce(nullif(current_setting('request.headers', true), ''), '{}')::jsonb
+    ->>'x-order-context', '')::jsonb)->>'identification')
+  and "clienteCedula" ~ '^[0-9]{5,12}$'
+  and exists (select 1 from public."Disenos" d
+    where d.id = "Pedidos"."disenoId" and d."negocioId" = "Pedidos"."negocioId"
+      and d."codigoPublico" = ((nullif(coalesce(nullif(current_setting('request.headers', true), ''), '{}')::jsonb
+        ->>'x-order-context', '')::jsonb)->>'code')
+      and d.estado = 'ACTIVE' and d.modalidad in ('DIGITAL', 'BOTH') and d."solicitarPedidos")
+);
+create policy "Detalle de cliente publico" on public."PedidosDetalle" for select to anon
+using (exists (select 1 from public."Pedidos" p where p.id = "pedidoId"));
+create policy "Solicitud publica de pedido" on public."Pedidos" for insert to anon
+with check (
+  "clienteCedula" = ((nullif(coalesce(nullif(current_setting('request.headers', true), ''), '{}')::jsonb
+    ->>'x-order-context', '')::jsonb)->>'identification')
+  and "solicitudId"::text = ((nullif(coalesce(nullif(current_setting('request.headers', true), ''), '{}')::jsonb
+    ->>'x-order-context', '')::jsonb)->>'requestId')
+  and estado = 'NEW'
+  and exists (select 1 from public."Disenos" d
+    where d.id = "Pedidos"."disenoId" and d."negocioId" = "Pedidos"."negocioId"
+      and d."codigoPublico" = ((nullif(coalesce(nullif(current_setting('request.headers', true), ''), '{}')::jsonb
+        ->>'x-order-context', '')::jsonb)->>'code')
+      and d.estado = 'ACTIVE' and d.modalidad in ('DIGITAL', 'BOTH')
+      and d."solicitarPedidos" and d."tieneInventario")
+);
+
+-- Remove old RPC endpoints; all write logic is in the table triggers.
+drop function public."existeClientePedido"(text, text);
+drop function public."obtenerClientePedido"(text, text);
+drop function public."obtenerPedidosCliente"(text, text);
+drop function public."solicitarPedido"(text, text, text, jsonb, uuid);
+notify pgrst, 'reload schema';
+
+
+-- ============================================================================
+-- Consolidated from 20261213000000_menu_local_price.sql
+-- ============================================================================
+
+-- One-time, targeted upgrade of the fast-food menu and its business copies.
+-- Never replace whole documents with the template: account customizations win.
+-- This helper exists only in the migration connection, not as a public RPC.
+create or replace function pg_temp.menu_local_price_node(node jsonb)
+returns jsonb language plpgsql as $$
+declare
+  result jsonb := node;
+  entry record;
+  child jsonb;
+  price jsonb;
+  local_price jsonb;
+  placement jsonb;
+begin
+  if jsonb_typeof(node) = 'array' then
+    result := '[]'::jsonb;
+    for child in select value from jsonb_array_elements(node) loop
+      result := result || jsonb_build_array(pg_temp.menu_local_price_node(child));
+    end loop;
+  elsif jsonb_typeof(node) = 'object' then
+    if node->>'id' = 'product-price' and node->>'type' = 'text'
+      and node->>'text' ~ '^\{\{\s*product\.price\s*\}\}$' then
+      -- Put placement on the new column once, retaining the original price ID.
+      select coalesce(jsonb_object_agg(key, value), '{}'::jsonb) into placement
+      from jsonb_each(node)
+      where key in ('x','y','rotation','scaleX','scaleY','positionOffsetX','positionOffsetY','visible','locked');
+      price := (node - array['rotation','scaleX','scaleY','positionOffsetX','positionOffsetY'])
+        || '{"x":0,"y":0}'::jsonb;
+      local_price := (price - array['name','formatter','productSlot'])
+        || jsonb_build_object(
+          'id', 'product-price-local', 'name', 'Precio en Bs.',
+          'text', '{{product.priceLocal}}', 'height', 'auto', 'hideIfEmpty', true,
+          'fontSize', round(coalesce((node->>'fontSize')::numeric, 42) * 0.55, 2)
+        );
+      return placement || jsonb_build_object(
+        'id', 'product-prices', 'name', 'Precios', 'type', 'group',
+        'x', coalesce(node->'x', '0'::jsonb), 'y', coalesce(node->'y', '0'::jsonb),
+        'width', coalesce(node->'width', '190'::jsonb), 'height', 'auto',
+        'layout', 'flow', 'direction', 'vertical', 'gap', 4,
+        'children', jsonb_build_array(price, local_price)
+      );
+    end if;
+    -- Handles both canonical children and legacy itemTemplate.layers.
+    for entry in select key, value from jsonb_each(node) loop
+      if jsonb_typeof(entry.value) in ('object','array') then
+        result := jsonb_set(result, array[entry.key], pg_temp.menu_local_price_node(entry.value));
+      end if;
+    end loop;
+  end if;
+  return result;
+end;
+$$;
+
+create or replace function pg_temp.menu_local_price_document(document jsonb)
+returns jsonb language plpgsql as $$
+begin
+  -- An already authored local price is authoritative, including its styling.
+  if document is null or document::text ~ '\{\{\s*product\.priceLocal\s*\}\}' then
+    return document;
+  end if;
+  return pg_temp.menu_local_price_node(document);
+end;
+$$;
+
+do $$
+declare
+  target uuid := '01a25699-75a0-7592-b78e-970f28857b7f';
+  row record;
+  document jsonb;
+  preview jsonb;
+begin
+  for row in select * from public."DisenosPlantillas" where id = target for update loop
+    document := pg_temp.menu_local_price_document(row.documento);
+    preview := row."documentoVistaPrevia";
+    if jsonb_typeof(preview->'templateDocument') = 'object' then
+      preview := jsonb_set(preview, '{templateDocument}',
+        pg_temp.menu_local_price_document(preview->'templateDocument'));
+    end if;
+    if document is distinct from row.documento or preview is distinct from row."documentoVistaPrevia" then
+      update public."DisenosPlantillas"
+      set documento = document, "documentoVistaPrevia" = preview,
+          revision = revision + 1, "fechaActualizacion" = now()
+      where id = row.id;
+    end if;
+  end loop;
+
+  for row in select * from public."Disenos" where "disenoPlantillaId" = target for update loop
+    document := pg_temp.menu_local_price_document(row.documento);
+    preview := row."documentoVistaPrevia";
+    if jsonb_typeof(preview->'templateDocument') = 'object' then
+      preview := jsonb_set(preview, '{templateDocument}',
+        pg_temp.menu_local_price_document(preview->'templateDocument'));
+    end if;
+    if document is distinct from row.documento or preview is distinct from row."documentoVistaPrevia" then
+      update public."Disenos"
+      set documento = document, "documentoVistaPrevia" = preview, "fechaActualizacion" = now()
+      where id = row.id;
+    end if;
+  end loop;
+  -- Resolved preview artwork, sample data, inventory, branding, switches and
+  -- historical versions/files remain unchanged. New designs copy the upgraded
+  -- published templateDocument through the existing creation function.
+end;
+$$;
+
+drop function pg_temp.menu_local_price_document(jsonb);
+drop function pg_temp.menu_local_price_node(jsonb);
+
+
+-- ============================================================================
+-- Consolidated from 20261213120000_design_template_kits.sql
+-- ============================================================================
+
+-- Internal AdminEditor MVP: public reads and a narrowly scoped atomic save.
+-- This is NOT admin authorization. Restrict the editor/API before production.
+create table public."KitsDisenosPlantillas" (
+  id uuid primary key default public.generaruuid7(),
+  nombre text not null check (length(btrim(nombre)) between 1 and 180),
+  descripcion text not null default '' check (length(descripcion) <= 2000),
+  "fechaCreacion" timestamptz not null default now(),
+  "fechaActualizacion" timestamptz not null default now()
+);
+
+create table public."ElementosKitsDisenosPlantillas" (
+  id uuid primary key default public.generaruuid7(),
+  "kitId" uuid not null references public."KitsDisenosPlantillas"(id) on delete cascade,
+  "disenoPlantillaId" uuid not null references public."DisenosPlantillas"(id) on delete restrict,
+  orden integer not null check (orden between 0 and 99),
+  unique ("kitId", "disenoPlantillaId"),
+  unique ("kitId", orden)
+);
+create index "KitsDisenosPlantillas_actualizacion_idx"
+  on public."KitsDisenosPlantillas" ("fechaActualizacion" desc, id);
+create index "ElementosKitsDisenosPlantillas_plantilla_idx"
+  on public."ElementosKitsDisenosPlantillas" ("disenoPlantillaId");
+
+alter table public."KitsDisenosPlantillas" enable row level security;
+alter table public."ElementosKitsDisenosPlantillas" enable row level security;
+create policy "Lectura catalogo kits plantillas MVP" on public."KitsDisenosPlantillas"
+  for select to anon, authenticated using (true);
+create policy "Lectura elementos kits plantillas MVP" on public."ElementosKitsDisenosPlantillas"
+  for select to anon, authenticated using (true);
+revoke all on public."KitsDisenosPlantillas", public."ElementosKitsDisenosPlantillas" from public, anon, authenticated;
+grant select on public."KitsDisenosPlantillas", public."ElementosKitsDisenosPlantillas" to anon, authenticated;
+
+-- No direct client DML: a kit always has 2–100 distinct, active templates.
+-- Lock the kit before replacing its members to serialize concurrent edits.
+create function public."guardarKitDisenosPlantillas"(
+  p_id uuid, p_nombre text, p_descripcion text, p_plantillas uuid[]
+) returns jsonb
+language plpgsql security definer set search_path = pg_catalog
+as $$
+declare
+  v_kit public."KitsDisenosPlantillas"%rowtype;
+  v_elementos jsonb;
+begin
+  if p_nombre is null or length(btrim(p_nombre)) not between 1 and 180 then
+    raise exception 'Escribe un nombre para el kit de hasta 180 caracteres.';
+  end if;
+  if p_descripcion is null or length(btrim(p_descripcion)) > 2000 then
+    raise exception 'La descripción admite hasta 2000 caracteres.';
+  end if;
+  if p_plantillas is null or cardinality(p_plantillas) not between 2 and 100
+    or array_ndims(p_plantillas) <> 1 then
+    raise exception 'Selecciona entre 2 y 100 plantillas para el kit.';
+  end if;
+  if exists (select 1 from unnest(p_plantillas) id where id is null)
+    or (select count(distinct id) from unnest(p_plantillas) id) <> cardinality(p_plantillas) then
+    raise exception 'No puedes repetir una plantilla dentro del kit.';
+  end if;
+
+  if p_id is not null then
+    select * into v_kit from public."KitsDisenosPlantillas" where id = p_id for update;
+    if not found then raise exception 'El kit no existe o fue eliminado.'; end if;
+  end if;
+  -- Prevent a template from being deleted/deactivated while it is being linked.
+  perform id from public."DisenosPlantillas"
+    where id = any(p_plantillas) and estado = 'ACTIVE' order by id for share;
+  if (select count(*) from public."DisenosPlantillas"
+    where id = any(p_plantillas) and estado = 'ACTIVE') <> cardinality(p_plantillas) then
+    raise exception 'Una plantilla ya no está disponible. Actualiza el catálogo y revisa la selección.';
+  end if;
+
+  if p_id is null then
+    insert into public."KitsDisenosPlantillas" (nombre, descripcion)
+      values (btrim(p_nombre), btrim(p_descripcion)) returning * into v_kit;
+  else
+    update public."KitsDisenosPlantillas" set nombre = btrim(p_nombre),
+      descripcion = btrim(p_descripcion), "fechaActualizacion" = clock_timestamp()
+      where id = p_id returning * into v_kit;
+    delete from public."ElementosKitsDisenosPlantillas" where "kitId" = v_kit.id;
+  end if;
+  insert into public."ElementosKitsDisenosPlantillas" ("kitId", "disenoPlantillaId", orden)
+    select v_kit.id, id, (position - 1)::integer
+    from unnest(p_plantillas) with ordinality as items(id, position);
+  select jsonb_agg(jsonb_build_object('disenoPlantillaId', "disenoPlantillaId", 'orden', orden) order by orden)
+    into v_elementos from public."ElementosKitsDisenosPlantillas" where "kitId" = v_kit.id;
+  return to_jsonb(v_kit) || jsonb_build_object('elementos', v_elementos);
+end;
+$$;
+revoke all on function public."guardarKitDisenosPlantillas"(uuid, text, text, uuid[]) from public;
+grant execute on function public."guardarKitDisenosPlantillas"(uuid, text, text, uuid[]) to anon, authenticated;
+
+
+-- ============================================================================
+-- Consolidated from 20261213130000_table_tents_and_linked_qr.sql
+-- ============================================================================
+
+-- Requires 20261213120000_design_template_kits.sql. No artwork is seeded.
+-- Admin template-kit configuration remains public by explicit MVP decision.
+alter table public."ElementosKitsDisenosPlantillas" add column "qrDestinoPlantillaId" uuid;
+alter table public."ElementosKitsDisenosPlantillas" add constraint "KitQR_destino_del_mismo_kit"
+  foreign key ("kitId", "qrDestinoPlantillaId")
+  references public."ElementosKitsDisenosPlantillas" ("kitId", "disenoPlantillaId")
+  deferrable initially deferred;
+alter table public."ElementosKitsDisenosPlantillas" add check ("qrDestinoPlantillaId" is distinct from "disenoPlantillaId");
+alter table public."KitsDisenos"
+  add column "kitDisenoPlantillaId" uuid references public."KitsDisenosPlantillas"(id) on delete set null,
+  add column "origenSnapshot" jsonb,
+  add column "solicitudId" uuid;
+create unique index "KitsDisenos_solicitud_unique" on public."KitsDisenos" ("negocioId", "solicitudId") where "solicitudId" is not null;
+alter table public."ElementosKitsDisenos" add column "elementoKitPlantillaId" uuid
+  references public."ElementosKitsDisenosPlantillas"(id) on delete set null;
+alter table public."Disenos" add column "solicitudPlantillaId" uuid;
+create unique index "Disenos_solicitud_plantilla_unique" on public."Disenos" ("negocioId","solicitudPlantillaId")
+  where "solicitudPlantillaId" is not null;
+
+create function public."crearDisenoDesdePlantillaConSolicitud"(p_negocio_id uuid,p_plantilla_id uuid,p_solicitud_id uuid)
+returns public."Disenos" language plpgsql security definer set search_path = pg_catalog as $$
+declare creado public."Disenos"%rowtype;
+begin
+  if not public.puedeaccedernegocio(p_negocio_id) then raise exception 'No tienes acceso a este negocio.'; end if;
+  if p_solicitud_id is null then raise exception 'Falta el identificador de solicitud.'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('diseno:' || p_negocio_id::text || p_solicitud_id::text,0));
+  select * into creado from public."Disenos" where "negocioId" = p_negocio_id and "solicitudPlantillaId" = p_solicitud_id;
+  if found then
+    if creado."disenoPlantillaId" <> p_plantilla_id or creado.estado = 'DELETED' then raise exception 'La solicitud ya pertenece a otro diseño.'; end if;
+    return creado;
+  end if;
+  creado := public."crearDisenoDesdePlantilla"(p_negocio_id,p_plantilla_id);
+  update public."Disenos" set "solicitudPlantillaId" = p_solicitud_id where id = creado.id returning * into creado;
+  return creado;
+end;
+$$;
+revoke all on function public."crearDisenoDesdePlantillaConSolicitud"(uuid,uuid,uuid) from public, anon;
+grant execute on function public."crearDisenoDesdePlantillaConSolicitud"(uuid,uuid,uuid) to authenticated;
+
+create table public."DisenosCodigosQR" (
+  id uuid primary key default public.generaruuid7(),
+  "disenoId" uuid not null unique references public."Disenos"(id) on delete cascade,
+  "destinoDisenoId" uuid not null references public."Disenos"(id) on delete restrict,
+  "bloqueadoPorKit" boolean not null default false,
+  "kitId" uuid references public."KitsDisenos"(id) on delete set null,
+  "fechaCreacion" timestamptz not null default now(),
+  "fechaActualizacion" timestamptz not null default now(),
+  check ("disenoId" <> "destinoDisenoId")
+);
+create index "DisenosCodigosQR_destino_idx" on public."DisenosCodigosQR" ("destinoDisenoId");
+alter table public."DisenosCodigosQR" enable row level security;
+revoke all on public."DisenosCodigosQR" from public, anon, authenticated;
+grant select on public."DisenosCodigosQR" to authenticated, anon;
+create policy "QR del negocio" on public."DisenosCodigosQR" for select to authenticated using (
+  exists (select 1 from public."Disenos" d where d.id = "disenoId" and public.puedeaccedernegocio(d."negocioId"))
+);
+create policy "QR de un diseno publico" on public."DisenosCodigosQR" for select to anon using (
+  exists (select 1 from public."Disenos" d where d.id = "disenoId" and d.estado = 'ACTIVE' and d.modalidad in ('DIGITAL','BOTH'))
+);
+
+-- Visible QR slots, including legacy image bindings. No execution of document data.
+create function public."capasQRDiseno"(p jsonb) returns table(id text)
+language sql immutable set search_path = pg_catalog as $$
+  with recursive capas(capa, visible) as (
+    select value, coalesce(value->>'visible','true') <> 'false'
+    from jsonb_array_elements(coalesce(p->'layers','[]'::jsonb))
+    union all
+    select child.value, parent.visible and coalesce(child.value->>'visible','true') <> 'false'
+    from capas parent cross join lateral jsonb_array_elements(
+      coalesce(parent.capa->'children',parent.capa->'layers',parent.capa#>'{itemTemplate,layers}','[]'::jsonb)
+    ) child
+  )
+  select capa->>'id' from capas where visible and
+    ((capa->>'type' = 'qrCode' and coalesce(capa->>'src','{{design.qrCode}}') ~ '^\{\{\s*design\.qrCode\s*\}\}$')
+      or (capa->>'type' = 'image' and capa->>'src' ~ '^\{\{\s*design\.qrCode\s*\}\}$'));
+$$;
+
+create function public."guardarQRDiseno"(p_negocio_id uuid, p_diseno_id uuid, p_destino_id uuid)
+returns uuid language plpgsql security definer set search_path = pg_catalog as $$
+declare origen public."Disenos"%rowtype; destino public."Disenos"%rowtype;
+begin
+  if not public.puedeaccedernegocio(p_negocio_id) then raise exception 'No tienes acceso a este negocio.'; end if;
+  select * into origen from public."Disenos" where id = p_diseno_id and "negocioId" = p_negocio_id and estado <> 'DELETED' for update;
+  if not found then raise exception 'El diseño no está disponible.'; end if;
+  if exists (select 1 from public."DisenosCodigosQR" where "disenoId" = p_diseno_id and "bloqueadoPorKit") then
+    raise exception 'El QR está vinculado al diseño digital de su kit y no se puede cambiar.';
+  end if;
+  if not exists (select 1 from public."capasQRDiseno"(origen.documento)) then raise exception 'El diseño no tiene una capa QR visible.'; end if;
+  select * into destino from public."Disenos" where id = p_destino_id and "negocioId" = p_negocio_id
+    and id <> p_diseno_id and estado = 'ACTIVE' and modalidad in ('DIGITAL','BOTH') for share;
+  if not found then raise exception 'Selecciona un diseño digital público de tu negocio.'; end if;
+  insert into public."DisenosCodigosQR" ("disenoId","destinoDisenoId") values (p_diseno_id,p_destino_id)
+    on conflict ("disenoId") do update set "destinoDisenoId" = excluded."destinoDisenoId", "fechaActualizacion" = clock_timestamp();
+  return p_diseno_id;
+end;
+$$;
+revoke all on function public."guardarQRDiseno"(uuid,uuid,uuid) from public, anon;
+grant execute on function public."guardarQRDiseno"(uuid,uuid,uuid) to authenticated;
+
+create function public."protegerVinculosQRDiseno"() returns trigger
+language plpgsql security definer set search_path = pg_catalog as $$
+begin
+  if new."negocioId" <> old."negocioId" and exists (
+    select 1 from public."DisenosCodigosQR" where "disenoId" = old.id or "destinoDisenoId" = old.id
+  ) then raise exception 'No puedes trasladar un diseño con QR a otro negocio.'; end if;
+  if (new.estado = 'DELETED' or new."codigoPublico" <> old."codigoPublico") and exists (
+    select 1 from public."DisenosCodigosQR" where "destinoDisenoId" = old.id
+  ) then raise exception 'Hay códigos QR vinculados a este diseño. No puedes eliminarlo ni cambiar su enlace público.'; end if;
+  if new.documento is distinct from old.documento and exists (
+    select 1 from public."DisenosCodigosQR" where "disenoId" = old.id and "bloqueadoPorKit"
+  ) and exists (
+    select id from public."capasQRDiseno"(old.documento)
+    except select id from public."capasQRDiseno"(new.documento)
+  ) then raise exception 'El QR obligatorio del kit debe permanecer visible y vinculado.'; end if;
+  return new;
+end;
+$$;
+revoke all on function public."protegerVinculosQRDiseno"() from public, anon, authenticated;
+create trigger "ProtegerVinculosQR" before update on public."Disenos"
+  for each row execute function public."protegerVinculosQRDiseno"();
+
+-- New endpoint keeps the four-argument MVP endpoint compatible.
+create function public."guardarKitDisenosPlantillasConQR"(
+  p_id uuid, p_nombre text, p_descripcion text, p_plantillas uuid[], p_qr_destinos jsonb
+) returns jsonb language plpgsql security definer set search_path = pg_catalog as $$
+declare resultado jsonb; entrada record; origen public."DisenosPlantillas"%rowtype; destino public."DisenosPlantillas"%rowtype;
+begin
+  if jsonb_typeof(p_qr_destinos) is distinct from 'object' then raise exception 'Las reglas QR del kit no son válidas.'; end if;
+  resultado := public."guardarKitDisenosPlantillas"(p_id,p_nombre,p_descripcion,p_plantillas);
+  for entrada in select key,value from jsonb_each_text(p_qr_destinos) loop
+    if not (entrada.key::uuid = any(p_plantillas)) or not (entrada.value::uuid = any(p_plantillas))
+      or entrada.key::uuid = entrada.value::uuid then raise exception 'El QR debe apuntar a otro elemento del mismo kit.'; end if;
+    select * into origen from public."DisenosPlantillas" where id = entrada.key::uuid;
+    select * into destino from public."DisenosPlantillas" where id = entrada.value::uuid;
+    if not exists (select 1 from public."capasQRDiseno"(origen.documento)) then raise exception 'La plantilla de origen no tiene una capa QR visible.'; end if;
+    if destino.modalidad not in ('DIGITAL','BOTH') then raise exception 'El destino del QR debe ser una plantilla digital.'; end if;
+    update public."ElementosKitsDisenosPlantillas" set "qrDestinoPlantillaId" = destino.id
+      where "kitId" = (resultado->>'id')::uuid and "disenoPlantillaId" = origen.id;
+  end loop;
+  return (resultado - 'elementos') || jsonb_build_object('elementos', (
+    select jsonb_agg(jsonb_build_object('disenoPlantillaId',"disenoPlantillaId",'orden',orden,'qrDestinoPlantillaId',"qrDestinoPlantillaId") order by orden)
+    from public."ElementosKitsDisenosPlantillas" where "kitId" = (resultado->>'id')::uuid
+  ));
+end;
+$$;
+revoke all on function public."guardarKitDisenosPlantillasConQR"(uuid,text,text,uuid[],jsonb) from public;
+grant execute on function public."guardarKitDisenosPlantillasConQR"(uuid,text,text,uuid[],jsonb) to anon, authenticated;
+
+create function public."obtenerKitsPlantillasDisponibles"() returns jsonb
+language sql stable security definer set search_path = pg_catalog as $$
+  select coalesce(jsonb_agg(item order by item->>'fechaActualizacion' desc),'[]'::jsonb) from (
+    select to_jsonb(k) || jsonb_build_object('elementos', (
+      select jsonb_agg(jsonb_build_object('disenoPlantillaId',e."disenoPlantillaId",'orden',e.orden,'qrDestinoPlantillaId',e."qrDestinoPlantillaId") order by e.orden)
+      from public."ElementosKitsDisenosPlantillas" e where e."kitId" = k.id
+    )) item from public."KitsDisenosPlantillas" k
+    where (select count(*) from public."ElementosKitsDisenosPlantillas" where "kitId" = k.id) >= 2
+    and not exists (
+      select 1 from public."ElementosKitsDisenosPlantillas" e join public."DisenosPlantillas" p on p.id = e."disenoPlantillaId"
+      left join public."DisenosPlantillas" destino on destino.id = e."qrDestinoPlantillaId"
+      where e."kitId" = k.id and (p.estado <> 'ACTIVE' or not p.publicada or p."documentoVistaPrevia" is null
+        or (e."qrDestinoPlantillaId" is not null and
+          (not exists (select 1 from public."capasQRDiseno"(p."documentoVistaPrevia"->'templateDocument'))
+            or coalesce(destino."documentoVistaPrevia"#>>'{configuration,modality}','') not in ('DIGITAL','BOTH'))))
+    )
+  ) disponibles;
+$$;
+revoke all on function public."obtenerKitsPlantillasDisponibles"() from public, anon;
+grant execute on function public."obtenerKitsPlantillasDisponibles"() to authenticated;
+
+create function public."crearKitDisenosDesdePlantilla"(p_negocio_id uuid, p_kit_plantilla_id uuid, p_solicitud_id uuid)
+returns uuid language plpgsql security definer set search_path = pg_catalog as $$
+declare plantilla public."KitsDisenosPlantillas"%rowtype; elemento record; creado public."Disenos"%rowtype;
+  kit_id uuid; mapa jsonb := '{}'::jsonb; snapshot jsonb;
+begin
+  if not public.puedeaccedernegocio(p_negocio_id) then raise exception 'No tienes acceso a este negocio.'; end if;
+  if p_solicitud_id is null then raise exception 'Falta el identificador de solicitud del kit.'; end if;
+  perform pg_advisory_xact_lock(hashtextextended(p_negocio_id::text || p_solicitud_id::text,0));
+  select id into kit_id from public."KitsDisenos" where "negocioId" = p_negocio_id and "solicitudId" = p_solicitud_id;
+  if found then
+    if not exists (select 1 from public."KitsDisenos" where id = kit_id and "kitDisenoPlantillaId" = p_kit_plantilla_id) then
+      raise exception 'La solicitud ya pertenece a otro kit.';
+    end if;
+    return kit_id;
+  end if;
+  select * into plantilla from public."KitsDisenosPlantillas" where id = p_kit_plantilla_id for update;
+  if not found then raise exception 'El kit de plantillas no existe.'; end if;
+  if not exists (select 1 from jsonb_array_elements(public."obtenerKitsPlantillasDisponibles"()) k where k->>'id' = plantilla.id::text) then
+    raise exception 'Publica todas las plantillas y revisa las reglas QR antes de crear el kit.';
+  end if;
+  -- Freeze the source metadata/rules; edits to the catalog never unlock existing QRs.
+  select jsonb_agg(to_jsonb(e) order by e.orden) into snapshot from public."ElementosKitsDisenosPlantillas" e where e."kitId" = plantilla.id;
+  insert into public."KitsDisenos" ("negocioId",nombre,descripcion,estado,"kitDisenoPlantillaId","origenSnapshot","solicitudId")
+    values (p_negocio_id,plantilla.nombre,plantilla.descripcion,'ACTIVE',plantilla.id,
+      to_jsonb(plantilla) || jsonb_build_object('elementos',snapshot),p_solicitud_id) returning id into kit_id;
+  for elemento in select * from public."ElementosKitsDisenosPlantillas" where "kitId" = plantilla.id order by orden loop
+    creado := public."crearDisenoDesdePlantilla"(p_negocio_id,elemento."disenoPlantillaId");
+    mapa := mapa || jsonb_build_object(elemento."disenoPlantillaId"::text,creado.id);
+    insert into public."ElementosKitsDisenos" ("kitId","disenoId",orden,"elementoKitPlantillaId")
+      values (kit_id,creado.id,elemento.orden,elemento.id);
+  end loop;
+  for elemento in select * from public."ElementosKitsDisenosPlantillas" where "kitId" = plantilla.id and "qrDestinoPlantillaId" is not null loop
+    if not exists (select 1 from public."Disenos" where id = (mapa->>elemento."qrDestinoPlantillaId"::text)::uuid
+      and estado = 'ACTIVE' and modalidad in ('DIGITAL','BOTH')) then raise exception 'El destino publicado del QR no es digital.'; end if;
+    if not exists (select 1 from public."Disenos" d cross join lateral public."capasQRDiseno"(d.documento) q
+      where d.id = (mapa->>elemento."disenoPlantillaId"::text)::uuid) then raise exception 'Publica la capa QR del hablador antes de crear el kit.'; end if;
+    insert into public."DisenosCodigosQR" ("disenoId","destinoDisenoId","bloqueadoPorKit","kitId")
+      values ((mapa->>elemento."disenoPlantillaId"::text)::uuid,(mapa->>elemento."qrDestinoPlantillaId"::text)::uuid,true,kit_id);
+  end loop;
+  return kit_id;
+end;
+$$;
+revoke all on function public."crearKitDisenosDesdePlantilla"(uuid,uuid,uuid) from public, anon;
+grant execute on function public."crearKitDisenosDesdePlantilla"(uuid,uuid,uuid) to authenticated;
+
+-- Preserve the previous validator, including its OID/dependent constraints, and
+-- validate TABLE_TENT before delegating all existing configuration checks.
+do $migration$
+declare definition text;
+begin
+  definition := pg_get_functiondef('public."validarConfiguracionExportacionPlantilla"(jsonb)'::regprocedure);
+  definition := replace(definition, 'public."validarConfiguracionExportacionPlantilla"(', 'public."validarConfiguracionExportacionBaseV1"(');
+  execute definition;
+end;
+$migration$;
+revoke all on function public."validarConfiguracionExportacionBaseV1"(jsonb) from public;
+grant execute on function public."validarConfiguracionExportacionBaseV1"(jsonb) to anon, authenticated;
+create or replace function public."validarConfiguracionExportacionPlantilla"(p jsonb) returns boolean
+language plpgsql immutable set search_path = pg_catalog as $$
+declare tent jsonb; field jsonb; key text; normalized jsonb; layouts jsonb;
+begin
+  normalized := p;
+  if p#>'{print,layouts}' ? 'TABLE_TENT' or p#>'{print,tableTent}' is not null then
+    tent := p#>'{print,tableTent}';
+    if jsonb_typeof(tent) is distinct from 'object'
+      or not (p#>'{print,shapes}' ? 'RECTANGLE') or not (p#>'{print,orientations}' ? 'ORIGINAL')
+      or coalesce(tent->>'foldMarks','') not in ('OFF','OPTIONAL','REQUIRED') then return false; end if;
+    foreach key in array array['base','glueTab'] loop
+      field := tent->key;
+      if jsonb_typeof(field) is distinct from 'object'
+        or jsonb_typeof(field->'min') is distinct from 'number' or jsonb_typeof(field->'max') is distinct from 'number'
+        or jsonb_typeof(field->'value') is distinct from 'number' or jsonb_typeof(field->'allowCustom') is distinct from 'boolean'
+        or (field->>'min')::numeric < 1 or (field->>'max')::numeric > 500
+        or (field->>'value')::numeric not between (field->>'min')::numeric and (field->>'max')::numeric then return false; end if;
+    end loop;
+    if not public."validarListaExportacion"(p#>'{print,layouts}','["SINGLE_PAGE","REPEATED_GRID","PAGINATED","TABLE_TENT"]') then return false; end if;
+    select jsonb_agg(distinct case when value = '"TABLE_TENT"'::jsonb then '"SINGLE_PAGE"'::jsonb else value end)
+      into layouts from jsonb_array_elements(p#>'{print,layouts}');
+    normalized := jsonb_set(p,'{print,layouts}',layouts);
+  end if;
+  return public."validarConfiguracionExportacionBaseV1"(normalized);
+exception when others then return false;
+end;
+$$;
+
+
+-- ============================================================================
+-- Consolidated from 20261214180000_design_category_settings.sql
+-- ============================================================================
+
+-- Business editor controls belong to the category, never the template editor.
+create table public."DisenosCategoriasConfiguraciones" (
+  id uuid primary key default public.generaruuid7(),
+  "categoriaId" uuid not null references public."CategoriasDisenos"(id) on delete cascade,
+  configuracion text not null check (configuracion in ('PAYMENT_METHODS', 'ORDER_REQUESTS', 'EXCHANGE_RATE')),
+  orden smallint not null default 0 check (orden >= 0),
+  "fechaCreacion" timestamptz not null default now(),
+  unique ("categoriaId", configuracion)
+);
+
+alter table public."DisenosCategoriasConfiguraciones" enable row level security;
+revoke all on public."DisenosCategoriasConfiguraciones" from public, anon, authenticated;
+grant select on public."DisenosCategoriasConfiguraciones" to authenticated;
+grant all on public."DisenosCategoriasConfiguraciones" to service_role;
+create policy "Leer configuraciones de categorias activas"
+  on public."DisenosCategoriasConfiguraciones" for select to authenticated using (
+    exists (select 1 from public."CategoriasDisenos" c where c.id = "categoriaId" and c.estado = 'ACTIVE')
+  );
+
+insert into public."DisenosCategoriasConfiguraciones" ("categoriaId", configuracion, orden)
+select c.id, s.configuracion, s.orden
+from public."CategoriasDisenos" c
+cross join (values ('PAYMENT_METHODS', 0), ('ORDER_REQUESTS', 1), ('EXCHANGE_RATE', 2)) s(configuracion, orden)
+where c.slug = 'menus';
+
+comment on table public."DisenosCategoriasConfiguraciones" is
+  'Controles del editor de negocio habilitados por categoría. Solo administración escribe; sin UI en AdminEditor.';
+notify pgrst, 'reload schema';
+
+
+-- ============================================================================
+-- Consolidated from 20261214200000_business_live_slugs.sql
+-- ============================================================================
+
+-- Live app: stable public identifiers. Do not regenerate on rename.
+alter table public."Negocios" add column slug text;
+
+create function public."asignarSlugNegocio"() returns trigger
+language plpgsql security definer set search_path = pg_catalog
+as $$
+declare
+  base text;
+  candidate text;
+  suffix integer := 1;
+begin
+  if TG_OP = 'UPDATE' and OLD.slug is not null then
+    NEW.slug := OLD.slug;
+    return NEW;
+  end if;
+  base := left(regexp_replace(
+    lower(translate(coalesce(NEW.nombre, ''),
+      'áàäâãåéèëêíìïîóòöôõúùüûñçýÿÁÀÄÂÃÅÉÈËÊÍÌÏÎÓÒÖÔÕÚÙÜÛÑÇÝŸ',
+      'aaaaaaeeeeiiiiooooouuuuncyyaaaaaaeeeeiiiiooooouuuuncyy')),
+    '[^a-z0-9]', '', 'g'), 48);
+  if base = '' then base := 'negocio'; end if;
+  -- One lock also covers collisions between e.g. "Cris papas02" and the
+  -- second "Cris papas". The unique constraint is the final safeguard.
+  perform pg_advisory_xact_lock(14122026, 5174);
+  candidate := base;
+  while exists (select 1 from public."Negocios" n where n.slug = candidate and n.id <> NEW.id) loop
+    suffix := suffix + 1;
+    candidate := base || case when suffix < 10 then '0' else '' end || suffix::text;
+  end loop;
+  NEW.slug := candidate;
+  return NEW;
+end;
+$$;
+revoke all on function public."asignarSlugNegocio"() from public, anon, authenticated;
+
+create trigger "Negocios_asignar_slug" before insert or update on public."Negocios"
+for each row execute function public."asignarSlugNegocio"();
+
+-- Deterministic backfill, including businesses without any public design.
+do $$
+declare business record;
+begin
+  for business in select id from public."Negocios" order by "fechaRegistro", id loop
+    update public."Negocios" set slug = null where id = business.id;
+  end loop;
+end;
+$$;
+
+alter table public."Negocios"
+  alter column slug set not null,
+  add constraint "Negocios_slug_format" check (slug ~ '^[a-z0-9]+$'),
+  add constraint "Negocios_slug_key" unique (slug);
+
+comment on column public."Negocios".slug is
+  'Stable lowercase alphanumeric public slug; duplicate names receive 02, 03, ...';
+notify pgrst, 'reload schema';
+
+
+-- ============================================================================
+-- Consolidated from 20261214210000_public_design_visit_sources.sql
+-- ============================================================================
+
+-- Preserve historical totals: their delivery source cannot be reconstructed.
+alter table public."EstadisticasDisenos"
+  add column "visualizacionesApp" bigint not null default 0 check ("visualizacionesApp" >= 0),
+  add column "visualizacionesQR" bigint not null default 0 check ("visualizacionesQR" >= 0),
+  add column "visualizacionesDirectas" bigint not null default 0 check ("visualizacionesDirectas" >= 0);
+
+alter table public."EventosDisenos"
+  add column origen text not null default 'UNKNOWN'
+    check (origen in ('APP', 'QR', 'DIRECT', 'UNKNOWN'));
+alter table public."EventosDisenos" alter column origen set default 'DIRECT';
+
+-- Clients append events under the existing public-design INSERT policy.
+-- Aggregates are derived server-side, never read/modified/written by visitors.
+create function public."acumularEventoDiseno"() returns trigger
+language plpgsql security definer set search_path = pg_catalog
+as $$
+begin
+  insert into public."EstadisticasDisenos" as stats (
+    "disenoId", "visualizacionesTotal", "visitantesUnicos", "clicsTotal",
+    "compartidosTotal", "descargasTotal", "visualizacionesApp", "visualizacionesQR",
+    "visualizacionesDirectas", "ultimaVisualizacion", "fechaActualizacion"
+  ) values (
+    NEW."disenoId",
+    case when NEW.tipo = 'VIEW' then 1 else 0 end,
+    case when NEW.tipo = 'VIEW' then 1 else 0 end,
+    case when NEW.tipo = 'CTA_CLICK' then 1 else 0 end,
+    case when NEW.tipo = 'SHARE' then 1 else 0 end,
+    case when NEW.tipo = 'DOWNLOAD' then 1 else 0 end,
+    case when NEW.tipo = 'VIEW' and NEW.origen = 'APP' then 1 else 0 end,
+    case when NEW.tipo = 'VIEW' and NEW.origen = 'QR' then 1 else 0 end,
+    case when NEW.tipo = 'VIEW' and NEW.origen = 'DIRECT' then 1 else 0 end,
+    case when NEW.tipo = 'VIEW' then NEW."fechaCreacion" else null end,
+    statement_timestamp()
+  )
+  on conflict ("disenoId") do update set
+    "visualizacionesTotal" = stats."visualizacionesTotal" + excluded."visualizacionesTotal",
+    "visitantesUnicos" = stats."visitantesUnicos" + excluded."visitantesUnicos",
+    "clicsTotal" = stats."clicsTotal" + excluded."clicsTotal",
+    "compartidosTotal" = stats."compartidosTotal" + excluded."compartidosTotal",
+    "descargasTotal" = stats."descargasTotal" + excluded."descargasTotal",
+    "visualizacionesApp" = stats."visualizacionesApp" + excluded."visualizacionesApp",
+    "visualizacionesQR" = stats."visualizacionesQR" + excluded."visualizacionesQR",
+    "visualizacionesDirectas" = stats."visualizacionesDirectas" + excluded."visualizacionesDirectas",
+    "ultimaVisualizacion" = greatest(stats."ultimaVisualizacion", excluded."ultimaVisualizacion"),
+    "fechaActualizacion" = excluded."fechaActualizacion";
+  return NEW;
+end;
+$$;
+revoke all on function public."acumularEventoDiseno"() from public, anon, authenticated;
+create trigger "EventosDisenos_acumular" after insert on public."EventosDisenos"
+for each row execute function public."acumularEventoDiseno"();
+
+revoke update on public."EstadisticasDisenos" from anon, authenticated;
+
+comment on column public."EventosDisenos".origen is
+  'APP: shared=app (legacy true); QR: shared=qr; DIRECT: no recognized source; UNKNOWN: historical.';
+comment on column public."EstadisticasDisenos"."visualizacionesApp" is
+  'Views received through app-shared/copied links since source tracking started.';
+comment on column public."EstadisticasDisenos"."visualizacionesQR" is
+  'Views received through QR-tagged links, not verified physical scans.';
+comment on column public."EstadisticasDisenos"."visualizacionesDirectas" is
+  'Views without a recognized source since source tracking started.';
+notify pgrst, 'reload schema';
+
+
+-- ============================================================================
+-- Consolidated from 20261214220000_flat_artwork_print.sql
+-- ============================================================================
+
+-- Extend the existing JSON capability contract. No tables/columns per product.
+-- Keep the existing validator and its dependent constraints/RLS intact.
+do $migration$
+declare definition text;
+begin
+  definition := pg_get_functiondef('public."validarConfiguracionExportacionPlantilla"(jsonb)'::regprocedure);
+  definition := replace(definition, 'public."validarConfiguracionExportacionPlantilla"(', 'public."validarConfiguracionExportacionBaseV2"(');
+  execute definition;
+end;
+$migration$;
+revoke all on function public."validarConfiguracionExportacionBaseV2"(jsonb) from public;
+grant execute on function public."validarConfiguracionExportacionBaseV2"(jsonb) to anon, authenticated;
+
+create or replace function public."validarConfiguracionExportacionPlantilla"(p jsonb) returns boolean
+language plpgsql immutable set search_path = pg_catalog as $$
+declare flat jsonb; size jsonb;
+begin
+  if not coalesce(public."validarConfiguracionExportacionBaseV2"(p),false) then return false; end if;
+  if coalesce(p->'print' ? 'flatArtwork',false) then
+    flat := p#>'{print,flatArtwork}';
+    if jsonb_typeof(flat) is distinct from 'object'
+      or jsonb_typeof(flat->'cornerRadiusMm') is distinct from 'number'
+      or (flat->>'cornerRadiusMm')::numeric not between 0 and 100
+      or jsonb_typeof(flat->'allowRotation90') is distinct from 'boolean'
+      or not coalesce(public."validarListaExportacion"(flat->'finishes','["KISS_CUT","DIE_CUT"]'),false)
+      or (p->'print' ? 'tableTent')
+      or not coalesce(public."validarListaExportacion"(p#>'{print,layouts}','["SINGLE_PAGE","REPEATED_GRID"]'),false)
+      or p#>'{print,orientations}' is distinct from '["ORIGINAL"]'::jsonb then return false; end if;
+    for size in select value from jsonb_array_elements(p#>'{print,sizes,presets}') loop
+      if p#>'{print,shapes}' ? 'ROUNDED'
+        and (flat->>'cornerRadiusMm')::numeric > least((size->>'width')::numeric,(size->>'height')::numeric)/2 then return false; end if;
+    end loop;
+  end if;
+  return true;
+exception when others then return false;
+end;
+$$;
+revoke all on function public."validarConfiguracionExportacionPlantilla"(jsonb) from public;
+grant execute on function public."validarConfiguracionExportacionPlantilla"(jsonb) to anon, authenticated;
+
+
+-- ============================================================================
+-- Consolidated from 20261215100000_qr_redirect_history.sql
+-- ============================================================================
+
+-- Stable business serials, versioned QR destinations and public /q/{code}.
+-- Existing table-tent bindings keep their target and receive a generated code.
+alter table public."Negocios" add column "codigoNegocio" text;
+create sequence public."Negocios_codigoNegocio_seq";
+with numbered as (
+  select id, row_number() over (order by "fechaRegistro", id)::text as serial
+  from public."Negocios"
+)
+update public."Negocios" n set "codigoNegocio" = case when length(serial) < 2 then '0' || serial else serial end
+from numbered where n.id = numbered.id;
+select setval('public."Negocios_codigoNegocio_seq"', greatest((select count(*) from public."Negocios"), 1),
+  (select count(*) > 0 from public."Negocios"));
+alter table public."Negocios" alter column "codigoNegocio" set not null,
+  add constraint "Negocios_codigoNegocio_key" unique ("codigoNegocio"),
+  add constraint "Negocios_codigoNegocio_format" check ("codigoNegocio" ~ '^[0-9]{2,}$');
+
+create function public."asignarCodigoNegocio"() returns trigger
+language plpgsql security definer set search_path = pg_catalog as $$
+declare serial text;
+begin
+  if TG_OP = 'UPDATE' then
+    new."codigoNegocio" := old."codigoNegocio";
+  else
+    serial := nextval('public."Negocios_codigoNegocio_seq"')::text;
+    new."codigoNegocio" := case when length(serial) < 2 then '0' || serial else serial end;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public."asignarCodigoNegocio"() from public, anon, authenticated;
+revoke all on sequence public."Negocios_codigoNegocio_seq" from public, anon, authenticated;
+create trigger "Negocios_asignar_codigo" before insert or update on public."Negocios"
+for each row execute function public."asignarCodigoNegocio"();
+
+alter table public."DisenosCodigosQR"
+  drop constraint "DisenosCodigosQR_disenoId_key",
+  drop constraint "DisenosCodigosQR_check",
+  alter column "destinoDisenoId" drop not null,
+  add column "negocioId" uuid references public."Negocios"(id) on delete restrict,
+  add column estado text not null default 'ACTIVE' check (estado in ('ACTIVE','DELETED')),
+  add column "codigoQr" text,
+  add column "enlaceRedireccion" text;
+
+create function public."generarCodigoQR"(p_negocio_id uuid) returns text
+language plpgsql security definer set search_path = pg_catalog as $$
+declare serial text; instant timestamptz := clock_timestamp(); candidate text;
+begin
+  -- Same-business writes are serialized, including concurrent kit creation.
+  perform pg_advisory_xact_lock(hashtextextended('qr-code:' || p_negocio_id::text, 0));
+  select "codigoNegocio" into strict serial from public."Negocios" where id = p_negocio_id;
+  loop
+    candidate := to_char(instant at time zone 'UTC', 'YYMMDDHH24MISS')
+      || left(to_char(instant at time zone 'UTC', 'US'), 2) || serial;
+    if not exists (select 1 from public."DisenosCodigosQR" where "codigoQr" = candidate) then return candidate; end if;
+    -- Two fractional digits are centiseconds, not full microseconds.
+    instant := instant + interval '0.01 seconds';
+  end loop;
+end;
+$$;
+revoke all on function public."generarCodigoQR"(uuid) from public, anon, authenticated;
+
+update public."DisenosCodigosQR" q set
+  "negocioId" = d."negocioId", "codigoQr" = public."generarCodigoQR"(d."negocioId"),
+  "enlaceRedireccion" = '/' || n.slug || '/' || destino."codigoPublico" || '?shared=qr',
+  "bloqueadoPorKit" = false
+from public."Disenos" d join public."Negocios" n on n.id = d."negocioId",
+  public."Disenos" destino
+where d.id = q."disenoId" and destino.id = q."destinoDisenoId";
+
+alter table public."DisenosCodigosQR"
+  alter column "negocioId" set not null,
+  alter column "codigoQr" set not null,
+  alter column "enlaceRedireccion" set not null,
+  add constraint "DisenosCodigosQR_codigoQr_key" unique ("codigoQr"),
+  add constraint "DisenosCodigosQR_codigoQr_format" check ("codigoQr" ~ '^[0-9]{16,}$');
+create unique index "DisenosCodigosQR_active_unique" on public."DisenosCodigosQR" ("disenoId") where estado = 'ACTIVE';
+create index "DisenosCodigosQR_business_history" on public."DisenosCodigosQR" ("negocioId", "disenoId", "fechaCreacion" desc);
+
+create function public."validarEnlaceQR"(p text) returns boolean
+language sql immutable set search_path = pg_catalog as $$
+  select coalesce(length(p) between 10 and 2048
+    and p ~ '^https?://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?([/?#][^[:space:]]*)?$'
+    and coalesce((substring(p from '^https?://[^/?#:]+:([0-9]{1,5})(?:[/?#]|$)'))::integer <= 65535, true)
+    and p !~ '[[:cntrl:]\\{}]'
+    and split_part(split_part(p, '://', 2), '/', 1) !~ '@', false);
+$$;
+revoke all on function public."validarEnlaceQR"(text) from public, anon, authenticated;
+
+-- Shared initializer: also handles inserts performed by the kit RPC.
+create function public."inicializarCodigoQR"() returns trigger
+language plpgsql security definer set search_path = pg_catalog as $$
+declare source_business uuid; destination_business uuid; destination_code text; business_slug text;
+begin
+  select "negocioId" into strict source_business from public."Disenos" where id = new."disenoId";
+  new."negocioId" := source_business;
+  new."bloqueadoPorKit" := false;
+  new."codigoQr" := public."generarCodigoQR"(source_business);
+  if new."destinoDisenoId" is not null then
+    select d."negocioId", d."codigoPublico", n.slug into destination_business, destination_code, business_slug
+    from public."Disenos" d join public."Negocios" n on n.id = d."negocioId" where d.id = new."destinoDisenoId"
+      and d.estado = 'ACTIVE' and d.modalidad in ('DIGITAL','BOTH');
+    if destination_business is distinct from source_business then raise exception 'El destino debe pertenecer a tu negocio.'; end if;
+    new."enlaceRedireccion" := '/' || business_slug || '/' || destination_code || '?shared=qr';
+  end if;
+  if not public."validarEnlaceQR"(new."enlaceRedireccion") then raise exception 'Escribe un enlace HTTP o HTTPS válido, sin credenciales ni espacios.'; end if;
+  return new;
+end;
+$$;
+revoke all on function public."inicializarCodigoQR"() from public, anon, authenticated;
+create trigger "DisenosCodigosQR_inicializar" before insert on public."DisenosCodigosQR"
+for each row execute function public."inicializarCodigoQR"();
+
+create function public."guardarQRDisenoConEnlace"(p_negocio_id uuid, p_diseno_id uuid, p_destino_id uuid, p_enlace text)
+returns uuid language plpgsql security definer set search_path = pg_catalog as $$
+declare origen public."Disenos"%rowtype; actual public."DisenosCodigosQR"%rowtype; nuevo_id uuid;
+begin
+  if not public.puedeaccedernegocio(p_negocio_id) then raise exception 'No tienes acceso a este negocio.'; end if;
+  select * into origen from public."Disenos" where id = p_diseno_id and "negocioId" = p_negocio_id and estado <> 'DELETED' for update;
+  if not found then raise exception 'El diseño no está disponible.'; end if;
+  if not exists (select 1 from public."capasQRDiseno"(origen.documento)) then raise exception 'El diseño no tiene una capa QR visible.'; end if;
+  if (p_destino_id is null) = (p_enlace is null) then raise exception 'Elige un diseño digital o un enlace externo.'; end if;
+  if p_destino_id is not null then
+    perform 1 from public."Disenos" where id = p_destino_id and "negocioId" = p_negocio_id
+      and id <> p_diseno_id and estado = 'ACTIVE' and modalidad in ('DIGITAL','BOTH') for share;
+    if not found then raise exception 'Selecciona un diseño digital público de tu negocio.'; end if;
+  elsif not public."validarEnlaceQR"(p_enlace) then
+    raise exception 'Escribe un enlace HTTP o HTTPS válido, sin credenciales ni espacios.';
+  end if;
+  select * into actual from public."DisenosCodigosQR" where "disenoId" = p_diseno_id and estado = 'ACTIVE';
+  -- Retrying the same destination after a lost response must not rotate the QR.
+  if found and actual."destinoDisenoId" is not distinct from p_destino_id
+    and (p_destino_id is not null or actual."enlaceRedireccion" = p_enlace) then return actual.id; end if;
+  update public."DisenosCodigosQR" set estado = 'DELETED', "fechaActualizacion" = clock_timestamp()
+    where "disenoId" = p_diseno_id and estado = 'ACTIVE';
+  insert into public."DisenosCodigosQR" ("disenoId", "destinoDisenoId", "enlaceRedireccion", "kitId")
+    values (p_diseno_id, p_destino_id, p_enlace, actual."kitId") returning id into nuevo_id;
+  return nuevo_id;
+end;
+$$;
+revoke all on function public."guardarQRDisenoConEnlace"(uuid,uuid,uuid,text) from public, anon;
+grant execute on function public."guardarQRDisenoConEnlace"(uuid,uuid,uuid,text) to authenticated;
+
+-- Standalone QR uses /q/code too. A self-target is only created if unconfigured.
+create function public."obtenerOCrearQRDiseno"(p_negocio_id uuid, p_diseno_id uuid)
+returns text language plpgsql security definer set search_path = pg_catalog as $$
+declare origen public."Disenos"%rowtype; codigo text;
+begin
+  if not public.puedeaccedernegocio(p_negocio_id) then raise exception 'No tienes acceso a este negocio.'; end if;
+  select * into origen from public."Disenos" where id = p_diseno_id and "negocioId" = p_negocio_id
+    and estado = 'ACTIVE' and modalidad in ('DIGITAL','BOTH') for update;
+  if not found then raise exception 'El diseño digital no está público.'; end if;
+  select "codigoQr" into codigo from public."DisenosCodigosQR" where "disenoId" = p_diseno_id and estado = 'ACTIVE';
+  if found then
+    if public."resolverCodigoQR"(codigo) is null then raise exception 'El destino del QR ya no está disponible. Revisa su vinculación.'; end if;
+    return codigo;
+  end if;
+  if exists (select 1 from public."capasQRDiseno"(origen.documento)) then
+    raise exception 'Configura primero la vinculación QR del diseño.';
+  end if;
+  insert into public."DisenosCodigosQR" ("disenoId","destinoDisenoId")
+    values (p_diseno_id,p_diseno_id) returning "codigoQr" into codigo;
+  return codigo;
+end;
+$$;
+revoke all on function public."obtenerOCrearQRDiseno"(uuid,uuid) from public, anon;
+grant execute on function public."obtenerOCrearQRDiseno"(uuid,uuid) to authenticated;
+
+-- Keep the previous digital-only endpoint working without the old kit lock.
+create or replace function public."guardarQRDiseno"(p_negocio_id uuid, p_diseno_id uuid, p_destino_id uuid)
+returns uuid language plpgsql security definer set search_path = pg_catalog as $$
+begin
+  perform public."guardarQRDisenoConEnlace"(p_negocio_id, p_diseno_id, p_destino_id, null);
+  return p_diseno_id;
+end;
+$$;
+
+create or replace function public."protegerVinculosQRDiseno"() returns trigger
+language plpgsql security definer set search_path = pg_catalog as $$
+begin
+  if new."negocioId" <> old."negocioId" and exists (
+    select 1 from public."DisenosCodigosQR" where "disenoId" = old.id or "destinoDisenoId" = old.id
+  ) then raise exception 'No puedes trasladar un diseño con QR a otro negocio.'; end if;
+  if exists (
+    select 1 from public."DisenosCodigosQR" where "destinoDisenoId" = old.id and estado = 'ACTIVE'
+      and (new."codigoPublico" <> old."codigoPublico" or (new.estado = 'DELETED' and "disenoId" <> old.id))
+  ) then raise exception 'Hay códigos QR activos vinculados a este diseño. Cambia su destino antes de eliminarlo o cambiar su enlace.'; end if;
+  return new;
+end;
+$$;
+
+-- Public resolution returns one URL, not business metadata or QR history.
+create function public."resolverCodigoQR"(p_codigo text) returns text
+language sql stable security definer set search_path = pg_catalog as $$
+  select q."enlaceRedireccion" from public."DisenosCodigosQR" q
+  join public."Disenos" source on source.id = q."disenoId" and source."negocioId" = q."negocioId"
+  join public."Negocios" n on n.id = q."negocioId"
+  left join public."Disenos" destination on destination.id = q."destinoDisenoId"
+  where q."codigoQr" = p_codigo and q.estado = 'ACTIVE' and source.estado <> 'DELETED'
+    and (q."destinoDisenoId" is null or (destination.estado = 'ACTIVE' and destination.modalidad in ('DIGITAL','BOTH')
+      and destination."negocioId" = q."negocioId"))
+    and public."validarEnlaceQR"(q."enlaceRedireccion");
+$$;
+revoke all on function public."resolverCodigoQR"(text) from public;
+grant execute on function public."resolverCodigoQR"(text) to anon, authenticated;
+drop policy "QR de un diseno publico" on public."DisenosCodigosQR";
+create policy "QR de un diseno publico" on public."DisenosCodigosQR" for select to anon using (
+  estado = 'ACTIVE' and exists (select 1 from public."Disenos" d where d.id = "disenoId"
+    and d.estado = 'ACTIVE' and d.modalidad in ('DIGITAL','BOTH'))
+);
+comment on column public."DisenosCodigosQR"."codigoQr" is 'UTC YYMMDDHHmmss + 2 centisecond digits + immutable business serial (minimum 2 digits).';
+notify pgrst, 'reload schema';
+
+
+-- ============================================================================
+-- Consolidated from 20261215110000_qr_relative_redirects.sql
+-- ============================================================================
+
+-- Internal QR destinations are stored as routes, so each live environment
+-- completes them with its own VITE_PUBLIC_APP_URL. External links stay absolute.
+update public."DisenosCodigosQR" q
+set "enlaceRedireccion" = regexp_replace(q."enlaceRedireccion", '^https://live\.luceloo\.com', '')
+where q."destinoDisenoId" is not null
+  and q."enlaceRedireccion" like 'https://live.luceloo.com/%';
+
+create or replace function public."inicializarCodigoQR"() returns trigger
+language plpgsql security definer set search_path = pg_catalog as $$
+declare source_business uuid; destination_business uuid; destination_code text; business_slug text;
+begin
+  select "negocioId" into strict source_business from public."Disenos" where id = new."disenoId";
+  new."negocioId" := source_business;
+  new."bloqueadoPorKit" := false;
+  new."codigoQr" := public."generarCodigoQR"(source_business);
+  if new."destinoDisenoId" is not null then
+    select d."negocioId", d."codigoPublico", n.slug into destination_business, destination_code, business_slug
+    from public."Disenos" d join public."Negocios" n on n.id = d."negocioId"
+    where d.id = new."destinoDisenoId" and d.estado = 'ACTIVE' and d.modalidad in ('DIGITAL','BOTH');
+    if destination_business is distinct from source_business then raise exception 'El destino debe pertenecer a tu negocio.'; end if;
+    new."enlaceRedireccion" := '/' || business_slug || '/' || destination_code || '?shared=qr';
+  end if;
+  if new."destinoDisenoId" is null and not public."validarEnlaceQR"(new."enlaceRedireccion") then
+    raise exception 'Escribe un enlace HTTP o HTTPS válido, sin credenciales ni espacios.';
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public."guardarQRDisenoConEnlace"(p_negocio_id uuid, p_diseno_id uuid, p_destino_id uuid, p_enlace text)
+returns uuid language plpgsql security definer set search_path = pg_catalog as $$
+declare origen public."Disenos"%rowtype; actual public."DisenosCodigosQR"%rowtype; nuevo_id uuid;
+begin
+  if not public.puedeaccedernegocio(p_negocio_id) then raise exception 'No tienes acceso a este negocio.'; end if;
+  select * into origen from public."Disenos" where id = p_diseno_id and "negocioId" = p_negocio_id and estado <> 'DELETED' for update;
+  if not found then raise exception 'El diseño no está disponible.'; end if;
+  if not exists (select 1 from public."capasQRDiseno"(origen.documento)) then raise exception 'El diseño no tiene una capa QR visible.'; end if;
+  if (p_destino_id is null) = (p_enlace is null) then raise exception 'Elige un diseño digital o un enlace externo.'; end if;
+  if p_destino_id is not null then
+    perform 1 from public."Disenos" where id = p_destino_id and "negocioId" = p_negocio_id
+      and id <> p_diseno_id and estado = 'ACTIVE' and modalidad in ('DIGITAL','BOTH') for share;
+    if not found then raise exception 'Selecciona un diseño digital público de tu negocio.'; end if;
+  elsif not public."validarEnlaceQR"(p_enlace) then
+    raise exception 'Escribe un enlace HTTP o HTTPS válido, sin credenciales ni espacios.';
+  end if;
+  select * into actual from public."DisenosCodigosQR" where "disenoId" = p_diseno_id and estado = 'ACTIVE';
+  if found and actual."destinoDisenoId" is not distinct from p_destino_id
+    and (p_destino_id is not null or actual."enlaceRedireccion" = p_enlace) then return actual.id; end if;
+  update public."DisenosCodigosQR" set estado = 'DELETED', "fechaActualizacion" = clock_timestamp()
+    where "disenoId" = p_diseno_id and estado = 'ACTIVE';
+  insert into public."DisenosCodigosQR" ("disenoId", "destinoDisenoId", "enlaceRedireccion", "kitId")
+    values (p_diseno_id, p_destino_id, p_enlace, actual."kitId") returning id into nuevo_id;
+  return nuevo_id;
+end;
+$$;
+
+create or replace function public."resolverCodigoQR"(p_codigo text) returns text
+language sql stable security definer set search_path = pg_catalog as $$
+  select q."enlaceRedireccion" from public."DisenosCodigosQR" q
+  join public."Disenos" source on source.id = q."disenoId" and source."negocioId" = q."negocioId"
+  left join public."Disenos" destination on destination.id = q."destinoDisenoId"
+  where q."codigoQr" = p_codigo and q.estado = 'ACTIVE' and source.estado <> 'DELETED'
+    and (q."destinoDisenoId" is null or (
+      destination.estado = 'ACTIVE' and destination."negocioId" = q."negocioId"
+    ))
+    and (
+      public."validarEnlaceQR"(q."enlaceRedireccion")
+      or (
+        q."destinoDisenoId" is not null
+        and q."enlaceRedireccion" ~ '^/[a-z0-9]+/[^/[:space:]?#]+(\?[^#[:space:]]*)?(#[^[:space:]]*)?$'
+      )
+    );
+$$;

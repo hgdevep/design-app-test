@@ -1,5 +1,18 @@
 # Supabase migrations
 
+## Estado consolidado — 2026-12-15
+
+El directorio `supabase/migrations/` contiene ahora una única migración:
+`20261210000000_initial_schema.sql`. Incluye el esquema base y todos los cambios
+posteriores de esquema, funciones, RLS, permisos e índices. Se excluyen
+intencionalmente las modificaciones puntuales de un negocio específico.
+
+Producción (`nfvxkdrenrbdyyvvcgfb`) ya tenía aplicada la baseline con una base
+vacía de negocios y diseños. Se aplicaron allí, dentro de una transacción, solo
+los cambios posteriores contenidos en esta inicial consolidada; el registro
+remoto conserva la versión `20261210000000`. No se ejecutó una reinstalación ni
+se modificaron datos de negocio.
+
 ## Piezas planas — 2026-12-14
 
 `20261214220000_flat_artwork_print.sql` amplía el validador JSON de exportación

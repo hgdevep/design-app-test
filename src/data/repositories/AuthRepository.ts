@@ -13,7 +13,6 @@ export interface SignInAuthInput {
 
 export interface SignUpAuthResult {
   session: Session | null
-  requiresEmailConfirmation: boolean
 }
 
 export interface AuthRepository {

@@ -44,6 +44,15 @@ export class SupabaseAuthRepository implements AuthRepository {
 
     if (error) throw error
 
+    if (!data.session) {
+      const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
+        email: input.email,
+        password: input.password,
+      })
+      if (signInError) throw signInError
+      return { session: signInData.session }
+    }
+
     return {
       session: data.session,
     }

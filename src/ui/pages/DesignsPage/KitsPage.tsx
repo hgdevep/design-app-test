@@ -1,10 +1,15 @@
 import { useState } from 'react'
 import { ArrowLeft2, ArrowRight, Box, FileText } from 'reicon-react'
 import type { DesignKit } from '@/data/entities/DesignKit'
-import type { DesignModality, DesignStatus } from '@/data/entities/Design'
+import type { Design, DesignModality, DesignStatus } from '@/data/entities/Design'
+import type { BusinessFont, BusinessTypography } from '@/data/entities/BusinessFont'
+import { DesignListRow } from '@/ui/components/DesignListRow'
+import { Input } from '@/ui/components/Input'
+import { Search } from 'reicon-react'
 
 export function KitsPage({ kits, onBack, onOpenKit }: { kits: DesignKit[]; onBack: () => void; onOpenKit: (id: string) => void }) {
   const [isExiting, setIsExiting] = useState(false)
+  const [query, setQuery] = useState('')
 
   const handleBack = () => {
     setIsExiting(true)
@@ -20,10 +25,25 @@ export function KitsPage({ kits, onBack, onOpenKit }: { kits: DesignKit[]; onBac
           </button>
           <h1 className="text-2xl font-bold tracking-[-0.04em] sm:text-3xl">Kits</h1>
         </header>
-        <p className="mt-5 text-sm leading-6 text-muted">Conjuntos de piezas que forman una solución completa para tu negocio.</p>
-        {kits.length > 0 ? (
+        {kits.length > 0 && (
+          <div className="relative mt-6">
+            <Search className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted" size={18} weight="Outline" aria-hidden />
+            <Input value={query} onChange={(event) => setQuery(event.target.value)} className="h-11 rounded-2xl pl-11 pr-4 text-sm" placeholder="Buscar kits" aria-label="Buscar kits" />
+          </div>
+        )}
+        {kits.filter((kit) => {
+          const normalizedQuery = query.trim().toLocaleLowerCase()
+          if (!normalizedQuery) return true
+          return `${kit.name} ${kit.description ?? ''} ${kit.items.map((item) => `${item.designName} ${item.categoryName} ${modalityLabel(item.modality)}`).join(' ')}`
+            .toLocaleLowerCase().includes(normalizedQuery)
+        }).length > 0 ? (
           <div className="mt-7 divide-y divide-border border-y border-border">
-            {kits.map((kit) => (
+            {kits.filter((kit) => {
+              const normalizedQuery = query.trim().toLocaleLowerCase()
+              if (!normalizedQuery) return true
+              return `${kit.name} ${kit.description ?? ''} ${kit.items.map((item) => `${item.designName} ${item.categoryName} ${modalityLabel(item.modality)}`).join(' ')}`
+                .toLocaleLowerCase().includes(normalizedQuery)
+            }).map((kit) => (
               <article key={kit.id} onClick={() => onOpenKit(kit.id)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') onOpenKit(kit.id) }} role="button" tabIndex={0} className="group flex cursor-pointer items-center gap-3 py-4 transition hover:bg-neutral/40 sm:gap-5">
                 <span className="flex h-24 w-20 shrink-0 flex-col items-center justify-center rounded-xl bg-ink text-paper sm:h-28 sm:w-24">
                   <Box size={28} weight="Outline" aria-hidden />
@@ -34,7 +54,7 @@ export function KitsPage({ kits, onBack, onOpenKit }: { kits: DesignKit[]; onBac
                   <strong className="mt-1 block font-display text-base leading-5 sm:text-lg">{kit.name}</strong>
                   <span className="mt-2 flex flex-wrap gap-1.5">
                     <KitBadge tone={kit.status === 'ACTIVE' ? 'green' : 'neutral'}>{statusLabel(kit.status)}</KitBadge>
-                    {kit.items.slice(0, 2).map((item) => <KitBadge key={item.id}>{modalityLabel(item.modality)}</KitBadge>)}
+                    {kitModalities(kit).map((modality) => <KitBadge key={modality}>{modality}</KitBadge>)}
                   </span>
                 </span>
                 <ArrowRight className="shrink-0 text-muted transition group-hover:text-ink" size={19} weight="Outline" aria-hidden />
@@ -53,7 +73,7 @@ export function KitsPage({ kits, onBack, onOpenKit }: { kits: DesignKit[]; onBac
   )
 }
 
-export function KitDetailPage({ kit, onBack }: { kit: DesignKit; onBack: () => void }) {
+export function KitDetailPage({ kit, designs = [], businessName, logoUrl, fonts = [], typography, colors = [], onBack, onOpenDesign }: { kit: DesignKit; designs?: Design[]; businessName?: string; logoUrl?: string | null; fonts?: BusinessFont[]; typography?: BusinessTypography; colors?: string[]; onBack: () => void; onOpenDesign?: (id: string) => void }) {
   const [isExiting, setIsExiting] = useState(false)
 
   const handleBack = () => {
@@ -82,14 +102,15 @@ export function KitDetailPage({ kit, onBack }: { kit: DesignKit; onBack: () => v
           <h2 className="font-display text-xl font-bold">Diseños incluidos</h2>
           <div className="mt-4 divide-y divide-border border-y border-border">
             {kit.items.map((item) => (
-              <div key={item.id} className="flex items-center gap-3 py-4">
-                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-neutral"><FileText size={22} weight="Outline" aria-hidden /></span>
-                <div className="min-w-0 flex-1">
-                  <h3 className="truncate text-sm font-semibold">{item.designName}</h3>
-                  <p className="mt-1 text-xs text-muted">{item.categoryName} · {modalityLabel(item.modality)}</p>
+              designs.find((design) => design.id === item.designId)
+                ? <DesignListRow key={item.id} design={designs.find((design) => design.id === item.designId)!} businessName={businessName} logoUrl={logoUrl} fonts={fonts} typography={typography!} colors={colors} onOpen={() => onOpenDesign?.(item.designId)} />
+                : <div key={item.id} className="flex items-center gap-3 py-4">
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-neutral"><FileText size={22} weight="Outline" aria-hidden /></span>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="truncate text-sm font-semibold">{item.designName}</h3>
+                    <p className="mt-1 text-xs text-muted">{item.categoryName} · {modalityLabel(item.modality)}</p>
+                  </div>
                 </div>
-                <span className={`shrink-0 text-xs font-semibold ${item.required ? 'text-ink' : 'text-muted'}`}>{item.required ? 'Incluido' : 'Opcional'}</span>
-              </div>
             ))}
           </div>
         </section>
@@ -106,6 +127,15 @@ function KitBadge({ children, tone = 'purple' }: { children: string; tone?: 'pur
 function modalityLabel(modality: DesignModality): string {
   if (modality === 'BOTH') return 'Físico y digital'
   return modality === 'PHYSICAL' ? 'Físico' : 'Digital'
+}
+
+function kitModalities(kit: DesignKit): string[] {
+  const modalities = [...new Set(kit.items.map((item) => item.modality))]
+  const hasBoth = modalities.includes('BOTH')
+  return modalities
+    .filter((modality) => !(hasBoth && modality === 'PHYSICAL'))
+    .map(modalityLabel)
+    .filter((label, index, labels) => labels.indexOf(label) === index)
 }
 
 function statusLabel(status: DesignStatus): string {

@@ -36,6 +36,7 @@ export interface BusinessVisualResource {
 
 export interface BusinessProfile {
   id: string
+  slug: string
   name: string
   activity: string
   slogan: string
@@ -56,7 +57,7 @@ export interface BusinessProfile {
   registeredAt: string
 }
 
-export type BusinessProfileDraft = Omit<BusinessProfile, 'id' | 'registeredAt' | 'resources' | 'availableFonts' | 'visualIdentity'> & {
+export type BusinessProfileDraft = Omit<BusinessProfile, 'id' | 'slug' | 'registeredAt' | 'resources' | 'availableFonts' | 'visualIdentity'> & {
   visualIdentity: Omit<BusinessVisualIdentity, 'logoUrl'> & {
     logoUrl: string | null
     logoFiles: File[]

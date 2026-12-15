@@ -14,6 +14,7 @@ import type { Item } from '../../src/data/entities/Item'
 import { pagination, paginatedDocument, paginatedProducts } from '../fixtures/paginatedExport.mjs'
 import { ExportConfigurationPanel } from '../../src/ui/pages/AdminEditor/components/ExportConfigurationPanel'
 import { decorativeHeaderDocument } from '../fixtures/decorativeHeader.mjs'
+import { compactPrintDocument, compactPrintPagination, compactPrintProducts } from '../fixtures/compactPrint.mjs'
 
 // Regression of the actual React async request -> page -> form -> preview path.
 // No Supabase client, credentials, session, or remote business writes are involved.
@@ -217,6 +218,54 @@ async function run() {
   })
   const pagedConfig: TemplateExportConfiguration = { ...config, print: { ...config.print!, layouts: ['PAGINATED', 'SINGLE_PAGE'] }, pagination }
   const pagedDesign = { ...design, document: paginatedDocument, hasInventory: true, inventoryType: 'PRODUCTS' as const }
+  const compactConfig: TemplateExportConfiguration = { ...pagedConfig, pagination: compactPrintPagination }
+  const compactDesign = { ...pagedDesign, document: compactPrintDocument }
+  await test('Carta: compacto produce 2 páginas y original 4; cambiar distribución limpia selección y coincide con preview', async () => {
+    await mount({ source: compactDesign, products: compactPrintProducts, load: async () => compactConfig })
+    await click('Imprimible')
+    await click('Carta')
+    const cards = () => Array.from(host.querySelectorAll<HTMLButtonElement>('button[aria-label^="Página "]'))
+    assert(button('Compacto · ahorrar papel').getAttribute('aria-pressed') === 'true', 'No inició en distribución compacta')
+    assert(cards().length === 2, 'El menú compacto no cabe en dos páginas Carta')
+    assert(host.querySelector('iframe')?.srcdoc.includes('Clase 2'), 'Clase 2 no quedó en la primera página')
+    await click('Original · conservar espacios')
+    assert(cards().length === 4, 'Original no conserva la distribución anterior')
+    await click('Página 4')
+    await click('Compacto · ahorrar papel')
+    assert(cards().length === 2 && cards().every((card) => card.getAttribute('aria-pressed') === 'true'), 'Reutilizó selección de páginas inexistentes')
+    await click('Continuar')
+    assert(text().includes('compacto · ahorrar papel'), 'El resumen no identifica la distribución')
+    await click('Ver')
+    assert(host.querySelectorAll('iframe').length === 2, 'Preview no coincide con las dos páginas')
+    await click('Volver a configurar')
+    assert(button('Compacto · ahorrar papel').getAttribute('aria-pressed') === 'true', 'Perdió la distribución al volver')
+    await click('Pieza única')
+    assert(!text().includes('Distribución del texto') && !button('Continuar').disabled, 'Pieza única conserva una opción paginada inválida')
+    await click('Volver')
+    await click('Imagen')
+    assert(!text().includes('Distribución del texto'), 'Se cambió también la composición digital')
+  })
+  await test('PDF real del menú compacto: 2 hojas Carta a 300 ppp, sin reducir letra ni resolución', async () => {
+    const { exportDesignInBrowser } = await import('../../src/helpers/browserDesignExport')
+    const { createExportConfiguration } = await import('../../src/helpers/designExport')
+    const source = withTemplateExportConfiguration(compactDesign, compactConfig)
+    const choice = { ...createExportConfiguration(compactConfig, 'PRINT_PDF'), sizeId: 'LETTER', width: 215.9, height: 279.4 }
+    const saved: Blob[] = []
+    const downloads: Promise<void>[] = []
+    const originalClick = HTMLAnchorElement.prototype.click
+    HTMLAnchorElement.prototype.click = function () { downloads.push(fetch(this.href).then((response) => response.blob()).then((blob) => { saved.push(blob) })) }
+    try {
+      assert(await exportDesignInBrowser(source, compactPrintProducts, choice, branding) === 'DOWNLOADED', 'No produjo el PDF')
+      await Promise.all(downloads)
+      assert(saved.length === 1 && saved[0].type === 'application/pdf', 'No descargó un único PDF')
+      const pdf = new TextDecoder('latin1').decode(await saved[0].arrayBuffer())
+      const boxes = [...pdf.matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)]
+      assert(boxes.length === 2, 'El PDF no contiene exactamente dos hojas')
+      assert(boxes.every((box) => Math.abs(Number(box[1]) - 612) < 0.01 && Math.abs(Number(box[2]) - 792) < 0.01), 'El PDF no usa Carta vertical')
+      const images = [...pdf.matchAll(/\/Subtype \/Image[\s\S]*?endobj/g)]
+      assert(images.length === 2 && images.every(([image]) => image.includes('/Width 2550') && image.includes('/Height 3300')), 'El PDF redujo los 300 ppp')
+    } finally { HTMLAnchorElement.prototype.click = originalClick }
+  })
   await test('páginas PDF y miniaturas; redes se recomponen, permiten seleccionar y mantienen la barra fija', async () => {
     await mount({ source: pagedDesign, products: paginatedProducts, load: async () => pagedConfig })
     await click('Imprimible')

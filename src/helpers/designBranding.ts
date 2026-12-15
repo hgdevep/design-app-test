@@ -40,7 +40,11 @@ function resetBrandOverride(document: TemplateDocument, key: 'logoUrl' | 'logoSc
 }
 
 export function resetDesignTypography(document: TemplateDocument): TemplateDocument {
-  return resetNestedOverride(document, 'typography')
+  return resetNestedOverride(resetNestedOverride(resetNestedOverride(document, 'typography'), 'textWeights'), 'textVariants')
+}
+
+export function resetDesignTextLineHeights(document: TemplateDocument): TemplateDocument {
+  return resetNestedOverride(document, 'textLineHeights')
 }
 
 export function resetDesignTextScales(document: TemplateDocument): TemplateDocument {
@@ -61,7 +65,7 @@ export function resetDesignImage(document: TemplateDocument, layerId: string): T
   return Object.keys(brandOverrides).length ? { ...document, brandOverrides } : resetDesignBranding(document)
 }
 
-function resetNestedOverride(document: TemplateDocument, key: 'typography' | 'textScales' | 'textColors'): TemplateDocument {
+function resetNestedOverride(document: TemplateDocument, key: 'typography' | 'textScales' | 'textColors' | 'textWeights' | 'textLineHeights' | 'textVariants'): TemplateDocument {
   if (!document.brandOverrides?.[key]) return document
   const brandOverrides = { ...document.brandOverrides }
   delete brandOverrides[key]

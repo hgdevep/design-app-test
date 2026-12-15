@@ -1,14 +1,18 @@
 import type { DesignTemplateInput } from '@/data/entities/DesignTemplate'
 import type { DesignInventoryType, DesignUniqueItemType } from '@/data/entities/Design'
 import type { DesignTemplateRepository } from '@/data/repositories/DesignTemplateRepository'
-import { parseTemplateDocument } from '@/helpers/templateDocument'
-import { configureTemplateInventory, createPublishedTemplatePreview, validateTemplateConfiguration } from '@/helpers/templatePublication'
+import { parseTemplateDocument } from '../../helpers/templateDocument.ts'
+import { configureTemplateInventory, createPublishedTemplatePreview, validateTemplateConfiguration } from '../../helpers/templatePublication.ts'
+import { createTemplateDraft, restorePublishedTemplateAssets } from '../../helpers/templateDraft.ts'
 
 export class ManageDesignTemplates {
   constructor(private readonly repository: DesignTemplateRepository) {}
 
   getCategories() { return this.repository.getCategories() }
-  getAll() { return this.repository.getAll() }
+  async getAll() {
+    const templates = await this.repository.getAll()
+    return templates.map(restorePublishedTemplateAssets)
+  }
   getPublished() { return this.repository.getPublished() }
   uploadImage(file: File) {
     if (!file.size || file.size > 5 * 1024 * 1024) throw new Error('La imagen debe pesar entre 1 byte y 5 MB.')
@@ -22,17 +26,17 @@ export class ManageDesignTemplates {
     return this.repository.delete(id)
   }
 
-  async save(input: DesignTemplateInput, current?: { id: string; revision: number }) {
+  async save(input: DesignTemplateInput, current?: { id: string; revision: number; baseline?: DesignTemplateInput }) {
     validateTemplateConfiguration(input)
     const document = parseTemplateDocument(input.document)
     const sampleData = configureTemplateInventory(input.sampleData, input)
-    return this.repository.save({ ...input, document, sampleData }, current)
+    return this.repository.save(createTemplateDraft({ ...input, document, sampleData }, current?.baseline), current)
   }
 
   async publish(input: DesignTemplateInput, current?: { id: string; revision: number }) {
     const preview = await createPublishedTemplatePreview(input, (file) => this.uploadImage(file))
     // Publish the snapshot only after all uploads and the draft save succeed.
-    const saved = await this.save(input, current)
+    const saved = await this.save({ ...input, document: preview.templateDocument, sampleData: preview.sampleData }, current)
     return this.repository.publish(saved.id, preview)
   }
 

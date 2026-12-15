@@ -9,6 +9,7 @@ import { BusinessMode, databaseToBusinessMode } from '@/data/enums/BusinessMode'
 
 export type BusinessSupabaseRow = {
   id: string
+  slug: string
   nombre: string
   actividadComercial: string
   eslogan: string | null
@@ -51,7 +52,6 @@ export type BusinessFontVariantSupabaseRow = {
 
 export type BusinessFontSupabaseRow = {
   id: string
-  negocioId: string
   proveedor: BusinessFontProvider
   claveProveedor: string
   nombre: string
@@ -85,7 +85,6 @@ export class BusinessProfileMapper {
   static toFonts(rows: BusinessFontSupabaseRow[]): BusinessFont[] {
     return rows.map((font) => ({
       id: font.id,
-      businessId: font.negocioId,
       provider: font.proveedor,
       providerKey: font.claveProveedor,
       name: font.nombre,
@@ -149,6 +148,7 @@ export class BusinessProfileMapper {
 
     return {
       id: business.id,
+      slug: business.slug,
       name: business.nombre,
       activity: business.actividadComercial,
       slogan: optionalValue(business.eslogan),

@@ -4,6 +4,8 @@ import { HexColorInput, HexColorPicker } from 'react-colorful'
 import type { TemplateImageOverride } from '@/data/entities/DesignTemplate'
 import type { EditableDesignImage } from '@/helpers/designImages'
 import { Button } from '@/ui/components/Button'
+import { useImageTone } from '@/ui/hooks/useImageTone'
+import { tintedImageTone } from '@/helpers/imageTone'
 
 type Props = {
   images: EditableDesignImage[]
@@ -67,8 +69,12 @@ export function ImageSettingsSheet({ images, overrides, onImage, onScale, onTint
 }
 
 function DesignImagePreview({ image }: { image: EditableDesignImage }) {
+  const tinted = image.isSvg && Boolean(image.tint)
+  const originalTone = useImageTone(tinted ? '' : image.url)
+  const tone = tinted ? tintedImageTone(image.tint!) : originalTone
+  const background = tone === 'light' ? 'bg-ink' : tone === 'dark' ? 'bg-paper' : 'bg-neutral'
   if (!image.url) return <span className="px-2 text-xs text-muted">Sin imagen</span>
-  return image.isSvg && image.tint
+  return <span data-image-tone={tone} className={`flex h-full w-full items-center justify-center ${background}`}>{image.isSvg && image.tint
     ? <span role="img" aria-label={image.label} className="block h-full w-full" style={{ backgroundColor: image.tint, maskImage: `url(${JSON.stringify(image.url)})`, maskSize: 'contain', maskRepeat: 'no-repeat', maskPosition: 'center' }} />
-    : <img src={image.url} alt={image.label} className="h-full w-full object-contain" />
+    : <img src={image.url} alt={image.label} className="h-full w-full object-contain" />}</span>
 }

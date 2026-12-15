@@ -1,0 +1,33 @@
+{
+  "templateId": "01a25699-75a0-7592-b78e-970f28857b7f",
+  "projectRef": "nfvxkdrenrbdyyvvcgfb",
+  "assets": [
+    {
+      "bucket": "design-template-assets",
+      "path": "images/cf1083f2-3b50-40b4-b56e-b4015b4cc3ff.webp",
+      "file": "cf1083f2-3b50-40b4-b56e-b4015b4cc3ff.webp",
+      "sourceUrl": "https://nfvxkdrenrbdyyvvcgfb.supabase.co/storage/v1/object/public/design-template-assets/images/cf1083f2-3b50-40b4-b56e-b4015b4cc3ff.webp",
+      "contentType": "image/webp",
+      "bytes": 362532,
+      "sha256": "0c91b451be1edbb1e345a6da317ea335877ef7b3d7b522c95a3dc97140db3710"
+    },
+    {
+      "bucket": "design-template-assets",
+      "path": "images/8b5b27de-89c5-47e4-846b-6b6332841aab.webp",
+      "file": "8b5b27de-89c5-47e4-846b-6b6332841aab.webp",
+      "sourceUrl": "https://nfvxkdrenrbdyyvvcgfb.supabase.co/storage/v1/object/public/design-template-assets/images/8b5b27de-89c5-47e4-846b-6b6332841aab.webp",
+      "contentType": "image/webp",
+      "bytes": 189584,
+      "sha256": "fb9bd052ee814ffefea2f6207f8c3e6969635941be2e99b9cf73a2f8afd820f2"
+    },
+    {
+      "bucket": "design-template-assets",
+      "path": "images/626a04e4-8098-490b-a589-6dd68c10e353.webp",
+      "file": "626a04e4-8098-490b-a589-6dd68c10e353.webp",
+      "sourceUrl": "https://nfvxkdrenrbdyyvvcgfb.supabase.co/storage/v1/object/public/design-template-assets/images/626a04e4-8098-490b-a589-6dd68c10e353.webp",
+      "contentType": "image/webp",
+      "bytes": 182372,
+      "sha256": "8ac866460e74d74a71c10df22f88e7fe0bfdd6666b428d87c5c3d1c650fb11ab"
+    }
+  ]
+}

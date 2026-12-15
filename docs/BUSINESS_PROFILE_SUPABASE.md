@@ -83,13 +83,13 @@ En Supabase JS, `.update()` usa el verbo REST de actualización del proveedor (`
 
 ## Storage
 
-Las migraciones `20261202060000_business_storage.sql` y
-`20261202070000_business_resource_location.sql`:
+La inicial consolidada `20261210000000_initial_schema.sql` (solo para un
+esquema vacío; véase `SUPABASE_MIGRATIONS.md`):
 
 - Crea o actualiza el bucket público `business-assets`.
 - Limita archivos a 5 MB.
 - Acepta PNG, JPEG y SVG.
-- Añaden `RecursosVisualesNegocios.ubicacionRecurso` para poder eliminar el recurso anterior. La segunda migración renombra automáticamente el nombre técnico anterior si la primera ya se había aplicado.
+- Crea directamente `RecursosVisualesNegocios.ubicacionRecurso` para identificar el archivo del recurso.
 - Crea un índice único para un logo principal por negocio.
 - Añade políticas de lectura pública y de escritura/actualización/eliminación para miembros del negocio.
 

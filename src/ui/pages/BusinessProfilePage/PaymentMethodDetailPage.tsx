@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { ArrowLeft2, ArrowRight, Bank as BankIcon, Trash } from 'reicon-react'
+import { ArrowLeft2, ArrowRight, Bank as BankIcon, CardPos, Trash } from 'reicon-react'
 import type { PaymentMethod } from '@/data/entities/PaymentMethod'
 import { LoadingBackdrop } from '@/ui/components/LoadingBackdrop'
+import { paymentMethodLabels, pointOfSaleDescription } from '@/helpers/paymentMethods'
 
 type PaymentMethodDetailPageProps = {
   method: PaymentMethod
@@ -34,20 +35,20 @@ export function PaymentMethodDetailPage({ method, onBack, onEdit, onDelete }: Pa
           <button type="button" onClick={handleBack} disabled={isExiting} aria-label="Volver" title="Volver" className="rounded-xl border border-ink/30 bg-paper p-3 text-ink transition hover:bg-ink/5 disabled:opacity-60">
             <ArrowLeft2 size={18} weight="Outline" aria-hidden />
           </button>
-          <h1 className="truncate text-xl font-bold tracking-[-0.03em] sm:text-2xl">{method.type === 'PAGO_MOVIL' ? 'Pago móvil' : 'Transferencia'}</h1>
+          <h1 className="truncate text-xl font-bold tracking-[-0.03em] sm:text-2xl">{paymentMethodLabels[method.type]}</h1>
         </header>
 
         <section className="mt-6 flex items-center gap-3 pb-2">
-          <span className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-neutral"><BankIcon size={34} weight="Outline" /></span>
+          <span className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-neutral">{method.type === 'PUNTO_VENTA' ? <CardPos size={34} weight="Outline" aria-hidden /> : <BankIcon size={34} weight="Outline" aria-hidden />}</span>
           <div className="min-w-0">
-            <p className="text-sm text-muted">{method.bank.sudebanCode} · {method.bank.name}</p>
-            <h2 className="mt-1 text-xl font-bold">{method.type === 'PAGO_MOVIL' ? 'Pago móvil' : 'Transferencia'}</h2>
+            <p className="text-sm text-muted">{method.type === 'PUNTO_VENTA' ? 'Pago presencial' : `${method.bank.sudebanCode} · ${method.bank.name}`}</p>
+            <h2 className="mt-1 text-xl font-bold">{paymentMethodLabels[method.type]}</h2>
           </div>
         </section>
 
-        <p className="mt-2 text-sm text-muted">Toca cada opción para editarla.</p>
+        <p className="mt-2 text-sm text-muted">{method.type === 'PUNTO_VENTA' ? pointOfSaleDescription : 'Toca cada opción para editarla.'}</p>
         <div className="mt-3 divide-y divide-border border-y border-border">
-          <DetailOption icon={<BankIcon size={20} weight="Outline" />} title="Información del método" description={method.type === 'PAGO_MOVIL' ? 'Banco, identificación y teléfono' : 'Banco, beneficiario y cuenta'} onClick={handleEdit} />
+          {method.type !== 'PUNTO_VENTA' && <DetailOption icon={<BankIcon size={20} weight="Outline" />} title="Información del método" description={method.type === 'PAGO_MOVIL' ? 'Banco, identificación y teléfono' : 'Banco, beneficiario y cuenta'} onClick={handleEdit} />}
           <DetailOption icon={<Trash size={20} weight="Outline" />} title="Eliminar método de pago" description="Quita este método de tu negocio" danger onClick={() => setShowDeleteSheet(true)} />
         </div>
         {error && <p className="mt-4 text-sm text-red-600" role="alert">{error}</p>}

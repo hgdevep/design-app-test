@@ -7,9 +7,16 @@ import { isRecord, parseTemplateBrandOverrides } from './templateDocument.ts'
 import { applyCategoryInventory } from './templatePublication.ts'
 import { escapeMarkup, renderTemplateDocument } from './templateRenderer.ts'
 import { applyDesignImageOverrides } from './designImages.ts'
+import { mergeDesignFonts, resolveDesignTextVariants } from './designText.ts'
+import type { ExchangeRate } from '../data/entities/ExchangeRate.ts'
+import { designQrUrl } from './designQrCode.ts'
+import { usesReferenceArtwork } from './designArtworkMode.ts'
+import { designBackgroundColor } from './designBackground.ts'
+import { flatPrintGeometry, flatShapeSvg } from './flatPrintGeometry.ts'
 
 type DesignDocumentOptions = {
   products?: Item[]
+  exchangeRate?: ExchangeRate | null
   hideScroll?: boolean
   includePaymentSpace?: boolean
   fonts?: BusinessFont[]
@@ -29,6 +36,16 @@ type DesignDocumentOptions = {
   pageLayout?: (document: TemplateDocument) => TemplateDocument[]
   fitInventoryToContainer?: boolean
   canvasSize?: { width: number; height: number }
+  /** Render-only: compact inventory descriptions inside this list for print. */
+  compactInventoryText?: string
+  /** Editor-only source mapping for direct manipulation of the rendered SVG. */
+  includeLayerMetadata?: boolean
+  /** Share the editor's header baseline before applying saved translations. */
+  alignInventoryToHeader?: boolean
+  publicOrigin?: string
+  fixedCanvas?: boolean
+  printBleed?: number
+  includePrintMetadata?: boolean
 }
 
 /** One mobile composition for BasicEditor, public devices and single-page digital output. */
@@ -37,6 +54,7 @@ export const mobileDesignArtworkOptions = {
 } as const
 
 export function buildDesignArtwork(design: Design, options: DesignDocumentOptions = {}): string {
+  const fonts = mergeDesignFonts(options.preview ? [] : design.fonts ?? [], options.fonts ?? [])
   let document = options.preview
     ? design.previewDocument?.templateDocument ?? design.document ?? design.previewDocument?.document
     : design.document ?? design.previewDocument?.templateDocument ?? design.previewDocument?.document
@@ -61,7 +79,7 @@ export function buildDesignArtwork(design: Design, options: DesignDocumentOption
     brand.textColor = brand.color2
   }
   for (const [role, id] of [['title', options.typography?.titleFontId], ['subtitle', options.typography?.subtitleFontId], ['body', options.typography?.bodyFontId]]) {
-    const font = options.fonts?.find((entry) => entry.id === id)
+    const font = fonts.find((entry) => entry.id === id)
     if (font) brand[`${role}Font`] = font.cssFamily
   }
   // Editable per-design choices win over account defaults, never over the
@@ -92,7 +110,7 @@ export function buildDesignArtwork(design: Design, options: DesignDocumentOption
     }
     if (overrides.typography) {
       for (const [role, id] of Object.entries(overrides.typography)) {
-        const font = options.fonts?.find((entry) => entry.id === id)
+        const font = fonts.find((entry) => entry.id === id)
         if (font) brand[`${role}Font`] = font.cssFamily
       }
     }
@@ -101,6 +119,9 @@ export function buildDesignArtwork(design: Design, options: DesignDocumentOption
     }
   }
   data.brand = brand
+  // Reserved runtime context, never a QR URL from sampleData/image overrides.
+  for (const key of Object.keys(data)) if (key.startsWith('design.')) delete data[key]
+  data.design = { qrCode: options.preview ? 'https://example.org/negocio/vista-previa' : designQrUrl(design, options.publicOrigin) ?? '' }
   // Flat aliases must not override real account data.
   for (const key of Object.keys(data)) if (key.startsWith('brand.')) delete data[key]
   if (options.products !== undefined || options.useBusinessBranding) {
@@ -112,21 +133,41 @@ export function buildDesignArtwork(design: Design, options: DesignDocumentOption
       images: [...item.images].sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary) || a.order - b.order).map((image) => image.url),
       order: index,
     }))
-    data = applyCategoryInventory(data, items, design)
+    data = applyCategoryInventory(data, items, design, document.showExchangeRate !== false ? options.exchangeRate ?? null : null)
   }
   const overrides = !options.preview ? parseTemplateBrandOverrides(document.brandOverrides ?? {}) : null
+  // Flat keys take precedence over both flat and nested published sample text.
+  if (overrides?.textValues) data = { ...data, ...overrides.textValues }
+  const print = (design.publishedTemplateExportConfiguration ?? design.previewDocument?.configuration?.exportConfiguration)?.print
+  const finishedShape = print?.flatArtwork && !options.includePrintMetadata && !options.printBleed && !options.canvasSize && !options.pageLayout
   try {
-    return renderTemplateDocument(document, data, {
+    const artwork = renderTemplateDocument(document, data, {
       fontScale: options.fontScale,
       logoScale: (overrides?.logoScale ?? 1) * (options.logoScale ?? 1),
       textScales: overrides?.textScales ?? options.textScales,
+      textWeights: overrides?.textWeights,
+      textVariants: options.preview ? undefined : resolveDesignTextVariants(document, fonts, options.typography),
+      textLineHeights: overrides?.textLineHeights,
       textColors: overrides?.textColors ?? options.textColors,
       idPrefix: options.svgIdPrefix,
       mobileResponsive: options.mobileResponsive,
       pageLayout: options.pageLayout,
       fitInventoryToContainer: options.fitInventoryToContainer,
       canvasSize: options.canvasSize,
+      compactInventoryText: options.compactInventoryText,
+      includeLayerMetadata: options.includeLayerMetadata,
+      alignInventoryToHeader: options.alignInventoryToHeader,
+      fixedCanvas: options.fixedCanvas ?? Boolean(print?.flatArtwork),
+      printBleed: options.printBleed,
+      includePrintMetadata: options.includePrintMetadata,
     })
+    if (!finishedShape || !print?.flatArtwork || !print.sizes.presets[0]) return artwork
+    const size = print.sizes.presets[0], k = document.width / size.width
+    const geometry = flatPrintGeometry(size.width, size.height, print.shapes[0], 0, print.safeZoneMm, print.flatArtwork.cornerRadiusMm)
+    const region = { x: 0, y: 0, width: document.width, height: document.height, radius: geometry.trim.radius * k }
+    const id = `clip-${(options.svgIdPrefix ?? 'design').replace(/[^a-zA-Z0-9_-]/g, '-')}-finished`
+    return artwork.replace(/^(<svg\b[^>]*>)([\s\S]*)<\/svg>$/, (_match, root: string, content: string) =>
+      `${root}<defs><clipPath id="${id}">${flatShapeSvg(print.shapes[0], region)}</clipPath></defs><g clip-path="url(#${id})">${content}</g></svg>`)
   }
   catch (error) {
     if (options.pageLayout) throw error
@@ -135,19 +176,15 @@ export function buildDesignArtwork(design: Design, options: DesignDocumentOption
 }
 
 export function buildDesignDocument(design: Design, options: DesignDocumentOptions = {}): string {
-  const { hideScroll = false, includePaymentSpace = false, fonts = [], typography } = options
+  const { hideScroll = false, includePaymentSpace = false, typography } = options
+  const fonts = mergeDesignFonts(options.preview ? [] : design.fonts ?? [], options.fonts ?? [])
   const prefix = options.svgIdPrefix ?? 'design'
   const sourceDocument = options.preview
     ? design.previewDocument?.templateDocument ?? design.document ?? design.previewDocument?.document
     : design.document ?? design.previewDocument?.templateDocument ?? design.previewDocument?.document
-  const backgroundLayer = sourceDocument ? findBackgroundLayer(sourceDocument.layers) : undefined
-  const backgroundValue = sourceDocument?.brandOverrides?.backgroundColor
-    ?? (typeof backgroundLayer?.fill === 'string' ? backgroundLayer.fill : sourceDocument?.background)
-  const bodyBackground = typeof backgroundValue === 'string' && /^(#[\da-f]{3,8}|[a-z]+|(?:rgb|hsl)a?\([\d.,%\s/-]+\))$/i.test(backgroundValue)
-    ? backgroundValue
-    : '#FFFFFF'
+  const bodyBackground = designBackgroundColor({ ...design, document: sourceDocument ?? null }, options.colors, options.useBusinessBranding === true)
   const html = buildDesignArtwork(design, { ...options, svgIdPrefix: `${prefix}-reference` })
-  const responsive = options.mobileTypography && !options.preview
+  const responsive = options.mobileTypography && !options.preview && !usesReferenceArtwork(design)
   const mobileHtml = responsive ? buildDesignArtwork(design, { ...options, ...mobileDesignArtworkOptions, svgIdPrefix: `${prefix}-mobile` }) : ''
   const artwork = responsive
     ? `<div class="design-artwork-default">${html}</div><div class="design-artwork-mobile">${mobileHtml}</div>`
@@ -160,17 +197,6 @@ export function buildDesignDocument(design: Design, options: DesignDocumentOptio
   const fontLinks = renderGoogleFontLinks(fonts)
   const fontCss = renderFontCss(fonts, typography)
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${fontLinks}<style>html,body{margin:0;min-height:100%;width:100%}body{box-sizing:border-box;background:${escapeMarkup(bodyBackground)}}svg{max-width:100%}${scrollCss}${paymentSpaceCss}${mobileCss}</style>${fontCss ? `<style id="design-fonts">${escapeStyle(fontCss)}</style>` : ''}</head><body>${artwork}</body></html>`
-}
-
-function findBackgroundLayer(layers: TemplateDocument['layers']): TemplateDocument['layers'][number] | undefined {
-  for (const layer of layers) {
-    if (layer.id === 'background') return layer
-    if (layer.children) {
-      const nested = findBackgroundLayer(layer.children)
-      if (nested) return nested
-    }
-  }
-  return undefined
 }
 
 function renderGoogleFontLinks(fonts: BusinessFont[]): string {

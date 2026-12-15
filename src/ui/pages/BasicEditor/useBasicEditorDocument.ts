@@ -60,9 +60,9 @@ export function useBasicEditorDocument(initial: TemplateDocument, onSave: (docum
       setDocument(next)
     },
     retry: () => write(latest.current),
-    flush: async () => {
+    flush: async (leaving = true) => {
       closing.current = true
-      try { await write(latest.current) }
+      try { await write(latest.current); if (!leaving) closing.current = false }
       catch (cause) { closing.current = false; throw cause }
     },
   }

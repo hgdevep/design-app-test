@@ -8,7 +8,7 @@ independientes de ese editor para poder reutilizarlos en futuros editores.
 ## Activación
 
 Aplicar las migraciones del editor hasta
-`supabase/migrations/20261208220000_template_export_configuration.sql` siguiendo
+`supabase/migrations/20261210000000_initial_schema.sql` (solo en una base vacía) siguiendo
 `SUPABASE_MIGRATIONS.md`. El frontend no ejecuta SQL ni usa claves administrativas.
 Mientras falta la migración se puede editar, importar/exportar JSON y descargar PNG.
 
@@ -25,8 +25,81 @@ Esto **no** constituye autorización administrativa.
 
 ## Flujo
 
-1. Pegar el JSON inicial, abrir un archivo `.json`, usar el ejemplo o recuperar el
-   último borrador local. También se puede abrir una plantilla remota.
+### Kits de plantillas
+
+Aplicar `20261213120000_design_template_kits.sql` según
+`SUPABASE_MIGRATIONS.md`. En `/admin/editor`, abrir **Kits** (o **Administrar
+kits** desde el diálogo JSON inicial):
+
+1. Pulsar **Crear plantilla de kit**.
+2. Escribir nombre y, opcionalmente, descripción.
+3. Buscar/marcar entre 2 y 100 plantillas guardadas de cualquier categoría.
+   Se admiten borradores y publicadas, sin repetir plantillas dentro del kit.
+4. Pulsar **Guardar kit**. El kit aparecerá en **Kits guardados**; abrirlo permite
+   modificar su nombre, descripción y selección.
+
+Un kit es una agrupación de referencias: no copia, modifica ni publica las
+plantillas originales y no crea kits/diseños de negocio. No requiere JSON propio
+ni lienzo. Los cambios se conservan al alternar pestañas, pero solo **Guardar
+kit** los persiste. Se advierte antes de reemplazar cambios pendientes o cerrar
+la página. Si una plantilla fue eliminada, se indica su referencia no disponible
+y debe retirarse/reemplazarse antes de guardar. No se ofrece borrado de kits.
+
+Las tablas nuevas tienen RLS y lectura pública explícita. La única escritura
+para clientes es una RPC transaccional validada, sin INSERT/UPDATE/DELETE
+directos sobre las tablas. **Sigue siendo un MVP sin autenticación:** la API
+permite leer/guardar kits a cualquiera con acceso; no exponerlo en producción
+sin autorización administrativa real. No se modifican las RLS de negocio.
+
+Pruebas: `npm run test:kits`, `npm run test:db` y, con Vite,
+`/tests/browser/templateKits.html` (persistencia simulada, sin acceso remoto).
+
+### Plantillas individuales
+
+#### Habladores de mesa y QR
+
+No se añade ninguna plantilla ni JSON de diseño de ejemplo al catálogo real.
+Importa tu documento de **una cara**, selecciona la categoría de habladores y
+modalidad física (o ambas, si corresponde). Para el QR se admite una capa
+`qrCode` con `src: "{{design.qrCode}}"`, ancho/alto iguales y escala uniforme.
+El mismo metatag en una capa `image` se convierte automáticamente al importar.
+El botón **QR** agrega una capa, no un destino fijo. En edición se ve el binding;
+Vista previa genera un QR de ejemplo. La posición/tamaño siguen siendo editables.
+
+En Exportación activa **Hablador triangular · editar una sola cara**. Sus
+valores iniciales son cara 100 × 140 mm, base 65 mm, pestaña 15 mm, sangrado
+3 mm, zona segura 5 mm y Tabloide. Todos son configuración, no condiciones por
+categoría. Puedes añadir formatos de cara/papel, limitar tamaños personalizados
+y decidir si el negocio cambia base/pestaña. La pega queda sin impresión.
+
+En Kits, el campo **QR de [plantilla]** permite elegir el elemento digital
+destino inicial, editable por el negocio. Deben estar seleccionados ambos en el mismo kit; publicar
+las plantillas es independiente de guardar el kit. El catálogo del negocio solo
+ofrece kits con todas las plantillas publicadas y reglas resolubles en esas
+publicaciones. Las copias ya creadas conservan sus reglas aunque luego cambies
+el catálogo.
+
+Configurar `VITE_LIVE_PUBLIC_APP_URL=https://live.luceloo.com` antes de imprimir.
+Para pruebas con `VITE_ENVIRONMENT=development` se admite, por ejemplo,
+`VITE_LIVE_PUBLIC_APP_URL=http://localhost:5174`; producción sigue rechazando HTTP y
+loopback. Un QR localhost solo abre el servidor del dispositivo que lo escanea
+(en un teléfono requiere una conexión local apropiada, como ADB reverse).
+El negocio puede usar **Diseños → Crear diseño** para una pieza independiente,
+o **Kits → Crear kit** para obtener todas las copias y sus vínculos iniciales.
+El negocio toca el QR para elegir un diseño digital público propio o un enlace
+externo HTTP(S), con `https://` inicial. Puede cambiar también el destino del kit.
+El arte codifica `/q/{codigoQr}`; cambiar destino crea un código nuevo, conserva
+el anterior como DELETED y exige regenerar/reimprimir. No se imprime sin
+vinculación válida. La migración de historial conserva el menú del hablador existente.
+El PDF duplica la cara a 180°/0° al exportar, no al editar. Conserva QR y marcas
+vectoriales y el resto del arte a los ppp configurados; es RGB híbrido, no
+PDF/X/CMYK certificado. Confirmar con la imprenta cualquier requisito adicional.
+
+Regresión local: `npm run test:table-tents` y
+`/tests/browser/tableTents.html`, que permite descargar un PDF **de prueba**.
+
+1. Pegar el JSON inicial, abrir un archivo `.json`, usar el ejemplo o abrir una
+   plantilla remota. No se guarda ni recupera el JSON en almacenamiento local.
 2. Seleccionar categoría y formato (Física, Digital o ambas). Si usa inventario,
    elegir Productos, Servicios o ambos y listado, Producto único o Servicio único.
 3. Editar capas y propiedades, mover/redimensionar/rotar en el lienzo, duplicar,
@@ -41,12 +114,36 @@ Esto **no** constituye autorización administrativa.
    El borrador puede guardarse sin salidas mientras se configura.
 
 Al activar **Vista previa**, el panel derecho incluye **Datos de prueba**. Desde
-allí se pueden modificar nombre/contacto de marca, los tres colores, logo y
+allí se pueden modificar nombre de marca, los tres colores, logo y
 assets, tipografías de Títulos/Subtítulos/Textos y cargar/restablecer una copia
 del inventario dummy compartido por categoría. Las imágenes subidas se guardan como
-data URLs dentro de `sampleData`; no se suben al storage ni cambian el inventario
-del negocio. El catálogo de fuentes se carga de `FuentesTipograficas`; si todavía
+data URLs **solo en memoria** dentro de `sampleData`; no viajan en el borrador
+autoguardado, no se suben a Storage ni cambian el inventario del negocio.
+Al abrir una plantilla guardada se usan sus URLs existentes (también SVG).
+Si el borrador tiene slots de imagen vacíos o ausentes, se recuperan de
+`documentoVistaPrevia.sampleData` sin cargar encima los textos, geometría ni
+inventario publicados. Se respetan las URLs posteriores del borrador.
+**Quitar** marca una eliminación explícita (`null`), que no se recupera del snapshot.
+Elegir un archivo sustituye solo la vista previa en memoria; el autoguardado
+conserva la URL anterior hasta publicar. No se muestran alertas de pérdida por
+imágenes locales; recargar antes de publicar vuelve a la URL guardada.
+El catálogo de fuentes se carga de `FuentesTipograficas`; si todavía
 no se aplicó la migración de acceso del editor, se muestran familias de respaldo.
+
+**Marca y colores** contiene solo nombre y colores. La sección **Textos** detecta
+`{{text.title}}`, `{{text.subtitle}}` y `{{text.paragraph0}}`,
+`{{text.paragraph1}}`, etc. en las capas de texto, incluso anidadas en grupos o
+listados. Solo ofrece los campos presentes; no duplica variables y ordena
+párrafos numéricamente. Los párrafos admiten varias líneas. Son textos de ejemplo
+en `sampleData`, sin reemplazar las variables del documento. En modo edición se
+puede sustituir una variable por texto fijo; entonces deja de ofrecer su campo
+de prueba. No se borran automáticamente los datos antiguos al ocultar controles.
+Regresión: `/tests/browser/previewTexts.html`.
+
+Al seleccionar un QR, **Fondo del QR** permite activar un fondo sólido y elegir
+su color. **Fondo transparente** vuelve al comportamiento predeterminado.
+Se guarda como `qrBackgroundColor` en la capa y se conserva en vista previa,
+JSON, PNG/SVG y PDF. No agrega margen ni cambia el negro de los módulos.
 
 La vista previa permite seleccionar, mover, transformar y editar capas igual que
 el modo edición, incluidos atajos, deshacer/rehacer y el inspector. Estos cambios
@@ -69,8 +166,8 @@ vínculo a los colores de marca y restauración del color original. Se aplica al
 alfa de la imagen sin modificar el SVG remoto, conservando transparencias y
 opacidad, tanto en Konva/PNG como en el SVG final/exportaciones.
 
-`20261209130000_add_cinzel_decorative_font.sql` agrega **Cinzel Decorative** al
-catálogo de negocios actuales y futuros, con sus pesos Google Fonts 400/700/900.
+La inicial consolidada incluye **Cinzel Decorative** en el catálogo global,
+con sus pesos Google Fonts 400/700/900.
 El editor pide los pesos disponibles de cada familia, no variantes inexistentes.
 
 Regresión local sin Supabase: `npm run test:editor` y, con Vite activo,
@@ -85,8 +182,8 @@ completo ni se cargan las fuentes de los resultados: solo las elegidas.
 Permiten usar flechas, Enter y Escape y muestran errores de consulta.
 
 En **edición**, «Subir imagen fija a Storage» carga el archivo al bucket público
-`design-template-assets` y guarda su URL en `src`. Requiere la migración
-`20261208150000_design_template_assets_storage.sql`. El bucket acepta PNG,
+`design-template-assets` y guarda su URL en `src`. El bucket y sus políticas
+forman parte de la inicial consolidada. El bucket acepta PNG,
 JPEG, WebP y SVG hasta 5 MB; por tratarse de un editor sin autenticación,
 permite inserciones anónimas únicamente en ese bucket. No concede borrado ni
 sobrescritura. En **vista previa** las imágenes siguen siendo data URLs locales
@@ -94,9 +191,9 @@ en `sampleData`, sin subir archivos a Storage.
 
 ## Configuración y publicación
 
-Aplicar `20261208170000_template_configuration_and_publication.sql` y
-`20261208180000_shared_category_template_inventory.sql` además de
-las migraciones previas del editor y su bucket de imágenes.
+El esquema de configuración, publicación, catálogo compartido y Storage está
+incluido en `20261210000000_initial_schema.sql`. Es una baseline para una base
+vacía: para un desarrollo existente, seguir `SUPABASE_MIGRATIONS.md`.
 
 - `DisenosPlantillas.modalidad` y `Disenos.modalidad`: `PHYSICAL`, `DIGITAL`, `BOTH`.
   `Disenos` ya tenía esta columna; se reutiliza.
@@ -128,7 +225,9 @@ snapshot ni despublica la versión anterior.
 - `configuration`: nombre, descripción, categoría, modalidad, opciones de inventario
   y `exportConfiguration` (capacidades y valores predeterminados de salida).
 
-Los datos locales del editor no se sustituyen al publicar. `getPublished()`
+Al publicar, las imágenes locales se sustituyen por sus URLs subidas, también
+en el borrador, para poder reabrirlas desde Supabase. Se conservan las demás
+ediciones y cualquier imagen más reciente cambiada durante la subida. `getPublished()`
 consulta solo plantillas `ACTIVE`, publicadas y con snapshot; devuelve la
 configuración y la plantilla congeladas, no los cambios posteriores del borrador.
 El consumidor de la vista previa puede utilizar `previewDocument.document`;
@@ -147,7 +246,7 @@ Define tamaños terminados arbitrarios en mm (incluye Carta exacta y Tabloide),
 opción de medidas personalizadas, Único/Repetible, formas, orientación y marcas
 de corte. La hoja para repetición se configura aparte de la pieza. Imágenes usan
 sus propios tipos y lienzos en px; historias/publicaciones usan presets centrales.
-JSON exportado, importación, copias y recuperación local conservan estas opciones.
+JSON exportado, importación, copias y borradores remotos conservan estas opciones.
 El primer valor de cada lista es el predeterminado. Una única forma/orientación
 no presenta un selector innecesario al cliente. **Conservar medidas** evita
 intercambiar ancho/alto en piezas sin orientación.
@@ -160,8 +259,11 @@ requiere un renderer profesional todavía no implementado; no se entrega
 un borde vacío como si fuera sangrado. Véase [`TEMPLATE_EXPORT.md`](TEMPLATE_EXPORT.md).
 
 El historial (hasta 60 pasos) cubre el documento, no los metadatos ni los datos de
-prueba. El borrador local es solo recuperación, no la fuente de verdad. No se
-descarta silenciosamente al importar/abrir otro documento. El guardado remoto usa
+prueba. No hay borrador JSON local: el único guardado persistente es remoto.
+Las imágenes pendientes permanecen en memoria sin avisos al cerrar/reemplazar;
+solo los cambios reales del borrador sin guardar requieren confirmación.
+Solo se limpia la clave obsoleta `design-app:admin-editor:recovery:v1`,
+nunca las claves de sesión ni preferencias. El guardado remoto usa
 sobrescritura por ID: el último guardado prevalece, incluso si otra ventana
 modificó la plantilla. Las plantillas eliminadas no se pueden sobrescribir.
 
@@ -207,20 +309,15 @@ Ya no existe `plantillaId`. La columna `categoria` sigue siendo la agrupación
 comercial del producto/servicio (por ejemplo, Hamburguesas o Perros calientes),
 no la categoría de diseño.
 
-La migración `20261208180000_shared_category_template_inventory.sql`:
+La inicial consolidada crea directamente la relación e índices por categoría.
+Por selección explícita de los datos a conservar, este catálogo compartido
+inicia **vacío**: no genera productos dummy nuevos ni importa los históricos.
+Los datos de prueba y el snapshot de la plantilla conservada permanecen dentro
+de esa plantilla. Cargar ejemplos al catálogo compartido es una operación
+administrativa posterior, no parte del autoguardado.
 
-- Migra filas existentes a la categoría de su antigua plantilla.
-- Conserva las filas históricas; si varias plantillas tenían el mismo artículo,
-  deja activo el más reciente y archiva los duplicados.
-- Elimina la relación con plantillas y crea índices por categoría.
-- Crea productos y servicios con precios y características para todas las
-  categorías activas, incluso si aún no tienen plantillas. Usa ejemplos de
-  comida para menús/listas/habladores, de catálogo para catálogos/etiquetas,
-  corporativos para presentaciones/tarjetas/folletos, promociones para
-  flyers/banners/redes y ejemplos generales para otras categorías.
-- No duplica ni sobrescribe artículos existentes al volver a ejecutarse.
-- Deja acceso de lectura al editor, sin permitir que los cambios de preview
-  alteren el catálogo compartido.
+El editor mantiene acceso de lectura al catálogo, sin permitir que los cambios
+de preview lo alteren.
 
 El editor consulta automáticamente al abrir una plantilla, cambiar categoría o
 modificar el tipo de inventario/elemento único. Filtra productos, servicios o
@@ -343,6 +440,21 @@ Un JSON importado sin `sampleData` usa un contexto vacío: por eso
 `{{brand.logoUrl}}` y cualquier otra variable sin datos aparecen literalmente
 en la previsualización. El botón **Usar JSON de ejemplo** sí agrega datos de
 prueba para mostrar imágenes y textos de demostración.
+
+`{{product.priceLocal}}` es el equivalente opcional en Bs., calculado desde el
+precio numérico USD al renderizar inventario real con una tasa válida. Se puede
+usar como una capa de texto independiente debajo de `{{product.price}}`, con
+color, fuente y posición propios; `hideIfEmpty: true` elimina la línea del flujo
+si no hay equivalente. La autoría mantiene el metatag literal y seleccionable.
+BasicEditor y `/v/` respetan Mostrar tasa de cambio; no se guarda el monto
+convertido en el documento. Los alias `service.priceLocal` e `item.priceLocal`
+usan el mismo valor para servicios y repetidores genéricos.
+En **Vista previa** del AdminEditor se usa la misma tasa disponible del provider
+para calcular los equivalentes del inventario dummy cargado desde la categoría.
+Solo se enriquece el contexto del lienzo: volver a editar conserva la variable
+literal y ni autoguardar ni publicar guarda esos montos calculados.
+Sin tasa válida, o con Mostrar tasa desactivado en el documento, no aparece la
+línea en Bs.
 
 Contrato previsto para el adaptador de cuenta (todavía no conectado):
 
@@ -501,8 +613,7 @@ cambiar el lienzo web. Selecciona una lista vertical de primer nivel y asigna
 las demás capas visibles al encabezado/pie; el fondo `background` se repite.
 Configura sus repeticiones, márgenes en mm/px y salidas imagen/redes. PDF permite
 `PAGINATED` junto a pieza única y hoja repetible. No se activa automáticamente
-por altura ni categoría. Requiere la migración
-`20261209090000_paginated_template_exports.sql`.
+por altura ni categoría. Su validación está incluida en la inicial consolidada.
 Publicar valida las referencias de capa para evitar omitir arte. Bloques muy
 altos o flujos complejos incompatibles se rechazan al componer con el inventario
 real. Véase `TEMPLATE_EXPORT.md` para alcance y límites.

@@ -1,4 +1,5 @@
 import type { Design, DesignDocumentMiniatures } from '@/data/entities/Design'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Item } from '@/data/entities/Item'
 import type { DesignInventoryQuery, DesignRepository } from '@/data/repositories/DesignRepository'
 import { supabase } from '@/data/config/supabase/SupabaseConfig'
@@ -9,14 +10,29 @@ import { loadDesignInventory } from './designInventoryQuery'
 import { buildDesignMiniatures } from '@/helpers/designMiniatures'
 import { parseTemplateExportConfiguration } from '@/helpers/templateExportConfiguration'
 import type { TemplateExportConfiguration } from '@/data/entities/TemplateExportConfiguration'
+import { businessSocialUrl } from '@/helpers/businessSocialLinks'
+import type { PublicDesignEventType, PublicDesignSource } from '@/data/entities/PublicDesignEvent'
 
-const designViewSelect = '*, categoria:CategoriasDisenos(id, slug, nombre), estadisticas:EstadisticasDisenos(*)'
-const designSelect = `${designViewSelect}, inventario:DisenosInventario(productoServicioId, orden, estado)`
+const legacyDesignViewSelect = '*, negocio:Negocios(slug), categoria:CategoriasDisenos(id, slug, nombre), estadisticas:EstadisticasDisenos(*)'
+const designViewSelect = `${legacyDesignViewSelect}, qr:DisenosCodigosQR!DisenosCodigosQR_disenoId_fkey(id, codigoQr, enlaceRedireccion, estado, destinoDisenoId, bloqueadoPorKit, kitId, destino:Disenos!DisenosCodigosQR_destinoDisenoId_fkey(id, nombre, codigoPublico, modalidad, estado))`
+const inventorySelect = ', inventario:DisenosInventario(productoServicioId, orden, estado)'
+
+/** Keep legacy artwork readable during rollout; never hide QR persistence failures. */
+async function readWithQrFallback<T>(read: (selection: string) => PromiseLike<{ data: T; error: { code?: string; message: string } | null }>, inventory = false) {
+  const suffix = inventory ? inventorySelect : ''
+  const result = await read(designViewSelect + suffix)
+  if (result.error && ['PGRST200', 'PGRST205', '42P01'].includes(result.error.code ?? '') && result.error.message.includes('DisenosCodigosQR')) {
+    return read(legacyDesignViewSelect + suffix)
+  }
+  return result
+}
 
 export class SupabaseDesignRepository implements DesignRepository {
+  constructor(private readonly client: SupabaseClient = supabase) {}
+
   async getPublishedTemplateExportConfiguration(templateId: string): Promise<TemplateExportConfiguration | null> {
     if (!templateId) return null
-    const { data: configurationResult, error: configurationError } = await supabase
+    const { data: configurationResult, error: configurationError } = await this.client
       .from('DisenosPlantillasExportacionConfiguracion')
       .select('configuracion')
       .eq('disenoPlantillaId', templateId)
@@ -28,7 +44,7 @@ export class SupabaseDesignRepository implements DesignRepository {
     catch (error) { throw new Error('La configuración publicada de la plantilla no es válida.', { cause: error }) }
   }
   async refreshExportConfiguration(businessId: string, designId: string): Promise<Design> {
-    const { error } = await supabase.rpc('actualizarExportacionDisenoDesdePlantilla', {
+    const { error } = await this.client.rpc('actualizarExportacionDisenoDesdePlantilla', {
       p_negocio_id: businessId, p_diseno_id: designId,
     })
     if (error) throw new Error('No se pudo actualizar. Publica primero la configuración de exportación en /admin/editor.', { cause: error })
@@ -37,7 +53,7 @@ export class SupabaseDesignRepository implements DesignRepository {
     return design
   }
   async saveDocument(businessId: string, designId: string, document: NonNullable<Design['document']>, documentMiniatures?: DesignDocumentMiniatures): Promise<void> {
-    const { error } = await supabase.from('Disenos')
+    const { error } = await this.client.from('Disenos')
       .update({ documento: document, ...(documentMiniatures ? { documentoMiniaturas: documentMiniatures } : {}), fechaActualizacion: new Date().toISOString() })
       .eq('negocioId', businessId).eq('id', designId).neq('estado', 'DELETED')
       .select('id').single()
@@ -45,12 +61,13 @@ export class SupabaseDesignRepository implements DesignRepository {
   }
 
   getInventory(input: DesignInventoryQuery): Promise<Item[]> {
-    return loadDesignInventory(supabase, input)
+    return loadDesignInventory(this.client, input)
   }
 
-  async createFromTemplate(businessId: string, templateId: string): Promise<Design> {
-    const { data, error } = await supabase.rpc('crearDisenoDesdePlantilla', {
+  async createFromTemplate(businessId: string, templateId: string, requestId?: string): Promise<Design> {
+    const { data, error } = await this.client.rpc(requestId ? 'crearDisenoDesdePlantillaConSolicitud' : 'crearDisenoDesdePlantilla', {
       p_negocio_id: businessId, p_plantilla_id: templateId,
+      ...(requestId ? { p_solicitud_id: requestId } : {}),
     }).single()
     if (error) throw new Error('No se pudo crear el diseño desde la plantilla publicada.', { cause: error })
     const design = await this.getById(businessId, (data as { id: string }).id)
@@ -64,64 +81,89 @@ export class SupabaseDesignRepository implements DesignRepository {
   }
 
   async getAll(businessId: string): Promise<Design[]> {
-    const { data, error } = await supabase
+    const { data, error } = await readWithQrFallback((selection) => this.client
       .from('Disenos')
-      .select(designSelect)
+      .select(selection)
       .eq('negocioId', businessId)
       .neq('estado', 'DELETED')
-      .order('fechaActualizacion', { ascending: false })
+      .order('fechaActualizacion', { ascending: false }).returns<DesignSupabaseRow[]>(), true)
 
     if (error) throw error
-    return ((data ?? []) as DesignSupabaseRow[]).map(DesignMapper.toEntity)
+    return this.withDesignFonts(((data ?? []) as DesignSupabaseRow[]).map(DesignMapper.toEntity))
   }
 
   async getRecent(businessId: string, limit: number): Promise<Design[]> {
-    const { data, error } = await supabase
+    const { data, error } = await readWithQrFallback((selection) => this.client
       .from('Disenos')
-      .select(designSelect)
+      .select(selection)
       .eq('negocioId', businessId)
       .neq('estado', 'DELETED')
       .order('fechaActualizacion', { ascending: false })
-      .limit(limit)
+      .limit(limit).returns<DesignSupabaseRow[]>(), true)
 
     if (error) throw error
-    return ((data ?? []) as DesignSupabaseRow[]).map(DesignMapper.toEntity)
+    return this.withDesignFonts(((data ?? []) as DesignSupabaseRow[]).map(DesignMapper.toEntity))
   }
 
   async getById(businessId: string, id: string): Promise<Design | null> {
-    const { data, error } = await supabase
+    const { data, error } = await readWithQrFallback((selection) => this.client
       .from('Disenos')
-      .select(designViewSelect)
+      .select(selection)
       .eq('negocioId', businessId)
       .eq('id', id)
       .neq('estado', 'DELETED')
-      .maybeSingle()
+      .returns<DesignSupabaseRow[]>()
+      .maybeSingle())
 
     if (error) throw error
-    return data ? DesignMapper.toEntity(data as DesignSupabaseRow) : null
+    return data ? (await this.withDesignFonts([DesignMapper.toEntity(data as DesignSupabaseRow)]))[0] : null
   }
 
   async getByPublicCode(code: string): Promise<Design | null> {
-    const { data, error } = await supabase
+    const { data, error } = await readWithQrFallback((selection) => this.client
       .from('Disenos')
-      .select(designViewSelect)
+      .select(selection)
       .eq('codigoPublico', code)
       .eq('estado', 'ACTIVE')
-      .maybeSingle()
+      .returns<DesignSupabaseRow[]>()
+      .maybeSingle())
 
     if (error) throw error
-    return data ? DesignMapper.toEntity(data as DesignSupabaseRow) : null
+    return data ? (await this.withDesignFonts([DesignMapper.toEntity(data as DesignSupabaseRow)]))[0] : null
+  }
+
+  /** Resolve only chosen families, with the same private/anonymous client as the design. */
+  private async withDesignFonts(designs: Design[]): Promise<Design[]> {
+    const idsFor = (design: Design) => Object.values(design.document?.brandOverrides?.typography ?? {})
+      .filter((id): id is string => typeof id === 'string' && Boolean(id))
+    const ids = [...new Set(designs.flatMap(idsFor))]
+    if (!ids.length) return designs
+    const { data, error } = await this.client.from('FuentesTipograficas')
+      .select('id, proveedor, claveProveedor, nombre, familiaCss, variantes:VariantesFuentes(id, peso, estilo, formato, rutaStorage)')
+      .eq('estado', 'ACTIVE').in('id', ids)
+    if (error) throw new Error('No se pudieron cargar las fuentes del diseño.', { cause: error })
+    const fonts = BusinessProfileMapper.toFonts((data ?? []) as BusinessFontSupabaseRow[])
+    return designs.map((design) => ({ ...design, fonts: fonts.filter((font) => idsFor(design).includes(font.id)) }))
   }
 
   async getPublicBranding(businessId: string): Promise<PublicDesignBranding> {
-    const { data: business, error: businessError } = await supabase
+    const { data: business, error: businessError } = await this.client
       .from('Negocios')
-      .select('nombre')
+      .select('nombre, actividadComercial, eslogan, descripcion, whatsapp, instagram, facebook, tiktok')
       .eq('id', businessId)
       .maybeSingle()
     if (businessError) throw businessError
+    const businessDetails = {
+      activity: business?.actividadComercial ?? '',
+      slogan: business?.eslogan ?? '',
+      description: business?.descripcion ?? '',
+      socialLinks: (['whatsapp', 'instagram', 'facebook', 'tiktok'] as const).flatMap((network) => {
+        const url = businessSocialUrl(network, business?.[network] ?? null)
+        return url ? [{ network, url }] : []
+      }),
+    }
 
-    const { data: visual, error: visualError } = await supabase
+    const { data: visual, error: visualError } = await this.client
       .from('IdentidadesVisualesNegocios')
       .select('colorPrincipal, colorSecundario, colorAdicional, fuenteTitulosId, fuenteSubtitulosId, fuenteTextosId')
       .eq('negocioId', businessId)
@@ -129,7 +171,7 @@ export class SupabaseDesignRepository implements DesignRepository {
 
     if (visualError) throw visualError
 
-    const { data: businessColors, error: colorsError } = await supabase
+    const { data: businessColors, error: colorsError } = await this.client
       .from('ColoresIdentidadVisualNegocios')
       .select('color, orden')
       .eq('negocioId', businessId)
@@ -137,7 +179,7 @@ export class SupabaseDesignRepository implements DesignRepository {
 
     if (colorsError) throw colorsError
 
-    const { data: logos, error: logoError } = await supabase
+    const { data: logos, error: logoError } = await this.client
       .from('RecursosVisualesNegocios')
       .select('url, esPrincipal, orden')
       .eq('negocioId', businessId)
@@ -160,14 +202,14 @@ export class SupabaseDesignRepository implements DesignRepository {
           : [visual?.colorPrincipal, visual?.colorSecundario, visual?.colorAdicional]
             .filter((color): color is string => Boolean(color?.trim())),
         businessName: business?.nombre ?? '',
+        ...businessDetails,
         logoUrl,
       }
     }
 
-    const { data: fonts, error: fontsError } = await supabase
+    const { data: fonts, error: fontsError } = await this.client
       .from('FuentesTipograficas')
-      .select('id, negocioId, proveedor, claveProveedor, nombre, familiaCss, variantes:VariantesFuentes(id, peso, estilo, formato, rutaStorage)')
-      .eq('negocioId', businessId)
+      .select('id, proveedor, claveProveedor, nombre, familiaCss, variantes:VariantesFuentes(id, peso, estilo, formato, rutaStorage)')
       .eq('estado', 'ACTIVE')
       .in('id', fontIds)
 
@@ -184,12 +226,13 @@ export class SupabaseDesignRepository implements DesignRepository {
         : [visual?.colorPrincipal, visual?.colorSecundario, visual?.colorAdicional]
           .filter((color): color is string => Boolean(color?.trim())),
       businessName: business?.nombre ?? '',
+      ...businessDetails,
       logoUrl,
     }
   }
 
-  async recordPublicEvent(code: string, type: 'VIEW' | 'SHARE' | 'CTA_CLICK'): Promise<void> {
-    const { data: design, error: designError } = await supabase
+  async recordPublicEvent(code: string, type: PublicDesignEventType, source: PublicDesignSource = 'DIRECT', eventId?: string): Promise<void> {
+    const { data: design, error: designError } = await this.client
       .from('Disenos')
       .select('id')
       .eq('codigoPublico', code)
@@ -199,47 +242,23 @@ export class SupabaseDesignRepository implements DesignRepository {
     if (designError) throw designError
     if (!design) return
 
-    const { data: stats, error: statsError } = await supabase
-      .from('EstadisticasDisenos')
-      .select('id, visualizacionesTotal, visitantesUnicos, clicsTotal, compartidosTotal')
-      .eq('disenoId', design.id)
-      .maybeSingle()
-    if (statsError) throw statsError
-    if (!stats) return
-
-    const increments = {
-      visualizacionesTotal: type === 'VIEW' ? 1 : 0,
-      visitantesUnicos: type === 'VIEW' ? 1 : 0,
-      clicsTotal: type === 'CTA_CLICK' ? 1 : 0,
-      compartidosTotal: type === 'SHARE' ? 1 : 0,
-    }
-    const { error: updateError } = await supabase
-      .from('EstadisticasDisenos')
-      .update({
-        visualizacionesTotal: Number(stats.visualizacionesTotal) + increments.visualizacionesTotal,
-        visitantesUnicos: Number(stats.visitantesUnicos) + increments.visitantesUnicos,
-        clicsTotal: Number(stats.clicsTotal) + increments.clicsTotal,
-        compartidosTotal: Number(stats.compartidosTotal) + increments.compartidosTotal,
-        ultimaVisualizacion: type === 'VIEW' ? new Date().toISOString() : undefined,
-      })
-      .eq('id', stats.id)
-    if (updateError) throw updateError
-
-    const { error: eventError } = await supabase
+    // The INSERT and aggregate increments are one database transaction.
+    const { error: eventError } = await this.client
       .from('EventosDisenos')
-      .insert({ disenoId: design.id, tipo: type })
+      .insert({ ...(eventId ? { id: eventId } : {}), disenoId: design.id, tipo: type, origen: source })
+    if (eventId && eventError?.code === '23505') return
     if (eventError) throw eventError
   }
 
   async saveInventory(designId: string, businessId: string, items: Item[]): Promise<void> {
-    const { error: updateError } = await supabase
+    const { error: updateError } = await this.client
       .from('DisenosInventario')
       .update({ estado: 'DELETED' })
       .eq('disenoId', designId)
     if (updateError) throw updateError
 
     if (items.length > 0) {
-      const { error: upsertError } = await supabase
+      const { error: upsertError } = await this.client
         .from('DisenosInventario')
         .upsert(items.map((item, index) => ({
           disenoId: designId,
@@ -250,7 +269,7 @@ export class SupabaseDesignRepository implements DesignRepository {
       if (upsertError) throw upsertError
     }
 
-    const { error: designError } = await supabase
+    const { error: designError } = await this.client
       .from('Disenos')
       .update({ tieneInventario: items.length > 0 })
       .eq('id', designId)
@@ -259,15 +278,22 @@ export class SupabaseDesignRepository implements DesignRepository {
   }
 
   async savePaymentMethodsVisibility(designId: string, businessId: string, visible: boolean): Promise<void> {
-    const { error } = await supabase.from('Disenos')
+    const { error } = await this.client.from('Disenos')
       .update({ mostrarMetodosPagos: visible })
       .eq('id', designId)
       .eq('negocioId', businessId)
     if (error) throw error
   }
 
+  async saveOrderRequests(designId: string, businessId: string, enabled: boolean): Promise<void> {
+    const { error } = await this.client.from('Disenos')
+      .update({ solicitarPedidos: enabled, fechaActualizacion: new Date().toISOString() })
+      .eq('id', designId).eq('negocioId', businessId).neq('estado', 'DELETED').select('id').single()
+    if (error) throw new Error('No se pudo guardar la configuración de pedidos.', { cause: error })
+  }
+
   async delete(designId: string, businessId: string): Promise<void> {
-    const { error } = await supabase
+    const { error } = await this.client
       .from('Disenos')
       .update({ estado: 'DELETED' })
       .eq('id', designId)

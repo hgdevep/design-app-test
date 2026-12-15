@@ -2,24 +2,27 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type Konva from 'konva'
 import type { BusinessFont } from '@/data/entities/BusinessFont'
 import type { DesignModality, DesignInventoryType, DesignUniqueItemType } from '@/data/entities/Design'
-import type { DesignTemplate, DesignTemplateInput, TemplateCategory, TemplateData, TemplateLayer, TemplateLayerType } from '@/data/entities/DesignTemplate'
+import type { DesignTemplate, DesignTemplateInput, TemplateCategory, TemplateData, TemplateInventoryItem, TemplateLayer, TemplateLayerType } from '@/data/entities/DesignTemplate'
 import type { ManageDesignTemplates } from '@/data/useCases/ManageDesignTemplates'
+import type { ManageDesignTemplateKits } from '@/data/useCases/ManageDesignTemplateKits'
 import { useDebounce } from '@/ui/hooks/useDebounce'
 import { collectTemplateTags, isRecord, mapTemplateLayer, moveTemplateLayer, parseTemplateData, parseTemplateDocument, reorderTemplateLayer } from '@/helpers/templateDocument'
-import { applyCategoryInventory, configureTemplateInventory } from '@/helpers/templatePublication'
+import { applyCategoryInventory, applyPreviewExchangeRate, configureTemplateInventory } from '@/helpers/templatePublication'
+import { useExchangeRate } from '@/ui/hooks/useExchangeRate'
 import { EditorCanvas } from './components/EditorCanvas'
 import { EditorField, JsonField } from './components/EditorFields'
 import { LayerInspector } from './components/LayerInspector'
 import { PreviewDataPanel } from './components/PreviewDataPanel'
 import { InventoryLimitsFields } from './components/InventoryLimitsFields'
+import { TemplateKitsPanel } from './components/TemplateKitsPanel'
 import { useEditorHistory } from './hooks/useEditorHistory'
 import { ExportConfigurationPanel } from './components/ExportConfigurationPanel'
 import { createTemplateExportConfiguration, parseTemplateExportConfiguration } from '@/helpers/templateExportConfiguration'
+import { createTemplateDraft, promoteTemplateImages, publishedTemplateImages } from '@/helpers/templateDraft'
 import type { TemplateExportConfiguration } from '@/data/entities/TemplateExportConfiguration'
 import { createEditorLayer, exampleDocument, sampleData as exampleData, tagCatalog } from './examples'
 import './AdminEditor.css'
 
-const draftKey = 'design-app:admin-editor:recovery:v1'
 const emptyFonts: BusinessFont[] = []
 const messageOf = (cause: unknown) => cause instanceof Error ? cause.message : 'Ocurrió un error inesperado.'
 const inputOf = (value: DesignTemplateInput): DesignTemplateInput => ({
@@ -29,7 +32,7 @@ const inputOf = (value: DesignTemplateInput): DesignTemplateInput => ({
   document: value.document, sampleData: value.sampleData,
   exportConfiguration: value.exportConfiguration,
 })
-const fingerprint = (input: DesignTemplateInput) => JSON.stringify(inputOf(input))
+const fingerprint = (input: DesignTemplateInput, baseline?: DesignTemplateInput) => JSON.stringify(inputOf(createTemplateDraft(input, baseline)))
 
 function download(content: Blob | string, name: string) {
   const url = typeof content === 'string' ? content : URL.createObjectURL(content)
@@ -83,7 +86,8 @@ function readImport(raw: unknown): DesignTemplateInput {
   }
 }
 
-export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { templates: ManageDesignTemplates; fonts?: BusinessFont[]; searchFonts?: (search: string) => Promise<BusinessFont[]> }) {
+export function AdminEditor({ templates, kits, fonts = emptyFonts, searchFonts }: { templates: ManageDesignTemplates; kits?: ManageDesignTemplateKits; fonts?: BusinessFont[]; searchFonts?: (search: string) => Promise<BusinessFont[]> }) {
+  const exchangeRate = useExchangeRate()
   const history = useEditorHistory()
   const { document, reset, clear, commit, undo, redo } = history
   const [name, setName] = useState('Nueva plantilla')
@@ -99,7 +103,7 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
   const [remote, setRemote] = useState<{ id: string; revision: number } | undefined>()
   const [savedKey, setSavedKey] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [tab, setTab] = useState<'template' | 'layers' | 'data'>('template')
+  const [tab, setTab] = useState<'template' | 'layers' | 'data' | 'kits'>('template')
   const [categories, setCategories] = useState<TemplateCategory[]>([])
   const [catalog, setCatalog] = useState<DesignTemplate[]>([])
   const [catalogLoading, setCatalogLoading] = useState(true)
@@ -116,16 +120,12 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
   const [importOpen, setImportOpen] = useState(true)
   const [importText, setImportText] = useState('')
   const [importError, setImportError] = useState('')
-  const [recovery, setRecovery] = useState<string | null>(() => {
-    try { return localStorage.getItem(draftKey) } catch { return null }
-  })
   const catalogStartupHandled = useRef(false)
   const autoSaveFailedKey = useRef<string | null>(null)
-  const recoveryRestored = useRef(false)
   const stageRef = useRef<Konva.Stage>(null)
   const documentGeneration = useRef(0)
   const [inventoryReload, setInventoryReload] = useState(0)
-  const [inventoryCatalog, setInventoryCatalog] = useState({ key: '', loading: false, error: '' })
+  const [inventoryCatalog, setInventoryCatalog] = useState<{ key: string; loading: boolean; error: string; items: TemplateInventoryItem[] }>({ key: '', loading: false, error: '', items: [] })
   const inventoryKey = `${categoryId}:${inventoryType}:${uniqueItemType}:${inventoryReload}`
   const inventoryReady = !hasInventory || !categoryId || (inventoryCatalog.key === inventoryKey && !inventoryCatalog.loading && !inventoryCatalog.error)
   const hasDocument = Boolean(document)
@@ -133,14 +133,14 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
     if (!hasDocument || !hasInventory || !categoryId || !inventoryType) return
     let cancelled = false
     const generation = documentGeneration.current
-    setInventoryCatalog({ key: inventoryKey, loading: true, error: '' })
+    setInventoryCatalog({ key: inventoryKey, loading: true, error: '', items: [] })
     void templates.getInventory(categoryId, inventoryType, uniqueItemType).then((items) => {
       if (cancelled || generation !== documentGeneration.current) return
       setSampleData((current) => applyCategoryInventory(current, items, { hasInventory, inventoryType, uniqueItemType }))
-      setInventoryCatalog({ key: inventoryKey, loading: false, error: '' })
+      setInventoryCatalog({ key: inventoryKey, loading: false, error: '', items })
     }).catch((cause) => {
       if (!cancelled && generation === documentGeneration.current) {
-        setInventoryCatalog({ key: inventoryKey, loading: false, error: messageOf(cause) })
+        setInventoryCatalog({ key: inventoryKey, loading: false, error: messageOf(cause), items: [] })
       }
     })
     return () => { cancelled = true }
@@ -150,10 +150,17 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
   const configuredSampleData = useMemo(() => inventoryReady
     ? configureTemplateInventory(sampleData, { hasInventory, inventoryType, uniqueItemType })
     : applyCategoryInventory(sampleData, [], { hasInventory, inventoryType, uniqueItemType }), [sampleData, hasInventory, inventoryType, uniqueItemType, inventoryReady])
+  const canvasSampleData = useMemo(() => {
+    const context = preview && inventoryReady
+      ? applyPreviewExchangeRate(configuredSampleData, inventoryCatalog.items, document?.showExchangeRate !== false ? exchangeRate : null)
+      : configuredSampleData
+    return { ...context, design: { qrCode: 'https://example.org/negocio/vista-previa' } }
+  }, [preview, inventoryReady, configuredSampleData, inventoryCatalog.items, document?.showExchangeRate, exchangeRate])
   const input = useMemo<DesignTemplateInput | null>(() => document ? {
     name, description, categoryId, hasInventory, uniqueProductService, modality, inventoryType, uniqueItemType, document, sampleData: configuredSampleData, exportConfiguration,
   } : null, [name, description, categoryId, hasInventory, uniqueProductService, modality, inventoryType, uniqueItemType, document, configuredSampleData, exportConfiguration])
-  const inputKey = useMemo(() => input ? fingerprint(input) : null, [input])
+  const persistedTemplate = catalog.find((template) => template.id === remote?.id)
+  const inputKey = useMemo(() => input ? fingerprint(input, persistedTemplate) : null, [input, persistedTemplate])
   const dirty = Boolean(inputKey && inputKey !== savedKey)
   const debouncedInput = useDebounce(input, 900)
   const tags = useMemo(() => document ? collectTemplateTags(document) : [], [document])
@@ -187,25 +194,22 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
   }, [])
 
   useEffect(() => {
-    if (!input) return
-    const timer = window.setTimeout(() => {
-      try { localStorage.setItem(draftKey, JSON.stringify({ ...input, sampleData: inventoryReady ? input.sampleData : sampleData, remote, savedKey })) }
-      catch { setError('No se pudo guardar el borrador local (espacio insuficiente). Descarga el JSON para no perder tu trabajo.') }
-    }, 600)
-    return () => window.clearTimeout(timer)
-  }, [input, sampleData, inventoryReady, remote, savedKey])
+    // Remove only the obsolete editor copy. Never read/restore/store a local JSON.
+    try { localStorage.removeItem('design-app:admin-editor:recovery:v1') }
+    catch { /* A blocked browser storage must not prevent backend editing. */ }
+  }, [])
 
   // New valid drafts are saved automatically too. One shared lock serializes
   // autosave/publication; never save a debounced value from an older document.
   useEffect(() => {
     if (!inventoryReady || !debouncedInput || debouncedInput !== input || saving || saveInFlight.current
       || !debouncedInput.name.trim() || !debouncedInput.categoryId) return
-    const candidateKey = fingerprint(debouncedInput)
+    const candidateKey = fingerprint(debouncedInput, persistedTemplate)
     if (candidateKey === savedKey || candidateKey === autoSaveFailedKey.current) return
     const generation = documentGeneration.current
     saveInFlight.current = true
     setSaving(true)
-    void templates.save(debouncedInput, remote)
+    void templates.save(debouncedInput, remote ? { ...remote, baseline: persistedTemplate } : undefined)
       .then((result) => {
         if (generation !== documentGeneration.current) return
         setRemote({ id: result.id, revision: result.revision })
@@ -223,7 +227,7 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
         saveInFlight.current = false
         setSaving(false)
       })
-  }, [debouncedInput, input, inventoryReady, remote, savedKey, saving, templates])
+  }, [debouncedInput, input, inventoryReady, remote, savedKey, saving, templates, persistedTemplate])
 
   useEffect(() => {
     if (!dirty) return
@@ -287,37 +291,12 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
     setImportOpen(false); setImportError(''); setError(''); setNotice('')
   }
 
-  useEffect(() => {
-    if (!recovery || recoveryRestored.current || catalogLoading || document) return
-    recoveryRestored.current = true
-    try {
-      const raw: unknown = JSON.parse(recovery)
-      const restored = readImport(raw)
-      const identity = isRecord(raw) && isRecord(raw.remote) && typeof raw.remote.id === 'string' && typeof raw.remote.revision === 'number'
-        ? { id: raw.remote.id, revision: raw.remote.revision } : undefined
-      openDocument(restored, identity, isRecord(raw) && typeof raw.savedKey === 'string' ? raw.savedKey : null)
-      setRecovery(null)
-    } catch {
-      // Keep the recovery action available in the import modal when the
-      // browser contains an old/corrupt draft.
-    }
-  }, [recovery, catalogLoading, document])
-  const confirmReplace = () => !dirty || window.confirm('Hay cambios sin guardar en Supabase. ¿Reemplazar el documento actual? Descarga antes el JSON si quieres conservarlos.')
+  const confirmReplace = () => !dirty || window.confirm('Hay cambios sin guardar en Supabase. ¿Reemplazar el documento actual?')
   const applyImport = () => {
     try {
       const next = readImport(JSON.parse(importText))
       if (confirmReplace()) openDocument(next)
     } catch (cause) { setImportError(messageOf(cause)) }
-  }
-  const recoverDraft = () => {
-    try {
-      const raw: unknown = JSON.parse(recovery ?? '')
-      const restored = readImport(raw)
-      const identity = isRecord(raw) && isRecord(raw.remote) && typeof raw.remote.id === 'string' && typeof raw.remote.revision === 'number'
-        ? { id: raw.remote.id, revision: raw.remote.revision } : undefined
-      openDocument(restored, identity, isRecord(raw) && typeof raw.savedKey === 'string' ? raw.savedKey : null)
-      setRecovery(null)
-    } catch (cause) { setImportError(`No se pudo recuperar el borrador: ${messageOf(cause)}`) }
   }
   const addLayer = (type: TemplateLayerType) => {
     if (!document) return
@@ -367,15 +346,20 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
   }
   const publish = async () => {
     if (!input || !remote || !inventoryReady || saveInFlight.current) return
+    const generation = documentGeneration.current
     saveInFlight.current = true
     autoSaveFailedKey.current = null
     setSaving(true); setPublishing(true); setError(''); setNotice('')
     try {
       const result = await templates.publish(input, remote)
-      setRemote({ id: result.id, revision: result.revision })
-      setSavedKey(fingerprint(input))
       setCatalog((current) => [result, ...current.filter((template) => template.id !== result.id)])
       setCatalogError('')
+      if (generation !== documentGeneration.current) return
+      const images = publishedTemplateImages(input, result)
+      commit((current) => promoteTemplateImages(current, images))
+      setSampleData((current) => promoteTemplateImages(current, images))
+      setRemote({ id: result.id, revision: result.revision })
+      setSavedKey(fingerprint({ ...input, document: result.document, sampleData: result.sampleData }))
       setNotice('Plantilla publicada. La vista previa y sus imágenes están disponibles para los usuarios.')
     } catch (cause) { setError(messageOf(cause)) }
     finally { saveInFlight.current = false; setSaving(false); setPublishing(false) }
@@ -434,8 +418,10 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
     </header>
     <div className="ae-main">
       <aside className="ae-sidebar ae-left">
-        <nav className="ae-tabs" aria-label="Panel del editor">{(['template', 'layers', 'data'] as const).map((value, index) => <button key={value} aria-selected={tab === value} onClick={() => setTab(value)}>{['Plantilla', 'Capas', 'Variables'][index]}</button>)}</nav>
+        <nav className={`ae-tabs ${kits ? 'ae-tabs-with-kits' : ''}`} aria-label="Panel del editor">{(['template', 'layers', 'data'] as const).map((value, index) => <button key={value} aria-selected={tab === value} onClick={() => setTab(value)}>{['Plantilla', 'Capas', 'Variables'][index]}</button>)}{kits && <button aria-selected={tab === 'kits'} onClick={() => setTab('kits')}>Kits</button>}</nav>
         <div className="ae-panel-scroll">
+          {kits && <div hidden={tab !== 'kits'}><TemplateKitsPanel kits={kits} catalog={catalog} categories={categories} catalogLoading={catalogLoading} catalogError={catalogError}
+            onReloadCatalog={() => { setCatalogLoading(true); void loadCatalog() }} /></div>}
           {tab === 'template' && <>
             <section className="ae-section"><h2>Configuración</h2>
               <EditorField label="Nombre de plantilla" value={name} onChange={setName} />
@@ -512,15 +498,15 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
         <div className="ae-canvas-top"><span>{document ? `${document.width} × ${document.height} px` : 'Sin documento'} <span className="ae-top-divider">/</span> {preview ? 'Vista previa' : 'Lienzo de trabajo'}</span><button disabled={!document} className={preview ? 'is-active' : ''} onClick={() => setPreview(!preview)}>{preview ? 'Volver a editar' : 'Vista previa'}</button></div>
         {(error || notice) && <div className={`ae-notice ${error ? 'ae-notice-error' : ''}`} role={error ? 'alert' : 'status'}><span>{error || notice}</span><button aria-label="Cerrar aviso" onClick={() => { setError(''); setNotice('') }}>×</button></div>}
         <div className="ae-workspace" ref={workspaceRef}>
-          {document ? <div className="ae-artboard-wrap"><div className="ae-artboard-caption">{name}</div><div className="ae-artboard"><EditorCanvas document={document} sampleData={configuredSampleData} selectedId={selectedId} onSelect={setSelectedId} onPatch={patchLayer} stageRef={stageRef} scale={scale} preview={preview} /></div></div>
+          {document ? <div className="ae-artboard-wrap"><div className="ae-artboard-caption">{name}</div><div className="ae-artboard"><EditorCanvas document={document} sampleData={canvasSampleData} selectedId={selectedId} onSelect={setSelectedId} onPatch={patchLayer} stageRef={stageRef} scale={scale} preview={preview} printConfiguration={exportConfiguration.print} /></div></div>
             : <div className="ae-empty"><span className="ae-empty-symbol">{'{ }'}</span><h1>Una plantilla.<br />Muchas posibilidades.</h1><p>Importa tu JSON inicial para comenzar.</p><button className="ae-primary" onClick={() => setImportOpen(true)}>Cargar documento</button></div>}
         </div>
         <div className="ae-bottom"><div className="ae-tools" aria-label="Agregar capa">
-          {([['text', 'T', 'Texto'], ['rect', '□', 'Rectángulo'], ['circle', '○', 'Círculo'], ['image', '▧', 'Imagen'], ['repeat', '☷', 'Listado']] as const).map(([type, icon, label]) => <button key={type} disabled={!document} title={`Agregar ${label.toLowerCase()}`} onClick={() => addLayer(type)}><span>{icon}</span><small>{label}</small></button>)}
+          {([['text', 'T', 'Texto'], ['rect', '□', 'Rectángulo'], ['circle', '○', 'Círculo'], ['image', '▧', 'Imagen'], ['qrCode', '▦', 'QR'], ['repeat', '☷', 'Listado']] as const).map(([type, icon, label]) => <button key={type} disabled={!document} title={`Agregar ${label.toLowerCase()}`} onClick={() => addLayer(type)}><span>{icon}</span><small>{label}</small></button>)}
         </div><div className="ae-tools ae-history"><button title="Deshacer (Ctrl/⌘ Z)" disabled={!history.canUndo} onClick={undo}>↶</button><button title="Rehacer (Ctrl/⌘ Shift Z)" disabled={!history.canRedo} onClick={redo}>↷</button></div>
           <div className="ae-tools ae-zoom"><button aria-label="Alejar" onClick={() => setZoom(Math.max(0.02, scale / 1.2))}>−</button><span>{Math.round(scale * 100)}%</span><button aria-label="Acercar" onClick={() => setZoom(Math.min(3, scale * 1.2))}>+</button><button onClick={() => setZoom(null)}>Ajustar</button></div>
         </div>
-        <footer className="ae-footer">Flechas: mover · Shift: 10 px · Ctrl/⌘ D: duplicar · Supr: eliminar<span>Borrador local de recuperación</span></footer>
+        <footer className="ae-footer">Flechas: mover · Shift: 10 px · Ctrl/⌘ D: duplicar · Supr: eliminar<span>Vista previa: los archivos se suben al publicar</span></footer>
       </section>
       <aside className="ae-sidebar ae-right"><div className="ae-panel-scroll">
         {selected && document && <LayerInspector key={selected.id} layer={selected} document={document} sampleData={configuredSampleData} onPatch={(patch) => patchLayer(selected.id, patch)} onDelete={removeSelected} onDuplicate={duplicateSelected} onAlign={alignSelected} onImageUpload={(file) => void uploadImage(file)} />}
@@ -532,12 +518,12 @@ export function AdminEditor({ templates, fonts = emptyFonts, searchFonts }: { te
     {importOpen && <div className="ae-modal-backdrop"><section className="ae-modal" role="dialog" aria-modal="true" aria-labelledby="ae-import-title">
       <div className="ae-modal-heading"><div><span className="ae-kicker">PUNTO DE PARTIDA</span><h1 id="ae-import-title">Comienza con tu JSON</h1></div>{document && <button aria-label="Cerrar importación" onClick={() => setImportOpen(false)}>×</button>}</div>
       <p>Usa el formato de <code>home.html</code>: <code>{'{ width, height, layers }'}</code>, o importa una plantilla exportada. Los metatags se conservan editables.</p>
-      <div className="ae-import-actions"><label className="ae-upload">Abrir archivo .json<input type="file" accept=".json,application/json" onChange={async (event) => {
+      <div className="ae-import-actions">{kits && <button onClick={() => { setImportOpen(false); setTab('kits') }}>Administrar kits</button>}<label className="ae-upload">Abrir archivo .json<input type="file" accept=".json,application/json" onChange={async (event) => {
         const file = event.target.files?.[0]; event.target.value = ''
         if (!file) return
         if (file.size > 10 * 1024 * 1024) { setImportError('Máximo 10 MB por JSON.'); return }
         try { setImportText(await file.text()); setImportError('') } catch (cause) { setImportError(messageOf(cause)) }
-      }} /></label><button onClick={() => { setImportText(JSON.stringify({ ...exampleDocument, sampleData: exampleData }, null, 2)); setImportError('') }}>Usar JSON de ejemplo</button>{recovery && <button onClick={recoverDraft}>Recuperar borrador local</button>}</div>
+      }} /></label><button onClick={() => { setImportText(JSON.stringify({ ...exampleDocument, sampleData: exampleData }, null, 2)); setImportError('') }}>Usar JSON de ejemplo</button></div>
       <label className="ae-field"><span>JSON inicial</span><textarea autoFocus spellCheck={false} className="ae-import-text" placeholder={'{\n  "width": 1080,\n  "height": 1920,\n  "layers": [...]\n}'} value={importText} onChange={(event) => setImportText(event.target.value)} /></label>
       {importError && <p role="alert" className="ae-error">{importError}</p>}
       <div className="ae-modal-footer"><span>Se admiten text, rect, circle, image, group y repeat.</span><button className="ae-primary" disabled={!importText.trim()} onClick={applyImport}>Crear desde JSON →</button></div>

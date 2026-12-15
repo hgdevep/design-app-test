@@ -3,7 +3,7 @@ import type { TemplateExportConfiguration } from './TemplateExportConfiguration.
 
 export type TemplateValue = string | number | boolean | null | TemplateValue[] | { [key: string]: TemplateValue }
 export type TemplateData = { [key: string]: TemplateValue }
-export type TemplateLayerType = 'text' | 'rect' | 'circle' | 'image' | 'repeat' | 'list' | 'group' | 'polygon' | 'line'
+export type TemplateLayerType = 'text' | 'rect' | 'circle' | 'image' | 'qrCode' | 'repeat' | 'list' | 'group' | 'polygon' | 'line'
 
 /** Portable, declarative document. Never store Konva's serialized scene graph. */
 export interface TemplateLayer {
@@ -17,7 +17,11 @@ export interface TemplateLayer {
   height?: number | 'auto'
   radius?: number
   text?: string
+  /** Omit an empty resolved text layer from flow, but keep it in authoring mode. */
+  hideIfEmpty?: boolean
   src?: string
+  /** Optional solid backing for QR only. Empty/omitted means transparent, with no margin. */
+  qrBackgroundColor?: string
   /** Solid color applied to the image alpha, including SVG artwork. */
   tint?: string
   fill?: string
@@ -27,6 +31,9 @@ export interface TemplateLayer {
   rotation?: number
   scaleX?: number
   scaleY?: number
+  /** User translation after automatic layout; never baked into reusable geometry. */
+  positionOffsetX?: number
+  positionOffsetY?: number
   opacity?: number
   visible?: boolean
   locked?: boolean
@@ -63,6 +70,8 @@ export interface TemplateLayer {
 }
 
 export type TemplateImageOverride = { url?: string; scale?: number; tint?: string }
+export type TemplateTextRole = 'title' | 'subtitle' | 'body'
+export type TemplateTextWeight = 400 | 500 | 700
 
 export interface TemplateBrandOverrides {
   backgroundColor?: string
@@ -71,7 +80,12 @@ export interface TemplateBrandOverrides {
   logoScale?: number
   typography?: Partial<Record<'title' | 'subtitle' | 'body', string | null>>
   textScales?: Partial<Record<'title' | 'subtitle' | 'body', number>>
+  textWeights?: Partial<Record<TemplateTextRole, TemplateTextWeight>>
+  textVariants?: Partial<Record<TemplateTextRole, string>>
+  textLineHeights?: Partial<Record<TemplateTextRole, number>>
   textColors?: Partial<Record<'title' | 'subtitle' | 'body' | 'price', string>>
+  /** Per-design content keyed by the complete text.* binding; empty strings are intentional. */
+  textValues?: Record<string, string>
   imageOverrides?: Record<string, TemplateImageOverride>
 }
 
@@ -89,6 +103,8 @@ export interface TemplateDocument {
   layers: TemplateLayer[]
   inventoryLimits?: TemplateInventoryLimits
   brandOverrides?: TemplateBrandOverrides
+  /** Artwork and public order amounts show the USD/Bs. reference unless disabled. */
+  showExchangeRate?: boolean
 }
 
 export interface TemplateCategory {

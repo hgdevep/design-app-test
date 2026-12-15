@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 type UseFetchOptions = {
   enabled?: boolean
   cacheKey: string
+  /** Optional silent refresh. Does not invalidate data or show loading states. */
+  refreshIntervalMs?: number
 }
 
 type UseFetchResult<T> = {
@@ -18,17 +20,20 @@ type UseFetchResult<T> = {
  * The cache key keeps data alive while navigating between screens and
  * invalidates it when the authenticated user changes.
  */
-export function useFetch<T>(fetcher: () => Promise<T>, { enabled = true, cacheKey }: UseFetchOptions): UseFetchResult<T> {
+export function useFetch<T>(fetcher: () => Promise<T>, { enabled = true, cacheKey, refreshIntervalMs = 0 }: UseFetchOptions): UseFetchResult<T> {
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<Error | null>(null)
   const [loadedKey, setLoadedKey] = useState<string | null>(null)
+  const fetcherRef = useRef(fetcher)
+  useEffect(() => { fetcherRef.current = fetcher }, [fetcher])
 
   useEffect(() => {
     if (!enabled || loadedKey === cacheKey) return
 
     let isMounted = true
     setError(null)
-    void fetcher()
+    const load = fetcherRef.current
+    void Promise.resolve().then(load)
       .then((result) => {
         if (!isMounted) return
         setData(result)
@@ -36,6 +41,7 @@ export function useFetch<T>(fetcher: () => Promise<T>, { enabled = true, cacheKe
       })
       .catch((fetchError: unknown) => {
         if (!isMounted) return
+        setData(null)
         setError(fetchError instanceof Error ? fetchError : new Error('No se pudieron cargar los datos'))
         setLoadedKey(cacheKey)
       })
@@ -44,6 +50,31 @@ export function useFetch<T>(fetcher: () => Promise<T>, { enabled = true, cacheKe
       isMounted = false
     }
   }, [cacheKey, enabled, loadedKey])
+
+  useEffect(() => {
+    if (!enabled || loadedKey !== cacheKey || !Number.isFinite(refreshIntervalMs) || refreshIntervalMs <= 0) return
+    let active = true
+    let pending = false
+    const refresh = async () => {
+      if (!active || pending || document.visibilityState === 'hidden') return
+      pending = true
+      try {
+        const result = await fetcherRef.current()
+        if (active) { setData(result); setError(null) }
+      } catch {
+        // Keep the last successful snapshot (including an empty list).
+        // An initial-load error remains visible until a request succeeds.
+      } finally { pending = false }
+    }
+    const onVisible = () => { if (document.visibilityState === 'visible') void refresh() }
+    const timer = window.setInterval(() => { void refresh() }, refreshIntervalMs)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [cacheKey, enabled, loadedKey, refreshIntervalMs])
 
   const updateData = (value: T | null) => {
     setData(value)

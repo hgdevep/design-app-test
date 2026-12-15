@@ -1,5 +1,6 @@
 import type { TemplateData, TemplateDocument, TemplateLayer } from '../data/entities/DesignTemplate.ts'
 import { resolveTemplateString, safeImageSource } from './templateDocument.ts'
+import { isQrLayer } from './designQrCode.ts'
 
 export type EditableDesignImage = {
   id: string
@@ -20,12 +21,13 @@ export function getEditableDesignImages(document: TemplateDocument, data: Templa
   const visit = (layers: TemplateLayer[]) => {
     for (const layer of layers) {
       const source = layer.src ?? ''
-      if (layer.type === 'image' && !layer.isLogo && !/\{\{\s*brand\.(logo|logoUrl)\s*\}\}/.test(source)) {
+      if (layer.type === 'image' && !isQrLayer(layer) && !layer.isLogo && !/\{\{\s*brand\.(logo|logoUrl)\s*\}\}/.test(source)) {
         const override = document.brandOverrides?.imageOverrides?.[layer.id]
         const resolved = resolveTemplateString(source, data)
         const replaceable = /\{\{[^{}]+\}\}/.test(source)
         const url = (replaceable ? override?.url : undefined) ?? resolved
-        const tint = override?.tint ?? resolveTemplateString(layer.tint ?? '', data)
+        const rawTint = override?.tint ?? resolveTemplateString(layer.tint ?? '', data)
+        const tint = /^#[\da-f]{3}$/i.test(rawTint) ? `#${[...rawTint.slice(1)].map((digit) => digit + digit).join('')}` : rawTint
         result.push({
           id: layer.id, label: layer.name?.trim() || `Imagen ${result.length + 1}`,
           url: safeImageSource(url) ?? '',
@@ -45,7 +47,7 @@ export function getEditableDesignImages(document: TemplateDocument, data: Templa
 export function applyDesignImageOverrides(document: TemplateDocument): TemplateDocument {
   const visit = (layers: TemplateLayer[]): TemplateLayer[] => layers.map((layer) => {
     const override = document.brandOverrides?.imageOverrides?.[layer.id]
-    const updated = override && layer.type === 'image' ? {
+    const updated = override && layer.type === 'image' && !isQrLayer(layer) ? {
       ...layer,
       ...(override.url !== undefined && /\{\{[^{}]+\}\}/.test(layer.src ?? '') ? { src: override.url } : {}),
       ...(override.tint !== undefined ? { tint: override.tint } : {}),

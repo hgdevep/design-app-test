@@ -29,6 +29,14 @@ export function createImageConfiguration(): NonNullable<TemplateExportConfigurat
   }
 }
 
+export function createTableTentConfiguration(): NonNullable<NonNullable<TemplateExportConfiguration['print']>['tableTent']> {
+  return {
+    base: { value: 65, min: 20, max: 150, allowCustom: true },
+    glueTab: { value: 15, min: 10, max: 30, allowCustom: false },
+    foldMarks: 'REQUIRED',
+  }
+}
+
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
@@ -69,11 +77,36 @@ export function parseTemplateExportConfiguration(value: unknown): TemplateExport
   requireValue(record(value.social) && typeof value.social.story === 'boolean' && typeof value.social.post === 'boolean', 'selecciona historia y/o publicación.')
   if (value.print) {
     const print = value.print
-    requireValue(choices(print.layouts, ['SINGLE_PAGE', 'REPEATED_GRID', 'PAGINATED']), 'selecciona una composición de impresión.')
+    requireValue(choices(print.layouts, ['SINGLE_PAGE', 'REPEATED_GRID', 'PAGINATED', 'TABLE_TENT']), 'selecciona una composición de impresión.')
     sizeOptions(print.sizes, 1, 2000)
     requireValue(choices(print.orientations, ['ORIGINAL', 'PORTRAIT', 'LANDSCAPE']), 'selecciona al menos una orientación.')
     requireValue(choices(print.shapes, ['RECTANGLE', 'SQUARE', 'CIRCLE', 'ROUNDED']), 'selecciona al menos una forma.')
     requireValue(!(print.layouts as string[]).includes('PAGINATED') || (print.shapes as string[]).includes('RECTANGLE'), 'el documento paginado requiere forma rectangular.')
+    if ((print.layouts as string[]).includes('TABLE_TENT')) {
+      requireValue(record(print.tableTent) && (print.shapes as string[]).includes('RECTANGLE')
+        && (print.orientations as string[]).includes('ORIGINAL'), 'el hablador requiere configuración triangular, forma rectangular y orientación original.')
+    }
+    if (print.tableTent !== undefined) {
+      const tent = print.tableTent
+      requireValue(record(tent) && (print.shapes as string[]).includes('RECTANGLE')
+        && (print.orientations as string[]).includes('ORIGINAL'), 'el hablador requiere forma rectangular y orientación original.')
+      for (const key of ['base', 'glueTab']) {
+        const field = tent[key]
+        requireValue(record(field) && numeric(field.min, 1, 500) && numeric(field.max, field.min, 500)
+          && numeric(field.value, field.min, field.max) && typeof field.allowCustom === 'boolean', 'límites de base/pestaña inválidos.')
+      }
+      requireValue(['OFF', 'OPTIONAL', 'REQUIRED'].includes(String(tent.foldMarks)), 'marcas de hendido inválidas.')
+    }
+    if (print.flatArtwork !== undefined) {
+      const flat = print.flatArtwork
+      requireValue(record(flat) && numeric(flat.cornerRadiusMm, 0, 100)
+        && choices(flat.finishes, ['KISS_CUT', 'DIE_CUT']) && typeof flat.allowRotation90 === 'boolean', 'configuración de pieza plana inválida.')
+      requireValue(print.tableTent === undefined && (print.layouts as string[]).every((layout) => ['SINGLE_PAGE', 'REPEATED_GRID'].includes(layout)),
+        'la pieza plana admite solo PDF individual y pliegos, sin hablador ni paginación.')
+      requireValue((print.orientations as string[]).length === 1 && (print.orientations as string[])[0] === 'ORIGINAL', 'la pieza plana conserva las medidas del corte.')
+      requireValue(print.sizes.presets.every((size) => !(print.shapes as string[]).includes('ROUNDED')
+        || Number(flat.cornerRadiusMm) <= Math.min(size.width, size.height) / 2), 'el radio excede la mitad del corte.')
+    }
     requireValue(['OFF', 'OPTIONAL', 'REQUIRED'].includes(String(print.cropMarks)), 'política de marcas de corte inválida.')
     requireValue(numeric(print.bleedMm, 0, 20) && numeric(print.safeZoneMm, 0, 50), 'sangrado o zona segura fuera de rango.')
     requireValue(numeric(print.rasterDpi, 72, 1200) && Number.isInteger(print.rasterDpi), 'resolución entre 72 y 1200 ppp.')

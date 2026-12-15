@@ -15,9 +15,14 @@ const initial: TemplateDocument = {
       children: [{ id: 'group-title', type: 'text', x: 10, y: 10, width: 180, height: 30, fontSize: 24, text: 'Grupo' }] },
     { id: 'service-repeat', type: 'repeat', source: '{{service.serviceLists}}', x: 360, y: 180, width: 200, height: 140, rowHeight: 50,
       children: [{ id: 'repeat-title', type: 'text', x: 10, y: 10, width: 180, height: 30, fontSize: 24, text: '{{service.title}}' }] },
+    { id: 'product-prices', type: 'group', x: 20, y: 300, width: 300, height: 'auto', layout: 'flow', direction: 'vertical', gap: 4,
+      children: [
+        { id: 'product-price', type: 'text', x: 0, y: 0, width: 300, fontSize: 24, text: '{{product.price}}' },
+        { id: 'product-price-local', type: 'text', x: 0, y: 0, width: 300, fontSize: 18, text: '{{product.priceLocal}}', hideIfEmpty: true },
+      ] },
   ],
 }
-const sampleData = { service: { serviceLists: [{ title: 'Consulta' }, { title: 'Lectura' }] } }
+const sampleData = { service: { serviceLists: [{ title: 'Consulta' }, { title: 'Lectura' }] }, product: { price: '$1.00', priceLocal: 'Bs. 939,55' } }
 const stageRef = createRef<Konva.Stage>()
 let state: { document: TemplateDocument; selectedId: string | null }
 export function Fixture() {
@@ -33,7 +38,7 @@ export function Fixture() {
   if (!document) return null
   const patch = (id: string, changes: Partial<TemplateLayer>) => history.commit((current) => ({ ...current, layers: mapTemplateLayer(current.layers, id, changes) }))
   return <>
-    <nav>{['service-list', 'service-title', 'decoration-group', 'group-title', 'service-repeat', 'background'].map((id) => <button key={id} id={`select-${id}`} onClick={() => onSelect(id)}>{id}</button>)}</nav>
+    <nav>{['service-list', 'service-title', 'decoration-group', 'group-title', 'service-repeat', 'product-price-local', 'background'].map((id) => <button key={id} id={`select-${id}`} onClick={() => onSelect(id)}>{id}</button>)}</nav>
     <button id="mode" onClick={() => setPreview(!preview)}>{preview ? 'Volver a editar' : 'Vista previa'}</button>
     <button id="undo" onClick={history.undo}>Deshacer</button>
     <button id="redo" onClick={history.redo}>Rehacer</button>
@@ -59,7 +64,16 @@ function check(value: unknown, label: string) {
   checks.push(label)
 }
 const node = (id: string) => stageRef.current!.findOne((candidate: Konva.Node) => candidate.getAttr('sourceId') === id)!
-const source = (id: string) => state.document.layers.find((layer) => layer.id === id)!
+const source = (id: string): TemplateLayer => {
+  const find = (layers: TemplateLayer[]): TemplateLayer | undefined => {
+    for (const layer of layers) {
+      if (layer.id === id) return layer
+      const nested = layer.children && find(layer.children)
+      if (nested) return nested
+    }
+  }
+  return find(state.document.layers)!
+}
 async function select(id: string) {
   document.getElementById(`select-${id}`)!.click()
   await until(() => state.selectedId === id, `select ${id}`)
@@ -107,6 +121,16 @@ async function run() {
     await until(() => source(id).x === before.x + 20, `drag ${id}`)
     check(source(id).y === before.y + 15 && JSON.stringify(source(id).children) === JSON.stringify(before.children), `También mueve ${id} como bloque`)
   }
+  await select('product-price-local')
+  const pricePosition = { x: node('product-price-local').x(), y: node('product-price-local').y() }
+  await dragOverText('product-price-local', 25, 15)
+  await until(() => source('product-price-local').positionOffsetX === 25, 'drag local price inside flow')
+  check(source('product-price-local').positionOffsetY === 15, 'Precio local guarda desplazamiento sin perderlo en el flujo')
+  check(node('product-price-local').x() === pricePosition.x + 25 && node('product-price-local').y() === pricePosition.y + 15, 'Precio local se puede mover independientemente debajo del precio original')
+  check(source('product-price-local').text === '{{product.priceLocal}}' && !source('product-price').positionOffsetX, 'Mover el precio local no congela su variable ni mueve el precio original')
+  document.getElementById('mode')!.click()
+  await frame()
+  check(node('product-price-local').x() === pricePosition.x + 25, 'El desplazamiento local sobrevive al cambiar de preview a autoría')
   await select('service-list')
   document.getElementById('lock-list')!.click()
   await until(() => Boolean(source('service-list').locked), 'lock')

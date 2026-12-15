@@ -9,6 +9,8 @@ import { CategoryDesignViewPage } from '@/ui/pages/DesignPages/DesignViewPage'
 import type { PaymentMethod } from '@/data/entities/PaymentMethod'
 import type { BusinessFont, BusinessTypography } from '@/data/entities/BusinessFont'
 import { buildDesignDocument } from '@/helpers/designDocument'
+import { publicDesignUrl } from '@/helpers/designQrCode'
+import { withPublicDesignSource } from '@/helpers/publicDesignSource'
 import { LoadingBackdrop } from '@/ui/components/LoadingBackdrop'
 import {
   FacebookIcon,
@@ -31,6 +33,8 @@ import {
 
 type DesignsPageProps = {
   designs: Design[]
+  businessName?: string
+  logoUrl?: string | null
   fonts: BusinessFont[]
   typography: BusinessTypography
   colors: string[]
@@ -38,7 +42,7 @@ type DesignsPageProps = {
   onOpenDesign: (id: string) => void
 }
 
-export function DesignsPage({ designs, fonts, typography, colors, onBack, onOpenDesign }: DesignsPageProps) {
+export function DesignsPage({ designs, businessName, logoUrl, fonts, typography, colors, onBack, onOpenDesign }: DesignsPageProps) {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('Todas')
   const [isExiting, setIsExiting] = useState(false)
@@ -76,7 +80,7 @@ export function DesignsPage({ designs, fonts, typography, colors, onBack, onOpen
               <Search className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted" size={18} weight="Outline" aria-hidden />
               <Input value={query} onChange={(event) => setQuery(event.target.value)} className="h-11 rounded-2xl pl-11 pr-4 text-sm" placeholder="Buscar diseños" aria-label="Buscar diseños" />
             </div>
-            <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label="Filtrar diseños por categoría">
+            <div className="horizontal-scroll mt-3 flex gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label="Filtrar diseños por categoría">
               {categories.map((option) => (
                 <button key={option} type="button" onClick={() => setCategory(option)} role="tab" aria-selected={category === option} className={`shrink-0 rounded-full px-3 py-1.5 text-xs transition ${category === option ? 'bg-ink text-paper' : 'bg-neutral text-ink hover:bg-neutral/70'}`}>{option}</button>
               ))}
@@ -86,7 +90,7 @@ export function DesignsPage({ designs, fonts, typography, colors, onBack, onOpen
 
         {visibleDesigns.length > 0 ? (
           <div className="mt-7 divide-y divide-border border-y border-border">
-              {visibleDesigns.map((design) => <DesignListRow key={design.id} design={design} fonts={fonts} typography={typography} colors={colors} thumbnailVariant="square" onOpen={() => onOpenDesign(design.id)} />)}
+              {visibleDesigns.map((design) => <DesignListRow key={design.id} design={design} businessName={businessName} logoUrl={logoUrl} fonts={fonts} typography={typography} colors={colors} onOpen={() => onOpenDesign(design.id)} />)}
           </div>
         ) : (
           <EmptyDesignsState hasFilters={designs.length > 0} />
@@ -96,7 +100,7 @@ export function DesignsPage({ designs, fonts, typography, colors, onBack, onOpen
   )
 }
 
-export function DesignDetailPage({ design, fonts, typography, colors, singleItem, onBack, onView, onExport, onOpenItem, onDelete }: { design: Design; fonts: BusinessFont[]; typography: BusinessTypography; colors: string[]; singleItem: Item | null; onBack: () => void; onView: () => void; onExport: () => void; onOpenItem: (id: string) => void; onDelete: () => Promise<void> }) {
+export function DesignDetailPage({ design, products = [], fonts, typography, colors, businessName, logoUrl, singleItem, onBack, onView, onExport, onOpenItem, onDelete }: { design: Design; products?: Item[]; fonts: BusinessFont[]; typography: BusinessTypography; colors: string[]; businessName?: string; logoUrl?: string | null; singleItem: Item | null; onBack: () => void; onView: () => void; onExport: () => void; onOpenItem: (id: string) => void; onDelete: () => Promise<void> }) {
   const hasDigitalStats = design.stats && (design.modality === 'DIGITAL' || design.modality === 'BOTH')
   const [isExiting, setIsExiting] = useState(false)
   const [showDeleteSheet, setShowDeleteSheet] = useState(false)
@@ -123,7 +127,7 @@ export function DesignDetailPage({ design, fonts, typography, colors, singleItem
         </header>
 
         <div className="mt-7 overflow-hidden rounded-3xl border border-border bg-neutral">
-           <DesignPreview design={design} fonts={fonts} typography={typography} colors={colors} large />
+           <DesignPreview design={design} products={products} fonts={fonts} typography={typography} colors={colors} businessName={businessName} logoUrl={logoUrl} large />
         </div>
 
         <div className="mt-5 flex flex-wrap gap-2">
@@ -132,7 +136,7 @@ export function DesignDetailPage({ design, fonts, typography, colors, singleItem
         </div>
         {design.description && <p className="mt-4 max-w-2xl text-sm leading-6 text-muted">{design.description}</p>}
         {design.status === 'ACTIVE' && (design.modality === 'DIGITAL' || design.modality === 'BOTH') && (
-          <PublicLink code={design.publicCode} />
+          <PublicLink code={design.publicCode} slug={design.businessSlug ?? ''} />
         )}
 
         {hasDigitalStats && design.stats && (
@@ -145,9 +149,14 @@ export function DesignDetailPage({ design, fonts, typography, colors, singleItem
               <StatCard label="Visualizaciones" value={formatNumber(design.stats.totalViews)} />
               <StatCard label="Visitantes únicos" value={formatNumber(design.stats.uniqueVisitors)} />
               <StatCard label="Clics" value={formatNumber(design.stats.totalClicks)} />
-              <StatCard label="Compartidos" value={formatNumber(design.stats.totalShares)} />
-            </div>
-            <p className="mt-3 text-xs text-muted">También registramos la última visualización para ayudarte a entender el interés por este diseño.</p>
+               <StatCard label="Compartidos" value={formatNumber(design.stats.totalShares)} />
+             </div>
+             <h3 className="mt-6 text-sm font-semibold">Origen de las visitas</h3>
+             <div className="mt-3 grid grid-cols-2 gap-3">
+               <StatCard label="Código QR" value={formatNumber(design.stats.qrViews)} />
+               <StatCard label="Enlace directo" value={formatNumber(design.stats.directViews)} />
+             </div>
+             <p className="mt-3 text-xs text-muted">También registramos la última visualización para ayudarte a entender el interés por este diseño.</p>
           </section>
         )}
         {design.uniqueProductService && singleItem && (
@@ -231,11 +240,12 @@ function formatItemPrice(price: number, currency: string): string {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(price)
 }
 
-function PublicLink({ code }: { code: string }) {
+function PublicLink({ code, slug }: { code: string; slug: string }) {
   const [copied, setCopied] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
-  const url = `${window.location.origin}/v/${code}`
-  const sharedUrl = `${url}?shared=true`
+  const url = publicDesignUrl(code, slug)
+  if (!url) return <p className="mt-5 text-sm text-muted">Enlace público no disponible. Comprueba el slug del negocio y VITE_LIVE_PUBLIC_APP_URL.</p>
+  const sharedUrl = withPublicDesignSource(url, 'app')
 
   const copy = async () => {
     await navigator.clipboard.writeText(sharedUrl)
@@ -314,12 +324,15 @@ export function DesignViewPage({ design, products, paymentMethods, businessName,
   return <CategoryDesignViewPage design={design} products={products} paymentMethods={paymentMethods} businessName={businessName} logoUrl={logoUrl} primaryColor={primaryColor} secondaryColor={secondaryColor} fonts={fonts} typography={typography} colors={colors} onBack={onBack} />
 }
 
-function DesignPreview({ design, fonts, typography, colors, large = false }: { design: Design; fonts: BusinessFont[]; typography: BusinessTypography; colors: string[]; large?: boolean }) {
+function DesignPreview({ design, products = [], fonts, typography, colors, businessName, logoUrl, large = false }: { design: Design; products?: Item[]; fonts: BusinessFont[]; typography: BusinessTypography; colors: string[]; businessName?: string; logoUrl?: string | null; large?: boolean }) {
   const frameClass = large ? 'aspect-[16/10] sm:aspect-[16/8]' : 'aspect-[4/3]'
-   const miniature = large ? design.documentMiniatures.nineTen : design.documentMiniatures.square
-   if (miniature) return <iframe title={`Miniatura de ${design.name}`} srcDoc={buildDesignDocument({ ...design, document: miniature }, { fonts, typography, colors, hideScroll: true })} sandbox="" scrolling="no" className={`pointer-events-none w-full border-0 bg-paper ${frameClass}`} />
+    // The detail preview must use the same source document as the editor. The
+    // generated miniature can have a different crop/flow height and make the
+    // header overlap the inventory.
+    const miniature = large ? undefined : design.documentMiniatures.square
+    if (miniature) return <iframe title={`Miniatura de ${design.name}`} srcDoc={buildDesignDocument({ ...design, document: miniature }, { products, fonts, typography, colors, businessName, logoUrl, useBusinessBranding: true, fitInventoryToContainer: true, hideScroll: true })} sandbox="" scrolling="no" className={`pointer-events-none w-full border-0 bg-paper ${frameClass}`} />
    if (design.document || design.previewDocument) {
-       return <iframe title={`Vista previa de ${design.name}`} srcDoc={buildDesignDocument(design, { fonts, typography, colors, hideScroll: true, preview: true })} sandbox="" scrolling="no" className={`pointer-events-none w-full border-0 bg-paper ${frameClass}`} />
+        return <iframe title={`Vista previa de ${design.name}`} srcDoc={buildDesignDocument(design, { products, fonts, typography, colors, businessName, logoUrl, useBusinessBranding: true, fitInventoryToContainer: true, hideScroll: true })} sandbox="" scrolling="no" className={`pointer-events-none w-full border-0 bg-paper ${frameClass}`} />
    }
    if (design.thumbnailUrl) return <img src={design.thumbnailUrl} alt="" className={`w-full object-cover ${frameClass}`} />
   return (

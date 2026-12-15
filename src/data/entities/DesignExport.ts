@@ -1,4 +1,4 @@
-import type { ExportLayout, ExportOrientation, ExportShape, ImageExportFormat } from './TemplateExportConfiguration.ts'
+import type { ExportLayout, ExportOrientation, ExportShape, ImageExportFormat, PrintFinish } from './TemplateExportConfiguration.ts'
 
 export type { ImageExportFormat } from './TemplateExportConfiguration.ts'
 export type DesignExportTarget = 'PRINT_PDF' | 'IMAGE' | 'SOCIAL'
@@ -30,6 +30,12 @@ export interface DesignExportConfiguration {
   pages?: number[]
   /** PDF-only N-up placement, applied after logical page selection. Omitted = 1. */
   pagesPerSheet?: 1 | 2 | 4
+  /** Paginated PDF only. Compact paragraphs save paper without shrinking fonts. Omitted = COMPACT. */
+  printTextLayout?: 'COMPACT' | 'ORIGINAL'
+  tableTent?: { baseMm: number; glueTabMm: number; foldMarks: boolean; fillSheet: boolean }
+  /** Flat sheet only. Omitted = one full sheet, for backwards compatibility. */
+  quantity?: number
+  finish?: PrintFinish
 }
 
 export interface DesignExportOption {

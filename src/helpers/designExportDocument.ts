@@ -8,13 +8,27 @@ import { escapeMarkup } from './templateRenderer.ts'
 import type { PublicDesignBranding } from '../data/repositories/DesignRepository.ts'
 import { paginateTemplate } from './templatePagination.ts'
 import { imposePrintPages } from './printImposition.ts'
+import { hasDesignPositionOffsets } from './designPosition.ts'
+import { getDesignQrBlocker } from './designQrCode.ts'
+import { buildTableTentPage } from './tableTentExport.ts'
+import { usesReferenceArtwork } from './designArtworkMode.ts'
+import { buildFlatArtworkPages } from './flatArtworkExport.ts'
 
-export interface ExportPage { index: number; html: string; width: number; height: number; sourcePageIndices?: number[] }
+export interface ExportPage {
+  index: number; html: string; width: number; height: number; sourcePageIndices?: number[]; vectorPrint?: boolean
+  printBoxes?: { bleed: { x: number; y: number; width: number; height: number }; trim: { x: number; y: number; width: number; height: number } }
+}
 
 /** All destinations use the same composition; preview and download never invent separate page breaks. */
 export function buildExportPages(design: Design, products: Item[], configuration: DesignExportConfiguration, fonts: BusinessFont[] = [], typography?: BusinessTypography, branding?: PublicDesignBranding): ExportPage[] {
   const capabilities = getExportCapabilities(design)
   if (!capabilities || !validateExportConfiguration(configuration, capabilities)) throw new Error('Configuración de exportación inválida.')
+  if (configuration.target === 'PRINT_PDF' && configuration.composition === 'TABLE_TENT') {
+    return [buildTableTentPage(design, products, configuration, capabilities, fonts, typography, branding)]
+  }
+  if (configuration.target === 'PRINT_PDF' && capabilities.print?.flatArtwork) {
+    return buildFlatArtworkPages(design, products, configuration, capabilities, fonts, typography, branding)
+  }
   const piece = getExportDimensions(configuration)
   if (configuration.composition !== 'PAGINATED') {
     const print = configuration.target === 'PRINT_PDF' ? capabilities.print : null
@@ -32,8 +46,11 @@ export function buildExportPages(design: Design, products: Item[], configuration
   const padding = print ? print.bleedMm + (configuration.cropMarks ? 5 : 0) : 0
   const margin = Math.max(isPrint ? settings.marginMm : settings.marginPx, print?.safeZoneMm ?? 0)
   const options = { ...branding, products, fonts, typography, useBusinessBranding: true }
+  const preservePosition = isPrint && hasDesignPositionOffsets(design.document ?? design.previewDocument?.templateDocument ?? design.previewDocument?.document)
   const artwork = buildDesignArtwork(design, { ...options, svgIdPrefix: 'export-pages',
-    pageLayout: (document) => paginateTemplate(document, settings, piece.width, piece.height, margin) })
+    alignInventoryToHeader: preservePosition,
+    compactInventoryText: isPrint && configuration.printTextLayout === 'COMPACT' ? settings.contentLayerId : undefined,
+    pageLayout: (document) => paginateTemplate(document, settings, piece.width, piece.height, margin, { preservePosition }) })
   const svgs = artwork.match(/<svg\b[\s\S]*?<\/svg>/g)
   if (!svgs?.length) throw new Error('No se pudo componer el documento paginado.')
   const shell = buildDesignDocument(design, { ...options, hideScroll: true })
@@ -87,7 +104,9 @@ export function getExportRenderBlocker(design: Design, configuration: DesignExpo
   const capabilities = getExportCapabilities(design)
   if (!capabilities || !validateExportConfiguration(configuration, capabilities)) return 'La configuración no está permitida por la plantilla publicada.'
   if (!design.document && !design.previewDocument?.templateDocument) return 'Este diseño no tiene un documento JSON renderizable.'
-  if (configuration.target === 'PRINT_PDF' && capabilities.print!.bleedMm > 0) {
+  const qrBlocker = getDesignQrBlocker(design)
+  if (qrBlocker) return qrBlocker
+  if (configuration.target === 'PRINT_PDF' && capabilities.print!.bleedMm > 0 && configuration.composition !== 'TABLE_TENT' && !capabilities.print!.flatArtwork) {
     return 'Esta plantilla requiere sangrado real. Puedes revisar la composición, pero su descarga necesita un motor de imprenta que extienda el arte fuera del corte; el navegador todavía no lo implementa.'
   }
   return null
@@ -114,7 +133,7 @@ function buildSingleExportDocument(design: Design, products: Item[], configurati
   const pageWidth = repeated ? grid.width : cellWidth
   const pageHeight = repeated ? grid.height : cellHeight
   const options = { ...branding, products, fonts, typography, useBusinessBranding: true }
-  const artwork = buildDesignArtwork(design, { ...options, ...(!isPrint ? mobileDesignArtworkOptions : {}), svgIdPrefix: 'export-cell',
+  const artwork = buildDesignArtwork(design, { ...options, ...(!isPrint && !usesReferenceArtwork(design) ? mobileDesignArtworkOptions : {}), svgIdPrefix: 'export-cell',
     canvasSize: isPrint ? undefined : piece })
   if (!artwork.startsWith('<svg')) throw new Error('No se pudo renderizar el documento JSON del diseño.')
   const radius = isPrint ? configuration.shape === 'CIRCLE' ? '50%' : configuration.shape === 'ROUNDED' ? '12%' : '0' : '0'

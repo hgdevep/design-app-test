@@ -25,6 +25,14 @@
 .ae-tabs { display: grid; grid-template-columns: repeat(3, 1fr); padding: 8px; border-bottom: 1px solid var(--ae-line); gap: 4px; }
 .ae-tabs button { border-color: transparent; color: var(--color-muted); padding: 9px 4px; }
 .ae-tabs button[aria-selected=true] { background: var(--color-ink); color: var(--color-paper); }
+.ae-tabs-with-kits { grid-template-columns: repeat(4, 1fr); }
+.ae-kit-fields { display: flex; flex-direction: column; gap: 12px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.ae-kit-fields legend { font-weight: 600; margin-bottom: 12px; }
+.ae-kit-options { display: flex; flex-direction: column; gap: 8px; max-height: 320px; overflow: auto; }
+.ae-kit-option { border: 1px solid var(--ae-line); border-radius: 7px; padding: 10px; }
+.ae-kit-option > span { min-width: 0; overflow-wrap: anywhere; }
+.ae-kit-option strong, .ae-kit-option small { display: block; }
+.ae-kit-option small { color: var(--color-muted); font-size: 10px; margin-top: 4px; }
 .ae-panel-scroll { overflow: auto; flex: 1; min-height: 0; scrollbar-width: thin; }
 .ae-section { padding: 19px 17px; border-bottom: 1px solid var(--ae-line); display: flex; flex-direction: column; gap: 12px; }
 .ae-section h2, .ae-section h3 { margin: 0; font-family: var(--font-body); font-size: 12px; font-weight: 600; }

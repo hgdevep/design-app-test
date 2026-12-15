@@ -1,6 +1,7 @@
 import type { Design, DesignDocumentMiniatures, DesignStats } from '@/data/entities/Design'
 import type { TemplateDocument } from '@/data/entities/DesignTemplate'
 import { parseTemplateExportConfiguration } from '@/helpers/templateExportConfiguration'
+import { DesignQrMapper, type DesignQrRow } from './DesignQrMapper'
 
 export type DesignCategorySupabaseRow = {
   id: string
@@ -11,6 +12,9 @@ export type DesignCategorySupabaseRow = {
 
 export type DesignStatsSupabaseRow = {
   visualizacionesTotal: number
+  visualizacionesApp?: number
+  visualizacionesQR?: number
+  visualizacionesDirectas?: number
   visitantesUnicos: number
   clicsTotal: number
   compartidosTotal: number
@@ -32,6 +36,7 @@ export type DesignSupabaseRow = {
   tipoInventario: Design['inventoryType']
   tipoElementoUnico: Design['uniqueItemType']
   negocioId: string
+  negocio?: { slug: string } | { slug: string }[] | null
   categoriaId: string
   nombre: string
   descripcion: string | null
@@ -41,6 +46,7 @@ export type DesignSupabaseRow = {
   documento: Design['document']
   documentoVistaPrevia: Design['previewDocument']
   mostrarMetodosPagos: boolean | null
+  solicitarPedidos?: boolean
   miniaturaUrl: string | null
   documentoMiniaturas: DesignDocumentMiniatures | null
   fechaPublicacion: string | null
@@ -49,6 +55,7 @@ export type DesignSupabaseRow = {
   categoria: DesignCategorySupabaseRow | DesignCategorySupabaseRow[] | null
   estadisticas: DesignStatsSupabaseRow | DesignStatsSupabaseRow[] | null
   inventario?: DesignInventorySupabaseRow[] | null
+  qr?: DesignQrRow | DesignQrRow[] | null
   plantilla?: { documentoVistaPrevia: { configuration?: { exportConfiguration?: unknown } } | null } | { documentoVistaPrevia: { configuration?: { exportConfiguration?: unknown } } | null }[] | null
 }
 
@@ -83,6 +90,9 @@ export class DesignMapper {
     const mappedStats: DesignStats | null = stats
       ? {
           totalViews: stats.visualizacionesTotal,
+          appViews: Number(stats.visualizacionesApp ?? 0),
+          qrViews: Number(stats.visualizacionesQR ?? 0),
+          directViews: Number(stats.visualizacionesDirectas ?? 0),
           uniqueVisitors: stats.visitantesUnicos,
           totalClicks: stats.clicsTotal,
           totalShares: stats.compartidosTotal,
@@ -100,6 +110,7 @@ export class DesignMapper {
       uniqueItemType: row.unicoProductoServicio ? row.tipoElementoUnico ?? 'PRODUCT' : null,
       inventoryProductIds: (row.inventario ?? []).filter((item) => item.estado === 'ACTIVE').sort((left, right) => left.orden - right.orden).map((item) => item.productoServicioId),
       businessId: row.negocioId,
+      businessSlug: one(row.negocio ?? null)?.slug,
       categoryId: row.categoriaId,
       categoryName: category?.nombre ?? 'Sin categoría',
       categorySlug: category?.slug ?? '',
@@ -108,10 +119,12 @@ export class DesignMapper {
       modality: row.modalidad,
       status: row.estado,
       templateId: row.disenoPlantillaId,
+      qrCode: DesignQrMapper.active(row.qr ?? null),
       publishedTemplateExportConfiguration,
       document: row.documento,
       previewDocument: row.documentoVistaPrevia,
       showPaymentMethods: row.mostrarMetodosPagos,
+      allowOrderRequests: row.solicitarPedidos === true,
       thumbnailUrl: row.miniaturaUrl,
       documentMiniatures: miniatures(row.documentoMiniaturas),
       publishedAt: row.fechaPublicacion,

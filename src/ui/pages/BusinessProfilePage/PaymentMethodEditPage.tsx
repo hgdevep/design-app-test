@@ -7,6 +7,8 @@ import { Input } from '@/ui/components/Input'
 import { LoadingBackdrop } from '@/ui/components/LoadingBackdrop'
 import { ValidatedInput } from '@/ui/components/ValidatedInput'
 import type { PaymentMethodFormState } from './PaymentMethodsPage'
+import { PointOfSaleNotice } from '@/ui/components/PointOfSaleNotice'
+import { normalizePaymentMethodInput, validatePaymentMethodInput } from '@/helpers/paymentMethods'
 
 type PaymentMethodEditPageProps = {
   method: PaymentMethod
@@ -18,9 +20,9 @@ type PaymentMethodEditPageProps = {
 export function PaymentMethodEditPage({ method, banks, onBack, onSave }: PaymentMethodEditPageProps) {
   const [form, setForm] = useState<PaymentMethodFormState>({
     type: method.type,
-    bankId: method.bank.id,
-    identificationType: method.identificationType,
-    identification: method.identification,
+    bankId: method.bank?.id ?? '',
+    identificationType: method.identificationType ?? 'CEDULA',
+    identification: method.identification ?? '',
     phone: method.phone ?? '',
     beneficiary: method.beneficiary ?? '',
     accountNumber: method.accountNumber ?? '',
@@ -37,17 +39,7 @@ export function PaymentMethodEditPage({ method, banks, onBack, onSave }: Payment
     setForm((current) => ({ ...current, ...changes }))
     if (field) setTouched((current) => ({ ...current, [field]: true }))
   }
-  const validate = () => {
-    const identification = form.identification.trim().toUpperCase()
-    const phone = form.phone.replace(/\D/g, '')
-    const accountNumber = form.accountNumber.replace(/\D/g, '')
-    if (!form.bankId) return 'Selecciona el banco.'
-    if (form.identificationType === 'CEDULA' ? !/^[0-9]{5,9}$/.test(identification) : !/^[VJ][0-9]{5,9}$/.test(identification)) return form.identificationType === 'CEDULA' ? 'La cédula debe contener solo números.' : 'El RIF debe comenzar con V o J.'
-    if (form.type === 'PAGO_MOVIL' && !/^04[0-9]{9}$/.test(phone)) return 'El teléfono debe tener 11 dígitos y comenzar con 04.'
-    if (form.type === 'TRANSFERENCIA' && !form.beneficiary.trim()) return 'Escribe el nombre del beneficiario.'
-    if (form.type === 'TRANSFERENCIA' && !/^[0-9]{20}$/.test(accountNumber)) return 'El número de cuenta debe tener 20 dígitos.'
-    return null
-  }
+  const validate = () => validatePaymentMethodInput(form)
   const handleSave = () => {
     const validationError = validate()
     if (validationError) {
@@ -56,15 +48,7 @@ export function PaymentMethodEditPage({ method, banks, onBack, onSave }: Payment
     }
     setIsSaving(true)
     setError(null)
-    void onSave({
-      type: form.type,
-      bankId: form.bankId,
-      identificationType: form.identificationType,
-      identification: form.identification.trim().toUpperCase(),
-      phone: form.type === 'PAGO_MOVIL' ? form.phone.replace(/\D/g, '') : null,
-      beneficiary: form.type === 'TRANSFERENCIA' ? form.beneficiary.trim() : null,
-      accountNumber: form.type === 'TRANSFERENCIA' ? form.accountNumber.replace(/\D/g, '') : null,
-    })
+    void onSave(normalizePaymentMethodInput(form))
       .then(onBack)
       .catch((saveError: unknown) => setError(saveError instanceof Error ? saveError.message : 'No se pudieron guardar los cambios.'))
       .finally(() => setIsSaving(false))
@@ -74,7 +58,7 @@ export function PaymentMethodEditPage({ method, banks, onBack, onSave }: Payment
     setIsExiting(true)
     window.setTimeout(onBack, 280)
   }
-  const isComplete = Boolean(form.bankId && form.identification.trim() && (form.type === 'PAGO_MOVIL' ? form.phone.trim() : form.beneficiary.trim() && form.accountNumber.trim()))
+  const isComplete = form.type === 'PUNTO_VENTA' || Boolean(form.bankId && form.identification.trim() && (form.type === 'PAGO_MOVIL' ? form.phone.trim() : form.beneficiary.trim() && form.accountNumber.trim()))
   const identificationValid = form.identificationType === 'CEDULA' ? /^[0-9]{5,9}$/.test(form.identification.trim()) : /^[VJ][0-9]{5,9}$/.test(form.identification.trim().toUpperCase())
   const phoneValid = /^04[0-9]{9}$/.test(form.phone.replace(/\D/g, ''))
   const accountValid = /^[0-9]{20}$/.test(form.accountNumber.replace(/\D/g, ''))
@@ -90,7 +74,7 @@ export function PaymentMethodEditPage({ method, banks, onBack, onSave }: Payment
           <h1 className="text-2xl font-bold tracking-[-0.04em]">Información del método</h1>
         </header>
         <section className="mt-8">
-          <p className="text-sm text-muted">Actualiza los datos de este método de pago.</p>
+          {form.type === 'PUNTO_VENTA' ? <PointOfSaleNotice /> : <><p className="text-sm text-muted">Actualiza los datos de este método de pago.</p>
           <div className="mt-6 space-y-4">
             <Field label="Banco"><SelectorField value={selectedBank?.name ?? 'Selecciona un banco'} onClick={() => setShowBankSheet(true)} /></Field>
             <div className="grid gap-3 sm:grid-cols-[9rem_1fr]">
@@ -100,7 +84,7 @@ export function PaymentMethodEditPage({ method, banks, onBack, onSave }: Payment
             {form.type === 'PAGO_MOVIL'
               ? <Field label="Teléfono asociado"><ValidatedInput value={form.phone} onChange={(event) => updateForm({ phone: event.target.value }, 'phone')} placeholder="04147283916" inputMode="tel" valid={phoneValid} touched={Boolean(touched.phone)} error="El teléfono debe tener 11 dígitos y comenzar con 04." /></Field>
               : <><Field label="Beneficiario"><ValidatedInput value={form.beneficiary} onChange={(event) => updateForm({ beneficiary: event.target.value }, 'beneficiary')} placeholder="Nombre completo o razón social" valid={Boolean(form.beneficiary.trim())} touched={Boolean(touched.beneficiary)} error="Escribe el nombre del beneficiario." /></Field><Field label="Número de cuenta"><ValidatedInput value={form.accountNumber} onChange={(event) => updateForm({ accountNumber: event.target.value }, 'accountNumber')} placeholder="02050123456789012345" inputMode="numeric" valid={accountValid} touched={Boolean(touched.accountNumber)} error="El número de cuenta debe tener 20 dígitos." /></Field></>}
-          </div>
+          </div></>}
           {error && <p className="mt-4 text-sm text-red-700" role="alert">{error}</p>}
         </section>
       </div>

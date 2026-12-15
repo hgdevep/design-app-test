@@ -7,6 +7,56 @@ Supabase, `fetch` o nombres de columnas de PostgreSQL.
 
 ## Estructura
 
+### Separación del visor público (2026-12-14)
+
+El visor se migró al proyecto hermano `../design-app-liveapp`, Vite independiente
+en el puerto fijo `5174`, ruta `/{slug}/{code}`. La PWA ya no registra `/v/:code`
+ni contiene `PublicDesignPage`. Las menciones históricas a `/v/` más abajo
+describen ahora el flujo migrado, no una ruta disponible en esta aplicación.
+Se conservan pedidos, pagos, marca, inventario, métricas y tasa con cliente
+anónimo sin sesión; el visor no importa código de la PWA en runtime.
+
+`Negocios.slug` lo asigna PostgreSQL mediante
+`20261214200000_business_live_slugs.sql`: normalización alfanumérica ASCII,
+backfill determinista, constraint único y trigger serializado para altas
+concurrentes (`crispapas`, `crispapas02`, etc.). Se ignoran slugs del cliente;
+renombrar conserva el slug para no romper enlaces/QR. El mapper expone `slug`
+en el perfil y `businessSlug` en diseños a través del join de metadatos `Negocios`.
+
+Preview, compartir y QR usan `VITE_LIVE_PUBLIC_APP_URL` en la PWA
+(`https://live.luceloo.com`). El visor configura su propio `VITE_PUBLIC_APP_URL`
+(`http://localhost:5174` local); nunca recibe `SUPABASE_ACCESS_TOKEN`.
+Vista previa reserva una pestaña `_blank` dentro del gesto, vacía la cola de
+guardado antes de cargar la URL y desconecta `opener`. Un error cierra la
+pestaña vacía sin bloquear el editor; un popup bloqueado muestra aviso.
+No se cambia publicación ni modalidad. Los enlaces `/v/` impresos anteriormente
+necesitan redirección en infraestructura si se desea conservar compatibilidad.
+
+#### Métricas por origen
+
+Copiar/compartir genera `shared=app`; QR de pantalla y QR exportado/impreso generan
+`shared=qr`. `helpers/publicDesignSource.ts` comparte ese contrato con el visor:
+`APP`, `QR`, `DIRECT` (sin marcador conocido), con `shared=true` leído como `APP`
+por compatibilidad. Preview conserva el enlace directo. Los QR antiguos requieren
+regenerarse para llevar el nuevo marcador.
+
+`20261214210000_public_design_visit_sources.sql` añade los contadores
+`visualizacionesApp`, `visualizacionesQR`, `visualizacionesDirectas` y
+`EventosDisenos.origen`. El mapper expone `appViews`, `qrViews`, `directViews`;
+el detalle privado muestra solo QR y directo; el contador APP se conserva para
+agregación pero no se muestra en UI. Los totales históricos no se reclasifican:
+eventos anteriores `UNKNOWN`, nuevos contadores inicialmente cero.
+
+`recordPublicEvent` inserta únicamente un evento con tipo, origen e ID opcional.
+El trigger `acumularEventoDiseno` incrementa los agregados atómicamente en esa
+transacción, sin RMW en JS. Se revoca UPDATE de estadísticas a los clientes;
+no se amplían las RLS ni el permiso de insertar eventos de diseños no públicos.
+El visor registra `VIEW` por origen, y `SHARE` adicional solo para `APP`,
+conservando el contador histórico Compartidos como llegadas por enlaces compartidos.
+`CTA_CLICK` de pagos no incrementa visitas. El guard de apertura y un UUID estable
+por evento evitan duplicación de StrictMode y reintentos tras respuesta perdida.
+La marca mide aperturas de enlaces, no personas únicas ni prueba de escaneo físico.
+
 ```text
 src/
 ├── data/
@@ -85,13 +135,23 @@ No se deben crear llamadas a Supabase dentro de `src/ui`.
 
 ### Fuentes de diseños
 
-Las fuentes tipográficas del negocio se modelan como recursos independientes
-del proveedor. `FuentesTipograficas` representa la familia, `VariantesFuentes`
-sus pesos y estilos, y `IdentidadesVisualesNegocios` guarda la selección para
-`Títulos`, `Subtítulos` y `Textos`. Los diseños no seleccionan tipografías:
-reciben la identidad tipográfica del negocio al renderizarse. `DisenosFuentes`
+Las fuentes tipográficas forman un **catálogo global compartido**, independiente
+del negocio y del proveedor. `FuentesTipograficas` representa la familia (sin
+`negocioId`), `VariantesFuentes` sus pesos y estilos, e
+`IdentidadesVisualesNegocios` guarda la selección para
+`Títulos`, `Subtítulos` y `Textos`. Los diseños reciben por defecto la identidad
+tipográfica del negocio y pueden personalizar familia/variante por rol dentro
+de su propio documento, sin alterar esa identidad. `DisenosFuentes`
 se conserva como relación histórica del catálogo anterior y no participa en el
 renderizado actual.
+
+Familias y variantes solo se escriben desde un entorno administrativo; los
+clientes únicamente leen fuentes activas. Un negocio nuevo referencia `Space
+Grotesk` e `Inter` del catálogo existente, sin duplicar fuentes ni variantes.
+Las validaciones de identidad y `DisenosFuentes` verifican fuentes globales
+activas, no pertenencia al negocio. El borrado de un negocio no elimina fuentes.
+El parámetro de negocio de `FontRepository.getPage` se conserva por compatibilidad
+del contrato, pero el proveedor ya no filtra el catálogo por negocio.
 
 El proveedor se guarda como un valor estable (`GOOGLE` o `STORAGE`). El
 renderizador recibe un manifiesto común y cada proveedor resuelve su fuente:
@@ -135,6 +195,14 @@ interno de Konva ni se sobrescriben los metatags con los valores de prueba.
 y adaptadores de cuenta. Los slots de imagen del editor se derivan de los
 metatags `src` reales del documento, no de una lista fija de assets. `tint` es
 un color/metatag declarativo aplicado al alfa tanto en Konva como en el renderer SVG.
+`collectTemplateTextBindings` detecta en capas de texto (también grupos/listas)
+`text.title`, `text.subtitle` y `text.paragraphN` (N desde 0). Solo las variables
+presentes generan campos en la sección **Textos** de vista previa, sin duplicados
+y con párrafos en orden numérico. Se editan datos de ejemplo en `sampleData`,
+respetando claves planas/anidadas; no se resuelven ni sustituyen los bindings en
+el documento. Reemplazar una variable por texto fijo retira su campo de prueba.
+Los campos antiguos de contacto/subtítulos de marca dejan de mostrarse en
+**Marca y colores**, sin eliminar los datos ya existentes.
 Los máximos opcionales de productos/servicios viven en
 `document.inventoryLimits`, no en columnas nuevas ni en los datos dummy.
 La normalización comparte los alias `service.serviceList`/`service.serviceLists`;
@@ -150,15 +218,220 @@ consulta ese catálogo y trabaja con una copia de prueba. Autoguardar no modific
 el catálogo ni el snapshot publicado. **Publicar plantilla** sube las imágenes
 locales de preview a Storage y congela configuración y composición en
 `documentoVistaPrevia`, marcando `publicada = true`.
+El JSON del borrador se persiste **solo en Supabase**. AdminEditor no lee ni
+escribe copias de recuperación en localStorage/sessionStorage/IndexedDB; al
+montar intenta retirar exclusivamente su antigua clave de recuperación, sin
+tocar sesión, preferencias u otros módulos. Un storage bloqueado no impide editar.
+Las imágenes inline de preview permanecen únicamente en memoria React hasta
+publicar. `createTemplateDraft` las excluye de la persistencia del borrador
+(conserva bindings y la URL previamente guardada de cada imagen reemplazada);
+`ManageDesignTemplates.save` aplica esta regla con la base persistida enviada por
+el editor. Se comparan capas por ID, incluso al reordenarlas. Sus bytes no forman
+parte de la huella de autoguardado ni causan avisos de pérdida al salir/reemplazar.
+Los avisos de cambios pendientes solo consideran cambios reales del borrador.
+Al abrir se usan las URLs guardadas. Si faltan imágenes en `datosPrueba` (campo
+ausente, vacío o bytes inline antiguos), `restorePublishedTemplateAssets`
+recupera las URLs de `documentoVistaPrevia.sampleData` solo para los bindings de
+imagen usados por el documento actual. Respeta claves planas/anidadas y alias
+de logo, sin reemplazar geometría, textos, marca ni inventario del borrador.
+Las URLs ya editadas prevalecen. **Quitar** guarda `null` como eliminación
+explícita, diferenciándola de los vacíos antiguos para no resucitar esa imagen.
+Publicar sube las imágenes y guarda las URLs tanto en el borrador como en el
+snapshot. El editor promueve solo los bytes publicados a esas URLs, sin borrar
+ediciones o imágenes más recientes introducidas durante la subida.
 
 Por solicitud explícita, esta tabla **no tiene RLS** y admite SELECT/INSERT/UPDATE
 anónimos. Por decisión explícita se extiende el MVP a su configuración de
 exportación 1:1, con RLS y políticas públicas de lectura/alta/actualización solo
 para plantillas activas. No es un patrón para otras tablas ni una configuración
 apta para producción. `CategoriasDisenos` mantiene
-RLS y añade lectura anónima de categorías activas. El borrador de recuperación
-local del editor no constituye persistencia de negocio. Véase
+RLS y añade lectura anónima de categorías activas. Véase
 [`ADMIN_EDITOR.md`](ADMIN_EDITOR.md) para contrato, riesgos y límites.
+
+### Kits de plantillas del AdminEditor
+
+`KitsDisenosPlantillas` es el catálogo global de agrupaciones con nombre y
+descripción. No es `KitsDisenos`, que pertenece a un negocio y agrupa diseños
+ya creados. `ElementosKitsDisenosPlantillas` relaciona cada kit con
+`DisenosPlantillas`, sin duplicar documentos, admite reutilización entre kits y
+conserva el orden de selección. Ambas tablas usan PK UUIDv7; la relación impide
+duplicados y restringe el borrado físico de una plantilla referenciada.
+
+Flujo: `TemplateKitsPanel -> ManageDesignTemplateKits ->
+DesignTemplateKitRepository -> SupabaseDesignTemplateKitRepository ->
+DesignTemplateKitMapper`. `App.tsx` inyecta el cliente y el caso de uso. La RPC
+`guardarKitDisenosPlantillas` crea/actualiza cabecera y miembros atómicamente,
+valida 2–100 plantillas distintas `ACTIVE` (publicadas o borradores) y serializa
+ediciones del mismo kit. Guardar no publica plantillas ni crea diseños de negocio.
+La selección referencia plantillas actuales, no snapshots de sus documentos.
+
+**Extensión acotada de la excepción MVP del editor público:** ambas tablas
+tienen RLS con lectura explícita para `anon`/`authenticated`, sin permisos DML
+directos para clientes. La RPC es `SECURITY DEFINER`, con search path fijo y
+tablas cualificadas; permite guardar kits sin sesión, como la ruta actual.
+No constituye autorización administrativa: cualquiera con acceso a la API puede
+leer y guardar kits. No desplegar abierto a Internet sin añadir autorización
+servidor. Esta excepción no amplía acceso a `Disenos` ni a los kits de negocio.
+
+El panel conserva cambios al alternar pestañas y avisa antes de reemplazarlos
+o cerrar la página. Las referencias a plantillas eliminadas lógicamente se
+conservan; se muestran como no disponibles y deben retirarse antes del siguiente
+guardado. No hay borrado ni publicación de kits en esta etapa.
+Pruebas: `npm run test:kits`, `designTemplateKits.integration.sql` con `test:db`
+y `/tests/browser/templateKits.html` con Vite, sin escrituras remotas.
+
+### Habladores, QR vinculados y creación de kits
+
+Las piezas planas (stickers, etiquetas, tarjetas) añaden la capacidad genérica
+`print.flatArtwork`, sin tablas ni detección por categoría. Reutilizan
+`SINGLE_PAGE`/`REPEATED_GRID`, publicación y copias de diseños existentes.
+`flatPrintGeometry` calcula corte/sangrado/seguridad y cuadrícula en mm;
+`flatArtworkExport` construye las hojas exactas y sus cajas PDF individuales;
+`flatPrintPreflight` mide texto/logo/QR con fuentes congeladas y transformaciones
+SVG reales. `directPdfExport` conserva QR/marcas vectoriales y escribe cajas
+en puntos. Las guías administrativas son un overlay separado del Stage exportable.
+No se desactiva el bloqueo de sangrado de otros modos no implementados.
+Los moldes y medidas se declaran en el JSON de la plantilla, no en catálogos
+de código importados por AdminEditor. El editor importa/conserva esas capacidades
+y permite editarlas mediante el campo JSON genérico de exportación. Los ejemplos
+de producto viven en documentación y las combinaciones de prueba en fixtures,
+fuera del código de la aplicación.
+Ver [`STICKERS.md`](STICKERS.md) para contratos y límites.
+
+El hablador es un `Disenos` normal con documento de **una cara**. Su categoría
+no activa comportamiento por ID ni slug. La capacidad opcional
+`print.tableTent` y la composición `TABLE_TENT` declaran la salida triangular.
+`usesReferenceArtwork` conserva la tipografía/geometría de referencia para
+diseños físicos y perfiles de hablador, también en móvil y exportación digital.
+El lienzo de estas piezas muestra una cara; los diseños exclusivamente físicos
+no ofrecen la acción Vista previa ni abren `/v/`. El molde se ve al exportar.
+
+El listado de diseños individuales ofrece **Crear diseño**, usando el caso de
+uso existente y el catálogo publicado, sin crear plantillas. La solicitud UUID
+opcional de `CreateDesignFromTemplate` usa
+`crearDisenoDesdePlantillaConSolicitud`/`Disenos.solicitudPlantillaId` para que un
+reintento después de un fallo al cargar miniaturas no duplique la copia. La firma
+anterior sin solicitud sigue disponible para clientes existentes.
+
+`qrCode` es una capa declarativa reservada, cuadrada y sin tinte/reemplazo.
+Una imagen con `src: "{{design.qrCode}}"` se normaliza a este tipo al importar,
+por compatibilidad con JSON ya preparado. Konva y SVG comparten la matriz local
+de `qrcode`, con corrección M, sin fondo ni margen incorporado: solo se dibujan
+los módulos negros; los huecos dejan ver el diseño. Opcionalmente la capa guarda
+`qrBackgroundColor` (hexadecimal de seis dígitos; ausente/vacío = transparente),
+configurable en el inspector. SVG, Konva y PDF vectorial dibujan ese fondo antes
+de los módulos, dentro de las mismas medidas y sin añadir margen. El diseñador
+debe reservar contraste y espacio libre alrededor para permitir el escaneo. El builder
+sobrescribe el contexto `design` y sus alias planos: datos dummy u
+`imageOverrides` nunca deciden el destino real. El QR no aparece en Imágenes.
+Solo la preview administrativa utiliza un enlace de ejemplo.
+
+`20261215100000_qr_redirect_history.sql` convierte `DisenosCodigosQR` en historial:
+UUIDv7, `negocioId`, `disenoId`, `estado` (`ACTIVE`/`DELETED`), `codigoQr` único y
+`enlaceRedireccion`. Conserva `destinoDisenoId` nullable para distinguir destinos
+digitales y validar su disponibilidad, así como procedencia de kit y fechas.
+Un índice parcial permite solo un registro activo por diseño; el mapper escoge
+ese registro entre las relaciones embebidas. Un cambio marca el anterior como
+DELETED e inserta uno nuevo atómicamente, sin sobrescribir código/destino histórico.
+Repetir el mismo destino es idempotente. Los códigos DELETED dejan de resolver.
+`ManageDesignQr -> DesignQrRepository -> SupabaseDesignQrRepository ->
+DesignQrMapper` consulta metadatos digitales con búsqueda/paginación de 20.
+`guardarQRDisenoConEnlace` verifica acceso, capa QR, negocio, modalidad/publicación
+o enlace externo HTTP(S), sin espacios, credenciales ni protocolos ejecutables.
+El endpoint digital anterior delega al nuevo. No hay DML directo de clientes;
+RLS permite al dueño leer historial, y a anon solo el QR activo de orígenes públicos.
+`obtenerOCrearQRDiseno` atiende la acción QR de pantalla: reutiliza la vinculación
+activa; si no hay capa QR ni vinculación, crea una referencia al propio diseño
+digital público. Nunca reemplaza un destino configurado ni fabrica códigos en JS.
+No modifica la acción Compartir, que conserva el enlace directo con `shared=app`.
+
+`Negocios.codigoNegocio` es un serial inmutable asignado en PostgreSQL: existentes
+por fechaRegistro/ID (`01`, `02`…), nuevas altas mediante secuencia, no COUNT+1.
+Tiene mínimo dos dígitos y crece desde 100, sin reciclar seriales al borrar.
+`codigoQr` concatena fecha UTC `YYMMDDHHmmss`, dos dígitos de centésimas y serial.
+La generación usa bloqueo por negocio y avanza una centésima si colisiona;
+la restricción única es la salvaguarda final. Dos dígitos no representan la
+precisión completa de microsegundos. No contiene bitmap ni data URL.
+Los registros existentes, incluido el hablador vinculado al menú, conservan su
+destino y reciben código generado; se retira `bloqueadoPorKit`.
+Durante el despliegue, una relación QR ausente en el schema cache permite repetir
+solo la lectura de diseños con la selección histórica. Conserva filtros/cliente;
+no oculta errores de permisos ni fallos al guardar QR, ni habilita su impresión
+sin una relación válida.
+
+`VITE_LIVE_PUBLIC_APP_URL` debe ser el origen HTTPS público estable del visor en producción.
+Con `VITE_ENVIRONMENT=development` se permiten también orígenes de loopback
+HTTP/HTTPS (`localhost`, `127.0.0.1`, `::1`) para pruebas, sin derivar el host
+actual. Generación, SVG, Konva y validación de exportación comparten esta regla.
+Un entorno ausente/desconocido mantiene las restricciones de producción. Sin un
+origen válido, o con un destino no disponible/público, no se imprime el QR.
+Todos los QR nuevos (pantalla y arte) codifican `https://live.luceloo.com/q/{codigoQr}`;
+el enlace digital de redirección añade `shared=qr` para conservar las métricas.
+El visor resuelve vía `ResolveQrRedirect -> QrRedirectRepository ->
+SupabaseQrRedirectRepository -> resolverCodigoQR`: solo devuelve la URL activa,
+también si el origen es físico, sin exponer metadatos privados ni historial.
+La UI vuelve a validar HTTP(S) antes de `location.replace`; carga/error/reintento
+son independientes del visor de diseños. El hosting debe servir index.html en `/q/*`.
+Reasignar exige regenerar/reimprimir: el código anterior queda inactivo.
+Las referencias restringen borrar físicamente el destino; el trigger impide
+eliminarlo lógicamente o cambiar su código público mientras otro QR activo lo referencia.
+Inactivarlo no reasigna el QR y bloquea nuevas exportaciones.
+
+El catálogo de kits admite `qrTargets` (plantilla origen → plantilla digital
+destino del mismo kit), persistido en `qrDestinoPlantillaId`. El nuevo guardado
+MVP público `guardarKitDisenosPlantillasConQR` valida las reglas atómicamente.
+**Por decisión explícita del usuario, no se añade autenticación administrativa.**
+Se conserva la excepción interna pública y sus riesgos, no se amplían permisos
+de los negocios.
+
+`CreateDesignKitFromTemplate -> DesignKitRepository ->
+SupabaseDesignKitRepository -> crearKitDisenosDesdePlantilla` es una transacción
+autenticada con comprobación explícita de negocio e idempotencia por solicitud.
+`obtenerKitsPlantillasDisponibles` ofrece solo kits cuyas plantillas están
+activas/publicadas y cuyas reglas pueden resolverse en sus snapshots publicados.
+Se crean primero todas las copias mediante la RPC existente y luego los enlaces
+QR **entre copias de esa instancia**, nunca buscando “el primer menú” por tipo.
+`KitsDisenos.origenSnapshot`, `kitDisenoPlantillaId` y
+`ElementosKitsDisenos.elementoKitPlantillaId` conservan procedencia. Las reglas
+se conservan como destino inicial, editable por el negocio. El inicializador
+de registros QR ignora el antiguo flag obligatorio, genera código y URL también
+para nuevas instancias del kit. Editar el catálogo no altera copias existentes.
+
+La ruta de detalle de kit activa la consulta de diseños también al entrar por
+URL directa o recargar, sin depender de haber abierto Individuales. Espera su
+skeleton/estado de error antes de mostrar las filas compartidas `DesignListRow`
+con miniaturas, modalidad, estado y métricas. No activa la descarga de productos
+del negocio para esas miniaturas.
+
+`tableTentGeometry` calcula cara, base, pestaña, sangrado, marcas y papel en mm
+independientes del DPI. `tableTentExport` compone trasera a 180° y frontal a 0°,
+extiende el fondo real al sangrado, reserva la pega en blanco y añade marcas
+exteriores, contorno continuo de corte y líneas discontinuas de doblez a todo
+lo ancho, prolongadas a través del sangrado hasta el margen blanco. Las partes
+sobre papel blanco son negras, continuas para corte y discontinuas para doblez.
+Las guías finas son blancas sobre fondos oscuros y negras sobre claros;
+la pestaña blanca conserva sus guías negras. Respetan las opciones de corte/hendido.
+No imprime textos guía. No se reduce para que quepa en otro papel.
+La repetición opcional llena la hoja con moldes completos, nunca con caras sueltas.
+Los atributos técnicos/slots solo transportan SVG escapado; no scripts.
+
+El PDF del molde es **híbrido RGB**: arte a la resolución configurada y QR/marcas
+como operaciones vectoriales de jsPDF, excluidos del JPEG. `pdfPrintVectors`
+conserva el color y grosor físico de cada guía (0,0882 mm), sin forzar negro al
+pasar de la vista previa al PDF. También
+mide las transformaciones SVG reales y rechaza QR con módulos inferiores a
+0,35 mm, deformación, transparencia, recorte o invasión de la zona segura de
+cada cara. Usa el viewport de corte, no el bounding box que incluye sangrado.
+Esto no certifica PDF/X, CMYK ni tintas técnicas. Las otras composiciones siguen
+bloqueando sangrado no implementado; no se quita la protección global.
+
+Pruebas: `npm run test:qr`, `qrRedirect.integration.sql` (historial, backfill,
+120 cambios rápidos sin colisiones, aislamiento, validación y QR de pantalla)
+y `npm run test:table-tents`, `tableTents.integration.sql` con `test:db`,
+y `/tests/browser/tableTents.html` con Vite. El navegador comprueba selector,
+reintento, bloqueo, autoguardado posterior y un PDF real Tabloide a 300 ppp,
+incluidos sus comandos vectoriales. Todo usa fixtures locales, sin crear una
+plantilla real ni escribir en Supabase.
 
 ### Diseños de negocio basados en JSON
 
@@ -173,10 +446,10 @@ existentes de negocio; no se amplía el acceso anónimo a `Disenos`.
 
 El flujo reutilizable es `CreateDesignFromTemplate -> DesignRepository ->
 SupabaseDesignRepository`. Los documentos son copias independientes: editar una
-plantilla después no cambia diseños existentes. La migración guarda el último
-HTML/CSS anterior en `VersionesDisenos` antes de retirar las columnas, sin
-inventar una conversión automática de HTML a capas JSON. Los diseños históricos
-sin documento conservan un estado de vista previa no disponible.
+plantilla después no cambia diseños existentes. La inicial consolidada crea
+directamente el esquema JSON, sin convertir HTML/CSS ni importar diseños
+históricos. `VersionesDisenos` conserva las columnas históricas para
+compatibilidad del contrato de versiones.
 
 `helpers/designDocument.ts` adapta identidad e inventario a metatags; los datos
 dummy se usan solo cuando no se entrega inventario real (miniaturas). Una lista
@@ -184,6 +457,13 @@ real vacía nunca recupera productos dummy. `helpers/templateRenderer.ts` convie
 las capas declarativas en SVG sin scripts, con texto/atributos escapados,
 fuentes de imagen restringidas, grupos, listas, formas, recortes y transformaciones.
 Dispositivo, enlace público y vistas de exportación comparten este renderer.
+El SVG declara `font-synthesis: none` y `text-rendering: optimizeLegibility`
+en su propia raíz, no solo en el CSS de la app. Así el iframe público no fabrica
+negrita/cursiva para fuentes sin esa variante (por ejemplo, Anton solo 400),
+mientras el SVG inline del BasicEditor usa los mismos glifos. Se conservan los
+pesos/estilos del documento y sus variantes reales; no se cambia el catálogo ni
+el JSON para compensar diferencias del host. `tests/browser/typographyParity.html`
+compara ambos contextos con Anton y una fuente con negrita real.
 En dispositivo el SVG crece verticalmente; las exportaciones pueden usar
 `pagination` de las capacidades de plantilla para componer páginas independientes.
 La paginación se aplica después de resolver marca, overrides y listas, sin
@@ -252,7 +532,45 @@ un diseño `ACTIVE` de modalidad `DIGITAL` o `BOTH`, sin ampliar escritura ni
 exponer fotos/logos eliminados. `useFetch` oculta datos de otra clave durante
 una recarga para no mezclar identidad ni inventario entre diseños.
 
+La ruta pública `/v/:codigo` usa `publicSupabase`, un cliente anónimo separado
+sin persistencia, refresco de sesión ni detección de credenciales en la URL.
+Diseño, inventario, marca, pagos y métricas usan ese mismo cliente. No heredan
+la sesión privada del visitante: las políticas de cuentas autenticadas de otro
+negocio pueden ocultar un diseño que sí es público para `anon`. El cliente
+privado y su sesión permanecen intactos. Esto no amplía RLS ni publica diseños
+inactivos, eliminados o de modalidad exclusivamente impresa.
+`tests/publicDesignAccess.test.mjs` reproduce el caso con el SDK real y comprueba
+que ninguna consulta pública envía el token privado.
+
 ### BasicEditor de cuenta
+
+`DisenosCategoriasConfiguraciones` declara los controles habilitados por categoría
+(`PAYMENT_METHODS`, `ORDER_REQUESTS`, `EXCHANGE_RATE`), con PK UUIDv7, FK a
+`CategoriasDisenos`, orden y unicidad categoría/control. Solo administración
+escribe; RLS permite GET autenticado de categorías activas. No hay controles de
+configuración de categorías en `/admin/editor`. La incremental habilita las tres
+opciones en Menús y deja Habladores sin filas.
+
+Al abrir Configuración: `SettingsSheet -> GetDesignCategorySettings ->
+DesignCategorySettingsRepository -> SupabaseDesignCategorySettingsRepository ->
+DesignCategorySettingMapper`. Se consulta por `categoriaId`, sin RPC ni descarga
+de inventario. La UI no infiere opciones por slug, modalidad o JSON de plantilla.
+Una lista vacía muestra «Este diseño no tiene configuraciones»; carga/error con
+reintento son estados distintos. Esto declara disponibilidad de controles, no
+reemplaza las RLS ni cambia las opciones ya guardadas en cada diseño.
+
+Posición está disponible también sin inventario. `designBackgroundColor` resuelve
+el fondo real (capa, bindings de marca y overrides, incluidos HEX abreviados) para
+el body HTML y el área libre bajo el lienzo, sin cambiar su tamaño. La barra y los
+sheets conservan los colores de la aplicación; salir del editor restaura el body.
+
+Vinculación QR carga solo el diseño destino por ID/negocio mediante `GetDesign`,
+sin inventario, para mostrar categoría, nombre, preview, modalidad y estado.
+Usa `BottomSheetMenu` con altura según contenido hasta 85dvh, skeletons y Volver a Más, sin botón de
+detalle ni los antiguos párrafos explicativos. Ofrece **Diseño digital** con
+selector/paginación o **Enlace externo**, con input inicial `https://`, validación
+y guardado explícito. Los destinos iniciales de kit no bloquean el selector.
+Las previews de vinculación no descargan productos.
 
 `src/ui/pages/BasicEditor/BasicEditor.tsx` es el editor básico móvil, autenticado,
 separado del AdminEditor de plantillas. La ruta es `/designs/:id/editor`.
@@ -265,9 +583,21 @@ continúa recibiendo puntero/scroll; se amplía su espacio desplazable al abrir 
 panel. Los logos proceden exclusivamente de recursos `LOGO`/`ACTIVE` ya cargados
 en el perfil de negocio. «Inventario» solo aparece si el diseño usa inventario
 y no es de elemento único. «Más» muestra las opciones futuras; «Vista previa»
-guarda antes de navegar a `/v/:codigo`, sin publicar ni cambiar la modalidad.
+guarda antes de abrir `VITE_LIVE_PUBLIC_APP_URL/{slug}/{codigo}` en `_blank`,
+sin publicar ni cambiar la modalidad y manteniendo el editor operativo.
 
 La personalización se persiste en `documento.brandOverrides`:
+
+**Textos → Editar textos** aparece primero y descubre con `designTextContent`
+solo bindings `{{text.*}}` de capas de texto, incluidos hijos de grupos/listas,
+sin duplicados ni campos fijos de marca/inventario. La lista usa el valor actual
+(`brandOverrides.textValues[path]` o el dato publicado, plano/anidado). Al tocar
+una fila se enfoca el campo, multilínea para párrafos, sin sustituir el binding.
+`textValues` guarda cadenas por ruta completa, incluidos vacíos intencionales.
+El parser rechaza otros namespaces, valores no string y rutas peligrosas.
+El builder aplica estas claves antes de resolver el SVG en editor, miniaturas,
+exportación y visor live; la preview congelada no cambia. Se reutiliza el
+autoguardado existente, sin columnas/tablas ni migraciones.
 
 ```json
 { "colors": ["#E66321", "#2B2A2A", "#FFFFFF"], "logoUrl": "https://.../logo.png" }
@@ -296,7 +626,63 @@ posición de scroll. Sus variantes usan IDs de máscara distintos y una containe
 query de 640px. Mantiene texto +50% y logo +10% en móvil; las imágenes no crecen.
 Pruebas de contrato, cola y rutas: `npm run test:basic`.
 
+«Textos» conserva los ajustes por rol `title`/`subtitle`/`body` en
+`brandOverrides.typography` (ID de familia), `brandOverrides.textVariants`
+(ID de `VariantesFuentes`) y `brandOverrides.textLineHeights`
+(multiplicador absoluto de 0,8 a 3). Las opciones de variante proceden únicamente
+de `BusinessFont.variants`, cargadas con la familia. El renderer resuelve el ID
+solo dentro de la familia efectiva y aplica su peso y estilo. El ajuste histórico
+`textWeights` (400/500/700) sigue siendo legible, pero la UI no genera pesos
+ficticios. Son opcionales: ausentes conservan el estilo/interlineado de cada capa.
+`helpers/designText.ts` comparte la
+resolución semántica de roles entre controles y renderer. Los ajustes se aplican
+en una copia antes de medir/expandir flujo e inventario, también en exportaciones
+y enlace público; no cambian tamaños de letra, offsets ni snapshots congelados.
+Restablecer Tipografías elimina familia, variante y grosor histórico; Restablecer Interlineado elimina
+solo los interlineados. Usa la misma cola de guardado del documento, sin nuevas
+tablas ni modificaciones de la identidad del negocio.
+`FontSelectionSheet` es compartido con el perfil visual: búsqueda/paginación con
+el caso de uso existente `GetBusinessFontPage`, muestras de familia, selección
+actual y reintento. La variante usa un `FullSheetMenu` propio, con muestras de
+peso y estilo. Cambiar familia escoge una variante regular disponible y descarta
+la variante de la familia anterior. El catálogo no se persiste en el documento.
+`SupabaseDesignRepository` enriquece sus resultados con `Design.fonts`, metadatos
+efímeros de las familias personalizadas consultadas por ID en una sola petición,
+usando el mismo cliente privado/anónimo del diseño. Así se conserva la elección
+al recargar, en listados, enlace público y exportaciones, sin descargar el catálogo
+completo. Durante la edición el guardado recibe también el manifiesto de fuentes
+ya cargado, para mantener las miniaturas y la navegación inmediata a exportación.
+`tests/browser/basicText.html` verifica búsqueda/paginación, variantes reales, controles, autoguardado/reapertura,
+límites y restablecimientos con el BasicEditor real, sin escrituras remotas.
+
+«Posición» usa `PositionArtwork` sobre esos mismos SVG montados, no un
+`EditorCanvas` alternativo. Solo el editor solicita `includeLayerMetadata`:
+IDs de instancia/origen escapados y la conversión horizontal móvil; no se añaden
+al arte público/exportado. Los gestos convierten píxeles mediante la inversa de
+`getScreenCTM()` del padre. `positionOffsetX/Y` son desplazamientos opcionales,
+validados y guardados en la capa fuente, independientes de `x/y`, escala,
+tipografía y bindings. Se aplican una sola vez después del flow y de las reglas
+móviles de encabezado/ajuste; un snapshot materializado no los reaplica.
+Los repetidores conservan su fuente (mover una característica mueve su binding,
+no crea una capa de inventario resuelta). Abrir/seleccionar/cancelar no guarda;
+Restablecer recupera también los desplazamientos de la plantilla. Regresión
+React/browser local sin sesión ni escrituras remotas: `tests/browser/basicPosition.html`.
+
+El host HTML de Posición desactiva el panning nativo durante el gesto
+(`touch-action: none`); aplicarlo solo a los grupos SVG no evita `pointercancel`
+en móviles. El sheet no muestra «Elemento a mover» ni un selector: las capas se
+seleccionan directamente en el arte, excluyendo fondos y ancestros
+bloqueados/ocultos. La selección del contenedor tiene prioridad al iniciar sobre
+una de sus capas, y la selección explícita sigue accesible aunque un hit-area
+transparente quede por delante. No hay límites de cabecera ni snapping.
+
 ### Assets del BasicEditor
+
+Las muestras de Imágenes usan `useImageTone`/`detectImageTone` (caché acotada por
+fuente, análisis de píxeles visibles) en lista y detalle. Blancas: fondo ink;
+negras: paper; a color/mixtas o con errores de carga/CORS: neutral. El tinte SVG
+efectivo tiene prioridad sobre los colores de la fuente. Solo cambia la muestra,
+no la imagen ni el documento persistido.
 
 `helpers/designImages.ts` descubre recursivamente todas las capas de imagen,
 incluidas las estáticas y fondos de imagen; los logos siguen en Marca y color.
@@ -315,6 +701,235 @@ comparten el control de color; imágenes raster no lo muestran. El helper
 Restablecer elimina únicamente el override de esa capa. Tanto el listado de
 assets como el detalle de imagen tienen scroll propio. Prueba React/browser sin
 sesión ni escrituras: `tests/browser/basicImages.html`.
+
+## Métodos de pago
+
+`PaymentMethodType` incluye `PAGO_MOVIL`, `TRANSFERENCIA` y `PUNTO_VENTA`.
+El punto de venta es disponibilidad de pago presencial en caja, no una cuenta
+bancaria: `bank`, identificación, teléfono, beneficiario y cuenta son nulos.
+La entidad discrimina los métodos bancarios para que sus vistas sigan recibiendo
+un banco y una identificación válidos.
+
+El alta/actualización conserva el flujo UI → caso de uso → repositorio → mapper.
+`helpers/paymentMethods.ts` comparte validación, normalización y textos; el mapper
+convierte al esquema del proveedor. POS no consulta ni inventa un banco al
+guardarse, y no se descarta en listados por falta de banco. La vista pública
+solo indica que el cliente puede acercarse a la caja, sin controles Copiar.
+
+La migración incremental `20261212000000_payment_point_of_sale.sql` permite
+nulos únicamente para POS y conserva las validaciones bancarias y las RLS.
+Un índice único parcial admite un solo POS por negocio; eliminarlo quita esa
+disponibilidad. No modifica métodos existentes ni la baseline consolidada.
+`paymentPointOfSale.integration.sql` cubre conservación de datos, constraints,
+unicidad, aislamiento entre negocios y lectura pública, en PostgreSQL descartable.
+
+## Solicitudes públicas de pedidos
+
+### Referencia USD / Bs.
+
+`App.tsx` inyecta un único `GetExchangeRate` al `ExchangeRateProvider`:
+UI → caso de uso → `LocalExchangeRateRepository` → `ApiExchangeRateRepository`
+→ `HttpClient` → `ExchangeRateMapper`. La API oficial es
+`https://ve.dolarapi.com/v1/dolares/oficial/ultimo`; se valida `moneda`, `fuente`
+y `promedio`, truncando la tasa a los primeros dos decimales (no redondeando).
+El proveedor consulta al abrir y al volver a primer plano/restaurar la PWA;
+no hay polling y una petición pendiente se comparte entre consumidores.
+
+`localStorage["design-app:exchange-rate"]` guarda solo
+`{"currency":"usd","amount":939.55}`. La clave separada
+`design-app:exchange-rate:cache` guarda `expiresAt` (epoch ms) y `failed`.
+Durante una hora no se vuelve a consultar, incluso si el último intento falló.
+Al vencer, se intenta actualizar sin eliminar la última tasa válida; un fallo
+de red, HTTP, timeout (10 s) o respuesta inválida conserva esa referencia.
+Si nunca hubo tasa, no se muestran equivalentes en Bs. Un storage bloqueado/lleno
+usa caché en memoria durante esa apertura sin impedir pedidos.
+
+`documento.showExchangeRate` es un booleano opcional por diseño: ausente significa
+activado, también en diseños existentes. El switch de Configuración usa la misma
+cola/autoguardado de `SaveDesignDocument`; el parser conserva/valida el campo.
+No requiere una columna ni migración. `/v/` respeta el switch en historial,
+precios de Nuevo pedido y total estimado. Inicio, listado privado y detalle
+siempre muestran la referencia disponible. `OrderAmount` comparte presentación:
+solo USD se convierte; otras monedas y los snapshots/totales SQL no cambian.
+Las referencias usan la tasa actual disponible, no una tasa histórica del pedido.
+
+El mismo provider se inyecta al builder del arte mediante `exchangeRate` desde
+BasicEditor y `/v/`, sin leer storage ni consultar la API desde el renderer.
+`applyCategoryInventory` calcula `priceLocal` con el precio numérico real y
+`formatBolivarEquivalent`, antes de crear listas, categorías y alias de elemento
+único. La plantilla debe contener `{{product.priceLocal}}` (también disponible
+como `service.priceLocal` / `item.priceLocal`). Sin tasa válida, con el switch
+apagado o para monedas distintas de USD, el valor es vacío; no se analiza un
+precio ya formateado ni se congela el equivalente en el documento. Las capas
+de texto `hideIfEmpty` se omiten antes de medir/maquetar; el modo de autoría
+conserva el metatag seleccionable.
+En AdminEditor, arrastrar/transformar un hijo de `layout: flow` usa el helper
+compartido `designPositionPatch`: guarda offsets en lugar de coordenadas que el
+flujo descartaría al volver a medir. Los contenedores absolutos conservan su
+comportamiento de edición previo.
+AdminEditor consume también ese provider. Conserva los registros numéricos del
+catálogo dummy en estado efímero y `applyPreviewExchangeRate` crea únicamente el
+contexto del lienzo en Vista previa, enlazando las filas por ID y precio original.
+No modifica las ediciones de prueba ni adivina importes desde textos arbitrarios.
+Cambiar de tasa o de modo no altera el input de autoguardado o
+publicación; los equivalentes no quedan congelados en `sampleData`.
+
+Excepción puntual a la independencia de copias:
+`20261213000000_menu_local_price.sql` añade una columna vertical con las capas
+`product-price` y `product-price-local` al menú de comida rápida
+`01a25699-75a0-7592-b78e-970f28857b7f` y sus diseños derivados. Actualiza el
+documento editable y el `templateDocument` publicado, conserva marca, inventario,
+switch, transformaciones, snapshots resueltos y versiones históricas. Es
+idempotente y respeta una variable local ya personalizada; no introduce
+sincronización automática de futuras ediciones de plantilla ni amplía permisos.
+
+Excepción temporal local: `.env` declara `VITE_ENVIRONMENT=development`; producción
+debe configurar `VITE_ENVIRONMENT=production` antes del build. Vite la expone
+mediante su prefijo estándar como `import.meta.env.VITE_ENVIRONMENT`, sin publicar
+variables sin prefijo. Ausente o con otro valor, se usa el comportamiento de
+producción. En `development`, `DevelopmentExchangeRateRepository` devuelve
+`{"currency":"usd","amount":939.55}` sin consultar la API (evita el bloqueo CORS
+local). Se conserva el TTL de una hora en las claves separadas
+`design-app:exchange-rate:development` y su sufijo `:cache`, para no usar una tasa
+ficticia al pasar a producción ni heredar un fallo de API cacheado antes del cambio.
+Producción mantiene la API real y el respaldo de su último valor válido.
+
+Pruebas de caché, errores, API y persistencia: `npm run test:exchange-rate`.
+Arte y migración: `npm run test:designs` y `menuLocalPrice.integration.sql`.
+`tests/browser/orders.html` comprueba también referencias en todas las pantallas,
+switch on/off y autoguardado/reapertura del BasicEditor sin escrituras remotas.
+
+`Disenos.solicitarPedidos` (booleano no nulo, desactivado por defecto) se mapea a
+`Design.allowOrderRequests`. `SaveDesignOrderRequests` guarda únicamente esa opción
+para el negocio/diseño, con las RLS existentes. No se guarda en el JSON de marca.
+
+El flujo es UI → `ManageOrders` → `OrderRepository` → `SupabaseOrderRepository` →
+`OrderMapper`. `App.tsx` inyecta el cliente privado para consultas del negocio y
+`publicSupabase` para solicitudes públicas, aunque el visitante tenga sesión.
+Las rutas privadas son `/manage/orders` y `/manage/orders/:id`.
+
+- `Clientes`: identidad global, UUIDv7, nombre completo, cédula única normalizada
+  (5–12 dígitos), fecha y estado `ACTIVE`.
+- `ClientesNegocios`: UUIDv7, negocio, fecha/estado y `clienteNegocioId`, que por
+  nomenclatura del dominio referencia **Clientes.id**. La pareja negocio/cliente
+  es única; un mismo cliente puede solicitar en varios negocios.
+- `Pedidos`: UUIDv7, número correlativo por negocio, diseño de origen, relación
+  con ClientesNegocios, token idempotente de solicitud, snapshot de nombre/cédula,
+  fecha, estado `NEW` y totales separados por moneda.
+- `PedidosDetalle`: snapshot de nombre, tipo, cantidad, precio unitario y moneda,
+  subtotal generado y orden. Las FK restringen borrar datos históricos; el
+  borrado lógico del inventario no altera pedidos existentes.
+
+El módulo no usa `.rpc()`. Las lecturas del negocio son GET a `Pedidos` con
+detalle embebido, filtros por negocio/ID, orden estable y paginación. La opción
+Solicitar pedidos utiliza la actualización existente del SDK sobre `Disenos`;
+no se añaden acciones de cambio de estado ni permisos de edición de pedidos.
+
+La raíz `/` (Últimos pedidos) y `/manage/orders` activan `useFetch.refreshIntervalMs` a 60.000 ms
+(`ORDER_REFRESH_INTERVAL_MS`), sin websockets. Los refrescos no invalidan el dato
+ni activan `isLoading`: conservan el snapshot, también ante fallos de red.
+Solo se muestran skeletons durante la primera carga. El listado revalida todas
+las páginas del prefijo ya cargado, conservando el número de páginas y uniendo por
+ID/orden estable para no duplicar pedidos cuando cambian los offsets.
+Cambiar callbacks no reinicia el temporizador; no se solapan ciclos de polling.
+Al salir de la pantalla, cambiar de negocio/sesión o desmontar, se limpia el
+timer y se ignoran respuestas tardías. Las pestañas ocultas no hacen polling;
+al volver a primer plano se refresca. Ni `/v/` ni el detalle activan este intervalo.
+`tests/browser/ordersPolling.html` verifica ese ciclo con el temporizador de
+60 segundos simulado, los componentes reales y cargas diferidas, sin peticiones
+remotas ni esperas de un minuto.
+
+Para `/v/`, la migración `20261212160000_orders_rest.sql` permite usar
+directamente las tablas existentes, con permisos de columna y RLS:
+
+- GET `Clientes`: solo nombre/cédula del cliente exacto indicado en el contexto.
+  Una respuesta vacía representa un cliente no encontrado.
+- GET `Pedidos`, con `PedidosDetalle` embebido: solo los pedidos y resúmenes de
+  líneas de esa cédula en el diseño/negocio del enlace; el repositorio pagina de
+  100 en 100.
+- POST `Pedidos`: acepta únicamente `solicitudId`, `clienteCedula`,
+  `clienteNombre` opcional y `solicitudItems` (ID/cantidad). Devuelve `id/numero`
+  calculados por el servidor. No concede INSERT de precios, totales, negocio,
+  correlativo, estado ni claves de cliente/diseño.
+
+Cada petición lleva `x-order-context` (JSON de `code`, `identification` y,
+para POST, `requestId`). Se añade con `.setHeader` al builder individual, nunca
+a los headers globales del cliente: dos clientes simultáneos no comparten contexto.
+Las políticas RLS lo verifican en el servidor, incluso si se omiten/manipulan los
+filtros REST. Sin contexto no hay datos. La cédula no se envía en query string.
+No hay vistas ni tablas adicionales. `anon` solo puede leer las columnas públicas
+necesarias de `Clientes`, `Pedidos` y `PedidosDetalle`, sin listar clientes
+globalmente, leer UUIDs globales de clientes ni actualizar/borrar pedidos.
+`ClientesNegocios` no recibe acceso anónimo directo.
+`authenticated` conserva sus permisos/RLS privadas sin heredar las políticas anon.
+El contexto limita la consulta, no autentica a la persona.
+
+El trigger `BEFORE INSERT` `prepararPedidoRest` valida y calcula los snapshots,
+registra cliente nuevo/asociación si hace falta y asigna los datos de cabecera.
+`AFTER INSERT` `completarPedidoRest` crea `PedidosDetalle`. Ambos ejecutan en
+**la misma transacción del POST**, con `SECURITY DEFINER` y search path fijo.
+Su EXECUTE está revocado a PUBLIC/anon/authenticated; no son RPC ni endpoints.
+`Pedidos.solicitudItems` es un nuevo campo JSONB nullable de transporte: el primer
+trigger reemplaza el input por líneas validadas/repreciadas, y el segundo lo
+vacía después de guardar el detalle. Los pedidos anteriores permanecen intactos
+y el payload no se conserva ni está disponible para SELECT anónimo.
+Un reintento del mismo UUID se omite antes de insertar, y el repositorio obtiene
+el recibo original por GET a `Pedidos` con el mismo contexto. No requiere upsert
+ni permisos UPDATE.
+Valida un diseño activo/digital habilitado, inventario seleccionado del mismo
+negocio, tipo/elemento único, cantidades enteras de 1–999 y máximo 100 líneas
+sin duplicados. Los precios y totales se calculan en SQL, no se aceptan del
+navegador. Un bloqueo por negocio serializa correlativos y reintentos; el token
+se conserva tras errores y cambia al editar cédula/cantidades.
+
+Las RPC históricas de consulta/creación de pedidos se eliminan en esa incremental,
+sin modificar datos ni migraciones ya aplicadas. El índice por diseño/cédula/fecha
+soporta el GET público sin recorrer el historial de otros clientes.
+
+Las cuatro tablas tienen RLS. Miembros autenticados solo leen datos asociados a
+sus negocios; la única escritura pública directa es el POST acotado a `Pedidos`.
+Los otros cambios pertenecen a sus triggers transaccionales. Las solicitudes
+no confirman pagos ni requieren cuenta Auth del cliente. La cédula identifica,
+**no autentica ni demuestra titularidad**. La búsqueda pública de existencia
+es un requisito funcional; un despliegue abierto a abuso debe incorporar
+rate limiting/CAPTCHA a nivel servidor, no controles solo de UI.
+
+El cliente guarda únicamente nombre y cédula en una clave global de `localStorage`
+(`design-app:customer`), compartida por el dispositivo. Es una conveniencia del dispositivo,
+no fuente de verdad ni mecanismo de autenticación. Al abrir **Mi pedido**, el
+cliente consulta `Pedidos` con `PedidosDetalle` usando esa cédula;
+el servidor filtra por negocio y diseño y devuelve los pedidos reales para mostrar el listado y
+permitir **Nuevo pedido**. El servidor sigue siendo la única fuente de verdad
+del pedido y sus precios.
+
+La consulta pública del historial añade `fechaRegistro >= ahora - 36 horas`
+directamente al GET de `Pedidos`. `/v/` solo recibe pedidos de las últimas 36
+horas (un día y medio); los pedidos más antiguos no se descargan, no participan
+en el total acumulado y no aparecen en la UI. El límite es una regla del
+repositorio público, no un filtro visual del navegador.
+
+Tocar un pedido del historial abre `OrderPaymentSheet` con los métodos públicos
+ya cargados (solo si el diseño habilita mostrarlos). El total procede de
+`CustomerOrderSummary.totals`, nunca del inventario actual ni del carrito.
+La selección del método es estado efímero de UI: no actualiza el pedido ni
+registra/confirma pagos. `PaymentMethodCard`, en componentes compartidos,
+reutiliza el detalle bancario y las acciones de copiar tanto en Pagar como en
+el pago de un pedido; un fallo del portapapeles muestra un aviso sin confirmar
+éxito. Se mantienen totales separados por moneda y la política de referencia
+USD/Bs. del diseño, sin nuevas consultas, permisos ni migraciones.
+
+El perfil público añade actividad, eslogan, descripción y enlaces sociales
+validados, reutilizando la lectura pública existente de Negocios. Nunca se
+consulta el perfil privado completo desde `/v/`.
+
+Los efectos públicos ignoran respuestas de consultas anteriores al cerrar/reabrir,
+cambiar de cédula o de diseño. La búsqueda no aplica el resultado de una cédula
+anterior durante el debounce ni repite GET por cambios de identidad de callbacks.
+Las cédulas persistidas después de un pedido están normalizadas.
+
+Pruebas: `npm run test:orders` (SDK real/HTTP simulado, endpoints, aislamiento,
+errores y mappers), `ordersRest.integration.sql` con `test:db`, y
+`tests/browser/orders.html` con Vite (clientes simulados, sin escrituras remotas).
 
 ## Autenticación
 
@@ -338,6 +953,12 @@ produzca rollback de toda la operación.
 - Todas las tablas de aplicación usan el schema `public`.
 - Los nombres de tablas y columnas se escriben en CamelCase y se citan en SQL
   para conservar las mayúsculas: `public."ProductosServicios"`.
+- El 2026-12-10 se consolidaron explícitamente las 45 migraciones anteriores en
+  `20261210000000_initial_schema.sql`, con datos seleccionados de desarrollo y
+  catálogo global de fuentes. Es una **baseline para un esquema vacío**, no una
+  actualización de una base existente. La inicial rechaza un `public` con tablas.
+  Las bases con historial anterior necesitan un corte controlado y reconciliación
+  administrativa; nunca ejecutar `db push` directamente contra ellas.
 - Las migraciones son archivos SQL inmutables una vez aplicados en remoto.
 - Para cada cambio se crea una migración nueva con timestamp.
 - No se deben modificar ni borrar migraciones que ya estén aplicadas en el
@@ -486,6 +1107,28 @@ vista previa, PDF y raster; `selectExportPages` preserva orden y numeración.
 PDF incluye las páginas seleccionadas en un único documento; imagen/redes preparan
 archivos individuales (nunca ZIP), secuencialmente y con límites de memoria. No hay reglas por categoría
 ni activación automática por proporciones; pieza única solo muestra advertencia.
+
+Si `hasDesignPositionOffsets` detecta una personalización de posición, el PDF
+paginado activa `alignInventoryToHeader` antes de aplicar los offsets y
+`paginateTemplate(..., { preservePosition: true })` al componer. La primera
+página conserva las coordenadas del lienzo: encabezado/contenido comparten
+escala/origen, sin normalizar el primer bloque al alto del encabezado ni sumar
+otro inset al cuerpo. Solo las continuaciones se rebasan en su margen; se
+conservan las posiciones internas, tamaños tipográficos de impresión y bloques
+atómicos. No cambia el comportamiento de documentos sin offsets ni las salidas
+digitales. La prueba `tests/browser/positionedPdf.html` verifica la posición en
+el JPEG incrustado en un PDF real a 300 ppp, no solo en un SVG de prueba.
+
+El PDF paginado admite la elección efímera `printTextLayout` (`ORIGINAL` por
+defecto, también si falta en una selección antigua; conserva el formato de
+plantilla). El modo compacto actúa antes de medir/expandir el texto:
+solo dentro de la lista de contenido seleccionada, los bindings semánticos
+`product`/`service`/`item` de características/descripción se componen en párrafo,
+con interlineado máximo de 1,2 y altura recalculada. No cambia tamaño de letra,
+fuentes, títulos, precios, imágenes ni datos; no se modifican los documentos
+guardados. No afecta imágenes/redes, pieza única ni filas de características
+implementadas como sublistas independientes. Cambiar este modo limpia la
+selección de páginas; miniaturas, preview y descarga comparten la misma salida.
 
 Para imagen/redes, `exportDesignInBrowser` devuelve `IMAGES_READY` con `File[]`,
 sin iniciar descargas ni compartir después del render asíncrono. Un segundo toque

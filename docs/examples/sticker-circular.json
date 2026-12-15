@@ -1,0 +1,63 @@
+{
+  "schema": "design-app-template",
+  "name": "Etiqueta circular de marca",
+  "description": "Ejemplo declarativo: arte y configuración física definidos en JSON.",
+  "categoryId": "",
+  "modality": "PHYSICAL",
+  "hasInventory": false,
+  "uniqueProductService": false,
+  "inventoryType": null,
+  "uniqueItemType": null,
+  "document": {
+    "version": 1,
+    "width": 1000,
+    "height": 1000,
+    "background": "{{brand.color0}}",
+    "layers": [
+      { "id": "logo", "type": "image", "src": "{{brand.logo}}", "x": 350, "y": 250, "width": 300, "height": 220, "fit": "contain" },
+      { "id": "name", "type": "text", "text": "{{brand.name}}", "x": 200, "y": 530, "width": 600, "height": 180, "fontFamily": "{{brand.titleFont}}", "fontSize": 65, "align": "center", "fill": "{{brand.color2}}" }
+    ]
+  },
+  "sampleData": {
+    "brand": { "name": "Mi negocio", "logo": "", "color0": "#111111", "color1": "#FFFFFF", "color2": "#FFFFFF", "titleFont": "Inter" }
+  },
+  "exportConfiguration": {
+    "version": 1,
+    "print": {
+      "flatArtwork": { "cornerRadiusMm": 0, "finishes": ["KISS_CUT", "DIE_CUT"], "allowRotation90": true },
+      "layouts": ["SINGLE_PAGE", "REPEATED_GRID"],
+      "orientations": ["ORIGINAL"],
+      "shapes": ["CIRCLE"],
+      "sizes": {
+        "presets": [
+          { "id": "CUT_50", "name": "Ø 5 cm", "width": 50, "height": 50 },
+          { "id": "CUT_30", "name": "Ø 3 cm", "width": 30, "height": 30 },
+          { "id": "CUT_40", "name": "Ø 4 cm", "width": 40, "height": 40 },
+          { "id": "CUT_60", "name": "Ø 6 cm", "width": 60, "height": 60 },
+          { "id": "CUT_70", "name": "Ø 7 cm", "width": 70, "height": 70 },
+          { "id": "CUT_80", "name": "Ø 8 cm", "width": 80, "height": 80 },
+          { "id": "CUT_100", "name": "Ø 10 cm", "width": 100, "height": 100 }
+        ],
+        "allowCustom": false,
+        "min": 10,
+        "max": 200
+      },
+      "cropMarks": "OFF",
+      "bleedMm": 3,
+      "safeZoneMm": 3,
+      "rasterDpi": 300,
+      "sheet": {
+        "sizes": [
+          { "id": "LETTER", "name": "Carta", "width": 215.9, "height": 279.4 },
+          { "id": "TABLOID", "name": "Tabloide", "width": 279.4, "height": 431.8 },
+          { "id": "A4", "name": "A4", "width": 210, "height": 297 },
+          { "id": "A3", "name": "A3", "width": 297, "height": 420 }
+        ],
+        "marginMm": 10,
+        "gapMm": 2
+      }
+    },
+    "image": null,
+    "social": { "story": false, "post": false }
+  }
+}

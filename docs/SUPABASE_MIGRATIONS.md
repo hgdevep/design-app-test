@@ -1,188 +1,403 @@
 # Supabase migrations
 
-Las migraciones viven en este mismo repositorio, pero **no se ejecutan desde el
-frontend desplegado**. La publishable key (`VITE_SUPABASE_PUBLISHABLE_KEY`) solo
-permite operaciones autorizadas por RLS y no tiene permisos para cambiar el
-esquema de PostgreSQL.
+## Estado consolidado — 2026-12-15
 
-## Estructura
+El directorio `supabase/migrations/` contiene ahora una única migración:
+`20261210000000_initial_schema.sql`. Incluye el esquema base y todos los cambios
+posteriores de esquema, funciones, RLS, permisos e índices. Se excluyen
+intencionalmente las modificaciones puntuales de un negocio específico.
 
-```text
-supabase/
-└── migrations/
-    └── <timestamp>_<description>.sql
-```
+Producción (`nfvxkdrenrbdyyvvcgfb`) ya tenía aplicada la baseline con una base
+vacía de negocios y diseños. Se aplicaron allí, dentro de una transacción, solo
+los cambios posteriores contenidos en esta inicial consolidada; el registro
+remoto conserva la versión `20261210000000`. No se ejecutó una reinstalación ni
+se modificaron datos de negocio.
 
-Cada archivo se aplica una sola vez y en orden. Supabase registra las
-migraciones aplicadas en `supabase_migrations.schema_migrations`.
+## Piezas planas — 2026-12-14
 
-## Flujo recomendado
+`20261214220000_flat_artwork_print.sql` amplía el validador JSON de exportación
+para la capacidad opcional `print.flatArtwork`. Conserva el validador anterior y
+los constraints que lo referencian; no crea tablas/columnas, modifica datos ni
+amplía RLS. Aplicar después de `20261213130000_table_tents_and_linked_qr.sql`
+y del resto del historial previo, nunca ejecutar la baseline sobre una base existente.
+Prueba aislada: `tests/stickers.integration.sql`.
 
-Instalar la Supabase CLI siguiendo la documentación oficial y, desde la raíz de
-`design-app-pwaapp`:
+## Inicial consolidada — 2026-12-10
 
-```bash
-supabase login
-supabase link --project-ref retgmcesiglnprzkildb
-```
+`supabase/migrations/20261210000000_initial_schema.sql` sustituye las 45
+migraciones anteriores y crea directamente el esquema final: 36 tablas,
+constraints, índices, RLS, permisos explícitos, RPC, triggers de Auth y buckets
+con sus políticas de Storage. El historial anterior sigue disponible en Git.
 
-Para una nueva migración:
+**Es una baseline para un esquema de aplicación vacío, no una migración de
+actualización ni un script de limpieza.** Rechaza un `public` que tenga tablas.
+No ejecutarla con `db push` sobre el desarrollo existente ni marcarla como
+aplicada sin haber construido realmente el nuevo esquema.
 
-```bash
-supabase migration new add_column_to_items
-```
+La preparación solo leyó el remoto de desarrollo `retgmcesiglnprzkildb`; no
+limpió datos, modificó el historial remoto ni aplicó cambios de esquema.
 
-Editar el SQL generado, probarlo localmente y revisar el resultado:
+### Datos incluidos
 
-```bash
-supabase start
-supabase db reset
-```
+Los datos se congelaron desde desarrollo, conservando IDs, fechas, documentos,
+revisión, publicación y configuración de exportación:
 
-Antes de tocar un proyecto remoto que ya tenga tablas creadas desde el
-Dashboard, importar primero su estado:
+| Tabla | Filas conservadas |
+| --- | ---: |
+| `DisenosPlantillas` | 1: `01a25699-75a0-7592-b78e-970f28857b7f` |
+| `DisenosPlantillasExportacionConfiguracion` | 1, la configuración de esa plantilla |
+| `CategoriasDisenos` | 3: `menus`, `habladores`, `etiquetas` |
+| `TiposNegocios` | 5: Comida rápida, Restaurante, Cafetería, Panadería y repostería, Bar y bebidas |
+| `Bancos` | 28 |
+| `FormatosPapel` | 5 |
+| `PerfilesExportacion` | 10 |
+| `PlantillasHojasEtiquetas` | 4 |
+| `FuentesTipograficas` | 1.961 familias globales |
+| `VariantesFuentes` | 7.941 variantes únicas |
 
-```bash
-supabase db pull --remote
-```
+**Todas las demás tablas se crean vacías.** No se importan usuarios, miembros,
+negocios, diseños de cuenta, inventario de negocio, categorías de
+productos/servicios ni el catálogo dummy compartido. Los datos de prueba y el
+snapshot publicados contenidos en la plantilla sí se conservan íntegros.
 
-Después de revisar los archivos resultantes, se puede previsualizar y desplegar:
+La exportación se comprobó fila por fila tras restaurarla en PostgreSQL local.
+Los tests verifican además hashes del documento, datos de prueba y snapshot de
+la plantilla, así como su revisión 161.
 
-```bash
-supabase db push --dry-run --remote
-supabase db push --remote
-```
+### Catálogo global de fuentes
 
-El comando `db push` debe ejecutarse desde desarrollo, CI/CD o un entorno
-administrativo, nunca durante `npm run dev`, al cargar React o desde el
-navegador. En producción, la alternativa recomendada es que CI/CD ejecute
-`supabase db push --yes --remote` tras revisar el cambio.
+`FuentesTipograficas` ya no tiene `negocioId`. Las 2.006 filas originales de
+cuatro negocios se consolidaron por `(proveedor, claveProveedor)` en 1.961
+familias. Se mantiene de forma determinista el menor UUID original de cada familia; las variantes
+de todas las copias se unen por `(fuenteId, peso, estilo)`, conservando un ID
+original por variante. Las 8.204 filas originales equivalen a 7.941 variantes
+únicas, sin conflictos de archivo/formato.
 
-## Migración inicial
+No se recrean negocios ficticios para sostener el catálogo. El alta de negocio
+solo referencia las fuentes globales `Space Grotesk` e `Inter`; no inserta
+familias ni variantes. El borrado de un negocio no elimina fuentes.
 
-`20261202000000_initial_schema.sql` crea desde cero las tablas CamelCase de
-usuarios, miembros, negocios, relaciones, horarios, identidad visual, recursos
-e inventario. También habilita RLS para que cada usuario solo pueda acceder a
-sus negocios y datos relacionados.
+Las consultas de perfil, editor y diseño público ya no seleccionan ni filtran
+`negocioId` en fuentes. La escritura de fuentes/variantes es administrativa;
+`anon` y `authenticated` solo pueden leer el catálogo permitido por RLS.
+`npm run sync:google-fonts` sincroniza ahora el catálogo global una sola vez,
+incluso cuando no hay negocios. No usarlo contra el esquema anterior.
 
-La UI actual se refleja así:
+### Correcciones incorporadas
 
-| Pantalla | Tablas |
-| --- | --- |
-| Registro y cuenta | `Usuarios` |
-| Mi negocio | `Negocios`, `MiembrosNegocios`, `RelacionNegociosMiembros` |
-| Contacto y ubicación | `Negocios`, `HorariosNegocios` |
-| Identidad visual | `IdentidadesVisualesNegocios`, `RecursosVisualesNegocios` |
-| Productos y servicios | `CategoriasProductosServicios`, `ProductosServicios`, `CaracteristicasProductosServicios`, `ImagenesProductosServicios` |
-| Diseños | `CategoriasDisenos`, `Disenos`, `EstadisticasDisenos`, `EventosDisenos` |
-| Documentos JSON de negocio | `Disenos.documento`, `documentoVistaPrevia`, `disenoPlantillaId`, RPC `crearDisenoDesdePlantilla` |
-| Logo de diseños públicos | Política SELECT anónima de logos activos en `RecursosVisualesNegocios` |
-| Editor interno de plantillas | `DisenosPlantillas`, `CategoriasDisenos` |
-| Preview tipográfico del editor interno | `FuentesTipograficas`, `VariantesFuentes` |
-| Borrado lógico del editor interno | `DisenosPlantillas.estado` |
-| Inventario dummy de plantillas | `DisenosPlantillasInventario` |
-| Configuración y publicación de plantillas | `DisenosPlantillas`, `Disenos`, RPC `guardarBorradorPlantillaDiseno` |
-| Capacidades de exportación por plantilla | `DisenosPlantillasExportacionConfiguracion`, snapshot publicado, RPC `actualizarExportacionDisenoDesdePlantilla` |
-| Inventario dummy compartido por categoría de diseño | `DisenosPlantillasInventario.disenoCategoriaId`, RPC de borradores sin escrituras de inventario |
-| Datos dummy iniciales de plantillas existentes | `DisenosPlantillasInventario` |
-| Tipografías de marca | `FuentesTipograficas`, `VariantesFuentes`, `IdentidadesVisualesNegocios` |
-| Kits de diseños | `KitsDisenos`, `ElementosKitsDisenos` |
-| Exportaciones | `VersionesDisenos`, `PerfilesExportacion`, `FormatosPapel`, `PlantillasHojasEtiquetas`, `CapacidadesExportacionDisenos`, `ConfiguracionesExportacionDisenos`, `SolicitudesExportacionDisenos`, `ArchivosExportacionDisenos` |
+- PK UUIDv7 de configuración de exportación creada una única vez; se elimina el
+  conflicto entre las antiguas migraciones `20261208220000` y `20261208221000`.
+- `DisenosInventario`, sus FK, índices y políticas se incorporan al historial
+  reproducible: existía en remoto, pero ninguna migración la creaba.
+- Estado `DELETED` de diseños y políticas públicas presentes solo en remoto
+  (marca, inventario, bancos, pagos, eventos y estadísticas).
+- RPC de productos existentes en el remoto y validación local
+  de exportación paginada/`headerInset`.
+- Se omiten conversiones históricas y la creación puntual de un diseño para un
+  negocio concreto.
+- Se reemplazan los privilegios de tabla por permisos explícitos, sin heredar
+  `TRUNCATE` de los defaults de Supabase.
 
-## Registro atómico
+El editor interno mantiene su excepción MVP: `DisenosPlantillas` sin RLS y
+escritura pública de borradores; `DisenosPlantillasInventario` sin RLS, pero de
+solo lectura para clientes; configuración de exportación con RLS y escritura
+pública limitada a plantillas activas. **No equivale a autorización de admin
+ni es una configuración apta para producción.**
 
-`20261202010000_create_auth_profile_trigger.sql` añade un trigger sobre
-`auth.users`. Al registrarse una cuenta crea automáticamente `Usuarios`,
-`MiembrosNegocios`, `Negocios` (con nombre `<nombre> Negocio`) y
-`RelacionNegociosMiembros`. El trigger forma parte de la transacción de Auth:
-si falla cualquiera de esas inserciones, el registro de Auth también falla.
+### Imágenes de la plantilla
 
-Supabase JS no soporta transacciones multi-operación desde el navegador. Para
-este flujo, el trigger PostgreSQL es la alternativa atómica recomendada.
+SQL no contiene los binarios de Storage. Las tres imágenes WebP referenciadas
+por el documento, datos de prueba y snapshot están respaldadas en
+`supabase/assets/`, con bucket, ruta, tamaño y SHA-256 en `manifest.json`.
 
-`20261202030000_use_members_email_check.sql` configura la comprobación previa
-del correo directamente sobre `MiembrosNegocios`. El frontend consulta solo
-`id` filtrando por `correo` y muestra un backdrop bloqueante mientras espera la
-respuesta.
-
-`20261202040000_fix_uuid7_generator.sql` corrige el formato de UUIDv7 generado
-para las claves primarias.
-
-`20261202050000_use_english_business_mode.sql` normaliza `Negocios.modoComercial`
-con los valores `PHYSICAL`, `VIRTUAL` y `PHYSICAL_AND_VIRTUAL`. La UI utiliza
-`BusinessMode` para mostrar sus equivalentes en español.
-
-No se debe editar una migración que ya se haya aplicado en remoto. Para cambios
-posteriores se crea otra migración nueva.
-
-`20261207130000_design_export_architecture.sql` crea el catálogo de perfiles de
-salida, tamaños de papel, plantillas de hojas de etiquetas, versiones
-reproducibles de diseños, configuraciones guardadas, solicitudes de generación y
-archivos resultantes. La aplicación puede configurar una exportación desde el
-frontend, pero la generación de PDF/X, conversión de color, preflight y entrega
-del archivo deben ejecutarse en un renderer/worker controlado.
-
-`20261208190000_design_json_documents.sql` respalda el HTML/CSS existente en
-`VersionesDisenos`, retira esas columnas de `Disenos` e incorpora documentos
-JSON y la FK de origen. Actualiza el trigger de versión inicial para guardar el
-manifiesto JSON y añade creación atómica desde una plantilla publicada con las
-RLS de negocio existentes. Se prueba con
-`psql -v ON_ERROR_STOP=1 -f tests/designDocuments.integration.sql` **solo en una
-base descartable** (crea fixtures y revierte la transacción).
-
-`20261208191000_create_requested_business_design.sql` crea el diseño solicitado
-para el negocio `01a25373-db04-7b61-b053-e778a2823020` desde la plantilla
-`01a25699-75a0-7592-b78e-970f28857b7f`. No duplica un diseño vigente de esa pareja
-ni genera negocios/plantillas ficticios si no existen en otro entorno.
-
-`20261208200000_public_design_brand_logos.sql` permite resolver los metatags de
-logo de los enlaces públicos. Su política permite exclusivamente logos `ACTIVE`
-de negocios con un diseño digital publicado (`ACTIVE`, `DIGITAL`/`BOTH`).
-No permite fotos, recursos eliminados ni escrituras anónimas. La prueba aislada
-está en `tests/publicDesignLogos.integration.sql`.
-
-Fuentes:
-
-- [Supabase: Deploy database migrations](https://supabase.com/docs/guides/deployment/database-migrations)
-- [Supabase: Local development migrations](https://supabase.com/docs/guides/local-development/database-migrations)
-
-## Exportación declarativa por plantilla
-
-`20261208220000_template_export_configuration.sql` crea una relación 1:1 con
-configuración JSON versionada y validada en PostgreSQL. La migración
-`20261208221000_export_configuration_uuid7_primary_key.sql` añade el `id` UUIDv7
-propio como primary key y conserva `disenoPlantillaId` como FK única. El guardado de plantilla y
-capacidades es atómico; la publicación sigue siendo un snapshot independiente.
-Las filas existentes se inicializan sin salidas habilitadas, sin inferir por
-categoría y sin reescribir diseños existentes.
-
-Por decisión explícita se mantiene el MVP público: la tabla nueva activa RLS,
-permite SELECT/INSERT/UPDATE a `anon`/`authenticated` solo para plantillas activas
-y no concede DELETE. **No es apto para producción.** La RPC de adopción para
-diseños existentes es `SECURITY INVOKER`, solo `authenticated` y conserva RLS
-de negocio. `crearDisenoDesdePlantilla` copia la versión publicada completa.
-
-Prueba aislada (crea tablas/roles y hace rollback; nunca usar en una base real):
+Se conservan las URLs públicas del proyecto de desarrollo. No eliminar los
+objetos de ese bucket durante un corte de base de datos. Para verificar los
+archivos locales, sin llamadas de red:
 
 ```bash
-psql -v ON_ERROR_STOP=1 -f tests/templateExport.integration.sql
+node scripts/restoreBaselineAssets.mjs
 ```
 
-Después de desplegar: configurar las salidas en `/admin/editor`, publicar,
-y volver a entrar a la exportación para consultar la configuración publicada
-de la plantilla en las copias
-existentes que deban adoptar esas capacidades. Ninguna edición se propaga sola.
-## Exportación paginada (2026-12-09)
+Si se recreó Storage, restaurar los objetos después de aplicar la inicial:
 
-`20261209090000_paginated_template_exports.sql` amplía
-`validarConfiguracionExportacionPlantilla` para aceptar `PAGINATED` y la
-configuración `pagination` (capas, márgenes, repetición y permisos digitales).
-Conserva el JSON anterior, tabla 1:1 y sus RLS; no modifica snapshots ni activa
-paginación automáticamente. Aplicar en entorno administrativo antes de guardar
-capacidades nuevas desde el editor. La suite SQL descartable aplica este cambio
-y comprueba la constraint, validación y atomicidad con rollback.
+```bash
+# Proveer SUPABASE_SERVICE_ROLE_KEY desde el entorno, nunca desde VITE_* ni Git.
+node --env-file=.env scripts/restoreBaselineAssets.mjs \
+  --apply --project-ref retgmcesiglnprzkildb
+```
 
-`20261209120000_paginated_header_inset.sql` añade validación para la opción
-booleana `pagination.headerInset` en borradores y snapshots publicados. Es
-opcional y aditiva: no cambia coordenadas ni datos existentes. El encabezado al
-borde funciona por defecto sin reescribir la plantilla.
+El script exige confirmación de proyecto, valida hashes, sube solo objetos
+ausentes y rechaza sobrescribir archivos distintos. No elimina otros objetos.
+Para migrar a otro proyecto, primero hay que adaptar explícitamente las URLs
+del SQL y el manifiesto; no basta con cambiar `.env`.
+
+## Migración incremental — Punto de venta (2026-12-12)
+
+`20261212000000_payment_point_of_sale.sql` añade `PUNTO_VENTA` a
+`MetodosPagoNegocios`. Permite `bancoId`, `tipoIdentificacion` e `identificacion`
+nulos solo para esa modalidad, sin datos financieros, y conserva los requisitos
+de Pago móvil/Transferencia. Añade unicidad parcial por negocio y no cambia RLS,
+permisos ni filas existentes.
+
+Es una actualización del esquema existente, no una ejecución de la baseline.
+Aplicar únicamente esta migración mediante el entorno administrativo/runner de
+migraciones, en una transacción, tras reconciliar el historial del proyecto.
+No ejecutar la inicial ni un `db push` indiscriminado contra desarrollo.
+
+Aplicada el 2026-12-12 en desarrollo (`retgmcesiglnprzkildb`) mediante una
+transacción administrativa y registrada como versión `20261212000000`. No se
+ejecutó la baseline ni se reparó su historial. Se verificó POS sin banco,
+rechazo de duplicados y requisitos bancarios mediante escrituras de prueba
+revertidas; los tres métodos existentes, sus datos y las ACL/RLS quedaron intactos.
+
+## Migración incremental — Clientes y pedidos (2026-12-12)
+
+`20261212120000_customer_orders.sql` añade `Disenos.solicitarPedidos`, desactivado
+por defecto, y las tablas `Clientes`, `ClientesNegocios`, `Pedidos` y
+`PedidosDetalle`, con PK UUIDv7, índices, constraints, FK, RLS y permisos
+explícitos. Las RPC públicas verifican existencia de cliente sin revelar datos
+personales y crean toda la solicitud atómicamente, calculando precios en SQL.
+No se permiten lecturas ni escrituras públicas directas en esas tablas.
+
+Aplicada en desarrollo `retgmcesiglnprzkildb` el 2026-12-12 mediante una
+transacción administrativa y registrada como `20261212120000`, sin ejecutar
+la baseline ni reparar el historial anterior. No se activaron pedidos en diseños
+existentes. Se verificaron RLS de las cuatro tablas y ausencia de SELECT anónimo.
+Una prueba transaccional sobre el diseño solicitado comprobó alta de cliente,
+solicitud, detalle y reintento idempotente con rol anon; terminó en ROLLBACK,
+sin conservar clientes ni pedidos ficticios.
+
+Para otros entornos aplicar solo esta incremental después de verificar el
+historial, no ejecutar un `db push` indiscriminado sobre la base de desarrollo.
+
+## Migración incremental — Consulta pública de pedidos (2026-12-12)
+
+`20261212150000_customer_order_history.sql` añade la RPC
+`obtenerPedidosCliente(codigo, cedula)`. La función devuelve únicamente los
+pedidos del cliente para el negocio y diseño del enlace público, incluyendo
+líneas y totales almacenados; no concede SELECT anónimo sobre tablas. La
+migración fue aplicada en desarrollo y verificada con RLS y permisos.
+
+`20261212153000_customer_lookup.sql` añade `obtenerClientePedido(codigo,
+cedula)`, que devuelve únicamente si existe el cliente y su nombre para la
+confirmación pública. No expone SELECT anónimo sobre `Clientes`.
+
+## Pedidos sin RPC — incremental preparada
+
+`20261212160000_orders_rest.sql` sustituye las cuatro RPC de pedidos por GET a
+`Clientes`/`Pedidos`/`PedidosDetalle` y POST a `Pedidos` de PostgREST.
+**No crea tablas ni vistas nuevas.** Los triggers BEFORE/AFTER INSERT registran
+cliente, relación en `ClientesNegocios`, cabecera y detalle atómicamente,
+con validaciones, precios de servidor y numeración por negocio.
+Añade `Pedidos.solicitudItems` (JSONB nullable de transporte, vaciado al terminar
+el POST) y un índice de historial por diseño/cédula/fecha; conserva datos y RLS
+privadas existentes.
+
+El acceso anónimo usa permisos mínimos de columna y políticas RLS con contexto
+obligatorio en el header individual `x-order-context`; no permite listar clientes
+globalmente, escribir precios ni modificar/borrar pedidos.
+Los triggers no tienen EXECUTE público. Un UUID repetido se omite y se consulta
+su recibo por GET sin duplicar ni actualizar. Las RPC históricas se eliminan;
+las actualizaciones privadas existentes siguen usando el SDK normal, sin RPC.
+
+**Esta incremental está preparada y probada localmente, no aplicada al remoto.**
+Aplicarla mediante el runner administrativo tras verificar las tres incrementales
+de pedidos anteriores. Coordinarla con el despliegue del frontend: la nueva
+versión requiere las nuevas políticas/triggers y el campo `solicitudItems`;
+la anterior dependía de las RPC eliminadas.
+No ejecutar la baseline ni un `db push` indiscriminado. Las pruebas SQL son
+transaccionales y nunca se ejecutan contra Supabase real.
+
+## Precio local del menú — 2026-12-13
+
+`20261213000000_menu_local_price.sql` añade `{{product.priceLocal}}` como texto
+independiente debajo del precio en la plantilla Menú de comida rápida
+`01a25699-75a0-7592-b78e-970f28857b7f` y sus copias de negocio. Solo transforma la
+capa `product-price` en una columna de dos textos; conserva personalizaciones,
+marca, inventario, switch, snapshots resueltos, datos de prueba y versiones.
+Un documento que ya tenga la variable se respeta sin modificarlo. No cambia RLS,
+permisos ni funciones públicas; los helpers temporales se eliminan al terminar.
+
+Aplicada en desarrollo `retgmcesiglnprzkildb`, registrada como `20261213000000`,
+tras una simulación con ROLLBACK y verificaciones dentro de la transacción real.
+La plantilla pasó de revisión 172 a 173; se actualizaron sus dos diseños
+derivados, incluido `01a25776-e83f-7a29-b623-4855427b7dab`. No se aplicaron la
+baseline ni otras incrementales pendientes. Se comprobó el enlace público real
+con los equivalentes calculados usando la tasa local disponible.
+
+`menuLocalPrice.integration.sql` verifica conservación, idempotencia y herencia
+en diseños nuevos sobre PostgreSQL descartable.
+
+## Kits de plantillas — incremental preparada (2026-12-13)
+
+`20261213120000_design_template_kits.sql` crea `KitsDisenosPlantillas` y
+`ElementosKitsDisenosPlantillas`, con PK UUIDv7, FK a plantillas, orden único
+y sin duplicados por kit. No altera tablas ni datos existentes. La RPC
+`guardarKitDisenosPlantillas` guarda cabecera y miembros en una transacción,
+rechazando menos de 2/más de 100 miembros, duplicados y plantillas inexistentes
+o eliminadas. Bloquea el kit al reemplazar su selección.
+
+Ambas tablas tienen RLS y SELECT explícito para `anon`/`authenticated`; se
+revocan también los permisos DML heredados de los defaults de Supabase. La
+escritura pública del editor se limita a esa RPC `SECURITY DEFINER`, con search
+path fijo y EXECUTE revocado a PUBLIC. **No autentica administradores:** es una
+extensión del MVP interno y no debe exponerse a Internet sin autorización real.
+No concede acceso adicional a diseños ni kits de negocios.
+
+Preparada y probada en PostgreSQL descartable; **no aplicada al remoto**.
+Aplicar solo esta incremental mediante el runner administrativo después de
+revisar el historial del entorno. No ejecutar la baseline ni `db push`
+indiscriminadamente. Desplegarla antes del frontend con Kits.
+
+`designTemplateKits.integration.sql` cubre roles anon/authenticated, RLS/ACL,
+alta/edición, orden, reutilización, errores sin datos parciales y conservación
+de las plantillas originales.
+
+## Habladores y QR vinculados — incremental preparada (2026-12-13)
+
+`20261213130000_table_tents_and_linked_qr.sql` requiere primero
+`20261213120000_design_template_kits.sql`. Añade `DisenosCodigosQR` con RLS/FK,
+procedencia/snapshot/solicitud idempotente en los kits del negocio y la regla
+QR entre miembros del kit de plantillas. No crea plantillas de habladores ni
+modifica documentos de diseños existentes.
+`Disenos.solicitudPlantillaId` y la RPC opcional
+`crearDisenoDesdePlantillaConSolicitud` dan idempotencia también a la creación
+individual desde el nuevo selector, sin reemplazar la RPC anterior.
+
+Las RPC de negocios verifican acceso explícito y solo son ejecutables por
+`authenticated`: guardar el destino manual, consultar kits disponibles y crear
+un kit completo con sus copias y QR en una transacción. No hay DML de cliente
+directo sobre QR. La RPC de configuración administrativa conserva el acceso
+anónimo del MVP por autorización explícita del usuario; **no se añade login de
+administración**. No se amplían las RLS de diseños de otros negocios.
+
+La configuración JSON añade `print.tableTent`/`TABLE_TENT`, opcionales y
+compatibles con configuraciones anteriores. Se mantiene la función validadora
+original y sus constraints dependientes, delegando sus reglas previas a una
+copia V1 y validando primero los nuevos campos.
+
+**Preparada y probada localmente; no aplicada al remoto.** Desplegar ambas
+incrementales de kits/habladores antes del frontend, tras revisar el historial
+del entorno. No ejecutar la inicial ni un `db push` indiscriminado.
+Configurar también el origen HTTPS `VITE_PUBLIC_APP_URL`; no basta con aplicar
+la migración para imprimir enlaces públicos correctos.
+
+`tableTents.integration.sql` verifica aislamiento de negocio, reglas obligatorias,
+idempotencia, copia independiente por instancia, rollback tras un fallo final,
+conservación de reglas tras editar el catálogo y validación de exportación.
+
+## Configuraciones por categoría — 2026-12-14
+
+`20261214180000_design_category_settings.sql` crea
+`DisenosCategoriasConfiguraciones`, con PK UUIDv7, FK a `CategoriasDisenos`,
+unicidad por categoría/control, orden y lista cerrada de controles. Habilita
+Métodos de pago, Solicitar pedidos y Mostrar tasa de cambio solo en Menús.
+Habladores y las demás categorías empiezan sin configuraciones. No modifica
+diseños, plantillas, opciones guardadas ni el AdminEditor.
+
+RLS permite SELECT a `authenticated` sobre categorías activas; se revocan DML y
+privilegios heredados, incluido TRUNCATE. Solo administración escribe.
+El cliente consulta por GET al abrir el panel, nunca por RPC.
+
+Aplicada en desarrollo `retgmcesiglnprzkildb` y registrada como `20261214180000`,
+tras una simulación con ROLLBACK y comprobaciones en la transacción de aplicación.
+Se verificaron las tres filas de Menús, la ausencia de filas para Habladores y
+los permisos de lectura sin escritura de clientes. No se ejecutaron la baseline
+ni otras incrementales ni se reparó el historial previo.
+
+Pruebas: `designCategorySettings.integration.sql`, `npm run
+test:category-settings` y `/tests/browser/editorCategorySettings.html`.
+
+## Pruebas sin acceso remoto
+
+```bash
+npm run test:db
+npm run test:orders
+npm run test:kits
+npm run test:table-tents
+node --test tests/baselineAssets.test.mjs
+npm run build
+npm run lint
+```
+
+`test:db` requiere Python 3 y los binarios de servidor de PostgreSQL; `PGBIN`
+permite indicar su carpeta. Crea un clúster temporal privado por socket Unix,
+sin TCP ni lectura de `.env`, y lo destruye al terminar. Cada suite aplica la
+inicial completa con fixtures mínimas de Auth/Storage y revierte su transacción.
+No ejecutar las fixtures sobre una base real; rechazan schemas Auth/Storage
+existentes. Estas pruebas no sustituyen una validación final en Supabase.
+
+Las suites cubren datos seleccionados y ausencia de datos descartados, registro
+atómico, fuentes compartidas, inventario real, RLS entre negocios, publicación,
+borradores, permisos anónimos y exportación paginada. Ya no dependen de archivos
+históricos ni construyen esquemas parciales que oculten dependencias faltantes.
+
+## Aplicación y corte de un desarrollo existente
+
+**La limpieza remota requiere una operación separada, respaldada y autorizada.**
+Antes de ejecutarla:
+
+1. Confirmar que `.env`, la CLI y el destino son el proyecto de desarrollo
+   correcto. Congelar escrituras y respaldar la base completa, Auth y Storage;
+   verificar que la plantilla no cambió desde el snapshot.
+2. Definir expresamente qué hacer con las cuentas Auth existentes y sus
+   sesiones. La inicial no las borra ni crea perfiles para cuentas antiguas.
+3. Preparar un esquema de aplicación vacío y retirar solo el trigger de Auth y
+   políticas Storage propios de esta app que deban recrearse. No eliminar los
+   schemas gestionados por Supabase ni objetos de Storage sin respaldo.
+4. Reconciliar administrativamente el historial de migraciones antiguas después
+   del corte; revisar `supabase migration list` y el `db push --dry-run`.
+   `migration repair` solo cambia el registro, no transforma el esquema.
+5. Aplicar la inicial completa en una transacción, verificar datos/ACL/RLS y
+   restaurar las tres imágenes si fuese necesario.
+6. Validar registro, edición, publicación y exportación en Supabase antes de
+   reabrir el desarrollo. Desplegar el frontend compatible con fuentes globales.
+
+No se proporciona un comando automático que borre datos o marque versiones como
+aplicadas: requiere revisar y autorizar el corte real.
+
+## Cambios posteriores
+
+Una vez aplicada esta baseline, vuelve a regir la norma habitual: migraciones
+inmutables, una migración nueva con timestamp por cambio. No editar la inicial
+para desplegar cambios futuros.
+
+Las migraciones se ejecutan desde Supabase CLI/CI o un entorno administrativo,
+nunca desde React ni con la publishable key. Para una instalación nueva vacía,
+revisar primero el `db push --dry-run` con una CLI configurada y vinculada.
+
+Referencias: [migraciones de Supabase](https://supabase.com/docs/guides/deployment/database-migrations)
+y [desarrollo local](https://supabase.com/docs/guides/local-development/database-migrations).
+## Visor público separado y slugs de negocios (2026-12-14)
+
+`20261214200000_business_live_slugs.sql` añade `Negocios.slug` no nulo,
+alfanumérico y único. Rellena negocios existentes y asigna nuevas altas desde
+un trigger `SECURITY DEFINER` con search path fijo y EXECUTE revocado.
+Normaliza acentos, retira símbolos y usa sufijos `02`, `03`, etc. bajo un
+advisory lock transaccional. El slug no cambia al renombrar el negocio.
+No modifica políticas RLS, diseños ni pedidos.
+
+Aplicada al Supabase configurado y registrada como `20261214200000`.
+El visor `design-app-liveapp` usa `/{slug}/{code}` y escucha en 5174.
+La PWA genera enlaces mediante `VITE_LIVE_PUBLIC_APP_URL`.
+## Origen de visitas públicas (2026-12-14)
+
+`20261214210000_public_design_visit_sources.sql` está aplicada y registrada.
+Añade tres contadores bigint no negativos a `EstadisticasDisenos`:
+`visualizacionesApp`, `visualizacionesQR`, `visualizacionesDirectas`.
+`EventosDisenos.origen` admite `APP`, `QR`, `DIRECT`, `UNKNOWN`: los eventos
+históricos quedan `UNKNOWN`, y el default de nuevas inserciones es `DIRECT`.
+Los totales anteriores permanecen intactos; no hay backfill inferido por origen.
+
+El trigger AFTER INSERT `acumularEventoDiseno` (`SECURITY DEFINER`, search path
+fijo, sin EXECUTE cliente) hace un UPSERT incremental atómico en estadísticas.
+Solo `VIEW` incrementa el contador de origen correspondiente; `SHARE`,
+`CTA_CLICK`, `DOWNLOAD` mantienen sus agregados sin añadir visitas.
+Los clientes ya no tienen UPDATE sobre estadísticas; la INSERT de eventos
+conserva sus políticas RLS de diseño activo digital. Se debe desplegar el visor
+actualizado junto a esta migración, ya que los clientes antiguos sobrescribían
+contadores mediante UPDATE.
+
+Verificación: `publicDesignSources.integration.sql` cubre conservación del
+histórico, acumulación, valores válidos, aislamiento de eventos rechazados y
+reintento de un mismo ID sin doble incremento, en PostgreSQL descartable.

@@ -2,6 +2,10 @@ import { jsPDF } from 'jspdf'
 import type { ExportPage } from './designExportDocument.ts'
 import { PdfFontResources } from './browserPdfFonts.ts'
 import { withExportDocument, withExportTimeout } from './browserExportResources.ts'
+import { collectPdfPrintVectors, type PdfPrintVector } from './pdfPrintVectors.ts'
+import { preflightFlatPrint } from './flatPrintPreflight.ts'
+import { mmToPt } from './flatPrintGeometry.ts'
+import { prepareFlatPrintLayout } from './flatPrintLayout.ts'
 
 const svgNamespace = 'http://www.w3.org/2000/svg'
 // Tabloid/A3 at 300 dpi, including exterior crop marks, must fit without lowering DPI.
@@ -47,12 +51,14 @@ export async function buildDirectPdf(pages: ExportPage[], dpi: number, title: st
         pdf.setProperties({ title, creator: 'DesignApp' })
         pdf.setDisplayMode('fullwidth', 'continuous')
       } else pdf.addPage([page.width, page.height], orientation)
-      const image = await rasterizePdfSheet(page, sizes[index], fonts, signal)
+      applyPdfPrintBoxes(pdf, page)
+      const { image, vectors } = await rasterizePdfSheet(page, sizes[index], fonts, signal)
       bytes += image.byteLength
       if (bytes > 64_000_000) throw new Error('El PDF supera el límite de memoria. Selecciona menos páginas.')
       signal.throwIfAborted()
       // JPEG avoids jsPDF's full RGBA PNG decode/copies (tens of MB per A4).
       pdf.addImage(image, 'JPEG', 0, 0, page.width, page.height)
+      drawPrintVectors(pdf, vectors)
     }
     signal.throwIfAborted()
     const blob = pdf!.output('blob')
@@ -64,11 +70,16 @@ export async function buildDirectPdf(pages: ExportPage[], dpi: number, title: st
   } finally { controller.abort(); fonts.dispose(); pdf = undefined; pdfInProgress = false }
 }
 
-async function rasterizePdfSheet(page: ExportPage, pixels: { width: number; height: number }, fonts: PdfFontResources, signal: AbortSignal): Promise<Uint8Array> {
+async function rasterizePdfSheet(page: ExportPage, pixels: { width: number; height: number }, fonts: PdfFontResources, signal: AbortSignal): Promise<{ image: Uint8Array; vectors: PdfPrintVector[] }> {
   const viewport = { width: page.width / 25.4 * 96, height: page.height / 25.4 * 96 }
   return withExportDocument(page.html, viewport, async (doc) => {
     const css = fonts.embed(doc)
+    await prepareFlatPrintLayout(doc, css, signal)
+    preflightFlatPrint(doc)
+    const vectors = page.vectorPrint ? collectPdfPrintVectors(doc) : []
     const svg = composeSheetSvg(doc, viewport)
+    // Keep QR modules and technical marks vector-sharp, not JPEG-compressed.
+    if (page.vectorPrint) svg.querySelectorAll('[data-qr-code], [data-print-mark], [data-print-contour]').forEach((node) => node.remove())
     const style = doc.createElementNS(svgNamespace, 'style')
     style.textContent = css
     svg.prepend(style)
@@ -91,13 +102,46 @@ async function rasterizePdfSheet(page: ExportPage, pixels: { width: number; heig
       const blob = await withExportTimeout(new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new Error('No se pudo generar la hoja del PDF.')), 'image/jpeg', 0.98)), signal)
       signal.throwIfAborted()
       if (blob.type !== 'image/jpeg') throw new Error('Este navegador no permite generar el PDF con memoria reducida.')
-      return new Uint8Array(await blob.arrayBuffer())
+      return { image: new Uint8Array(await blob.arrayBuffer()), vectors }
     } finally {
       canvas.width = 0; canvas.height = 0
       image.src = ''
       URL.revokeObjectURL(url)
     }
   }, { skipFontLoading: true, signal })
+}
+
+/** jsPDF page contexts store PDF boxes in points, in bottom-left coordinates. */
+export function applyPdfPrintBoxes(pdf: jsPDF, page: ExportPage) {
+  if (!page.printBoxes) return
+  const box = ({ x, y, width, height }: { x: number; y: number; width: number; height: number }) => ({
+    bottomLeftX: mmToPt(x), bottomLeftY: mmToPt(page.height - y - height),
+    topRightX: mmToPt(x + width), topRightY: mmToPt(page.height - y),
+  })
+  const context = pdf.getCurrentPageInfo().pageContext as Record<string, unknown>
+  context.cropBox = box({ x: 0, y: 0, width: page.width, height: page.height })
+  context.bleedBox = box(page.printBoxes.bleed)
+  context.trimBox = box(page.printBoxes.trim)
+}
+
+function drawPrintVectors(pdf: jsPDF, vectors: PdfPrintVector[]) {
+  for (const vector of vectors) {
+    if (vector.kind === 'contour') {
+      pdf.setDrawColor(vector.stroke); pdf.setLineWidth(vector.width); pdf.setLineDashPattern([1, 1], 0)
+      pdf.path(vector.path); pdf.stroke()
+    } else if (vector.kind === 'line') {
+      const [start, ...rest] = vector.points
+      pdf.setDrawColor(vector.stroke); pdf.setLineWidth(vector.width); pdf.setLineDashPattern(vector.dashed ? [1, 1] : [], 0)
+      pdf.line(start.x, start.y, rest[0].x, rest[0].y)
+    } else {
+      const [start, ...rest] = vector.points
+      pdf.setFillColor(vector.fill)
+      pdf.moveTo(start.x, start.y)
+      for (const point of rest) pdf.lineTo(point.x, point.y)
+      pdf.close(); pdf.fill()
+    }
+  }
+  pdf.setLineDashPattern([], 0)
 }
 
 /** Reuse the preview's resolved geometry and SVG, including N-up, repeated cells and crop marks.

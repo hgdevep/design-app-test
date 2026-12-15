@@ -1,7 +1,17 @@
 export type ImageTone = 'light' | 'dark' | 'mixed'
 
+const toneCache = new Map<string, Promise<ImageTone>>()
 export async function detectImageTone(source: string): Promise<ImageTone> {
   if (!source) return 'mixed'
+  const cached = toneCache.get(source)
+  if (cached) return cached
+  const pending = readImageTone(source)
+  if (toneCache.size >= 100) toneCache.delete(toneCache.keys().next().value!)
+  toneCache.set(source, pending)
+  return pending
+}
+
+async function readImageTone(source: string): Promise<ImageTone> {
   return new Promise((resolve) => {
     const image = new Image()
     image.crossOrigin = 'anonymous'
@@ -26,10 +36,12 @@ export async function detectImageTone(source: string): Promise<ImageTone> {
         for (let index = 0; index < pixels.length; index += 4) {
           const alpha = pixels[index + 3]
           if (alpha < 32) continue
-          const luminance = (0.299 * pixels[index]) + (0.587 * pixels[index + 1]) + (0.114 * pixels[index + 2])
+          const red = pixels[index], green = pixels[index + 1], blue = pixels[index + 2]
+          const luminance = (0.299 * red) + (0.587 * green) + (0.114 * blue)
           visiblePixels += 1
-          if (luminance >= 235) lightPixels += 1
-          if (luminance <= 20) darkPixels += 1
+          const neutral = Math.max(red, green, blue) - Math.min(red, green, blue) <= 15
+          if (neutral && luminance >= 235) lightPixels += 1
+          if (neutral && luminance <= 25) darkPixels += 1
         }
 
         if (visiblePixels === 0) {
@@ -54,8 +66,21 @@ export async function detectImageTone(source: string): Promise<ImageTone> {
   })
 }
 
+/** A tinted SVG is classified by its displayed tint, not its original pixels. */
+export function tintedImageTone(tint: string): ImageTone {
+  let hex = tint.replace('#', '')
+  if (/^[\da-f]{3}$/i.test(hex)) hex = [...hex].map((digit) => digit + digit).join('')
+  if (!/^[\da-f]{6}$/i.test(hex)) return 'mixed'
+  const rgb = [0, 2, 4].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16))
+  if (Math.max(...rgb) - Math.min(...rgb) > 15) return 'mixed'
+  if (Math.min(...rgb) >= 235) return 'light'
+  if (Math.max(...rgb) <= 25) return 'dark'
+  return 'mixed'
+}
+
 export function contrastTextColor(hex: string): '#111111' | '#FFFFFF' {
-  const normalized = hex.replace('#', '')
+  let normalized = hex.replace('#', '')
+  if (/^[\da-f]{3}$/i.test(normalized)) normalized = [...normalized].map((digit) => digit + digit).join('')
   if (!/^[\da-f]{6}$/i.test(normalized)) return '#111111'
   const red = Number.parseInt(normalized.slice(0, 2), 16) / 255
   const green = Number.parseInt(normalized.slice(2, 4), 16) / 255

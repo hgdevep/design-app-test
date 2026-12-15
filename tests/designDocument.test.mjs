@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { buildDesignArtwork, buildDesignDocument } from '../src/helpers/designDocument.ts'
 import { renderTemplateDocument } from '../src/helpers/templateRenderer.ts'
+import { expandTemplateLayers, parseTemplateDocument } from '../src/helpers/templateDocument.ts'
 
 const text = (id, value, extra = {}) => ({ id, type: 'text', x: 0, y: 0, text: value, width: 800, ...extra })
 const document = (layers = []) => ({ version: 1, width: 1080, height: 1528, background: '#111111', layers })
@@ -11,6 +12,102 @@ const design = (layers) => ({
     product: { productList: [{ title: 'Producto dummy' }] },
   } },
   hasInventory: true, inventoryType: 'PRODUCTS', uniqueItemType: null, categoryId: 'menus',
+})
+
+const priceLayers = () => [{
+  id: 'categories', type: 'list', x: 0, y: 0, width: 800, height: 'auto',
+  source: '{{product.productWithCategories}}',
+  children: [{
+    id: 'products', type: 'list', x: 0, y: 0, width: 800, height: 'auto', source: '{{category.products}}',
+    children: [{
+      id: 'product-prices', type: 'group', x: 0, y: 0, width: 200, height: 'auto', layout: 'flow', direction: 'vertical', gap: 4,
+      children: [
+        text('product-price', '{{product.price}}', { width: 200, fontSize: 42, whiteSpace: 'nowrap' }),
+        text('product-price-local', '{{product.priceLocal}}', { width: 200, fontSize: 23, whiteSpace: 'nowrap', hideIfEmpty: true }),
+      ],
+    }],
+  }],
+}]
+const priceItem = { id: 'p', tipo: 'PRODUCT', name: 'Hamburguesa', price: 10, currency: 'USD', categoria: 'Combos', characteristics: [], images: [] }
+
+test('inline and iframe artwork own the same typography policy without synthetic bold or italic', () => {
+  const font = { id: 'anton', name: 'Anton', cssFamily: 'Anton', provider: 'GOOGLE', providerKey: 'Anton',
+    variants: [{ id: 'regular', weight: 400, style: 'normal' }] }
+  const source = design([
+    text('category-title', 'CONTORNOS', { fontFamily: '{{brand.titleFont}}', fontStyle: '700' }),
+    text('product-price', '$5.00', { fontFamily: '{{brand.titleFont}}', fontStyle: '700', y: 100 }),
+  ])
+  const before = structuredClone(source)
+  const options = { fonts: [font], typography: { titleFontId: 'anton' }, useBusinessBranding: true }
+  for (const mobile of [false, true]) {
+    const inline = buildDesignArtwork(source, { ...options, ...(mobile ? { fontScale: 1.5, mobileResponsive: true } : {}) })
+    const standalone = buildDesignDocument(source, { ...options, mobileTypography: mobile })
+    for (const svg of [inline, ...standalone.match(/<svg[\s\S]*?<\/svg>/g)]) {
+      assert.match(svg, /<svg[^>]*style="[^"]*font-synthesis:none;text-rendering:optimizeLegibility/)
+      assert.match(svg, /font-family="Anton"/)
+      assert.match(svg, /font-weight="700"/) // Keep template intent; forbid only invented glyph weights.
+    }
+    assert.match(standalone, /Anton%3Awght%40400/)
+    assert.doesNotMatch(standalone, /Anton%3Awght%40700/)
+  }
+  assert.deepEqual(source, before)
+})
+
+test('priceLocal uses the provided rate in categorized reference/mobile artwork without freezing amounts or tags', () => {
+  const source = design(priceLayers())
+  const before = structuredClone(source)
+  for (const fontScale of [1, 1.5]) {
+    const html = buildDesignArtwork(source, { products: [priceItem], exchangeRate: { currency: 'usd', amount: 939.55 }, fontScale })
+    assert.match(html, /\$10.00/)
+    assert.match(html, /Bs\. 9\.395,50/)
+    assert.doesNotMatch(html, /\{\{product\.priceLocal\}\}/)
+  }
+  assert.match(buildDesignDocument(source, { products: [priceItem], exchangeRate: { currency: 'usd', amount: 100 }, mobileTypography: true }), /Bs\. 1\.000,00/)
+  assert.deepEqual(source, before)
+})
+
+test('priceLocal requires an enabled switch, valid rate, USD price and an authored variable', () => {
+  const source = design(priceLayers())
+  const rate = { currency: 'usd', amount: 939.55 }
+  for (const exchangeRate of [null, undefined, { ...rate, amount: 0 }, { ...rate, amount: NaN }, { ...rate, amount: -1 }]) {
+    const html = buildDesignArtwork(source, { products: [priceItem], exchangeRate, includeLayerMetadata: true })
+    assert.match(html, /\$10.00/)
+    assert.doesNotMatch(html, /Bs\.|product-price-local|\{\{product\.priceLocal\}\}/)
+  }
+  source.document.showExchangeRate = false
+  assert.doesNotMatch(buildDesignArtwork(source, { products: [priceItem], exchangeRate: rate }), /Bs\.|\{\{product\.priceLocal\}\}/)
+  source.document.showExchangeRate = true
+  for (const currency of ['VES', 'EUR']) {
+    assert.doesNotMatch(buildDesignArtwork(source, { products: [{ ...priceItem, currency }], exchangeRate: rate }), /Bs\.|\{\{product\.priceLocal\}\}/)
+  }
+  assert.match(buildDesignArtwork(source, { products: [{ ...priceItem, price: 0 }], exchangeRate: rate }), /Bs\. 0,00/)
+  const noLocal = design([{ id: 'products', type: 'list', source: '{{product.productList}}', x: 0, y: 0, children: [text('price', '{{product.price}}')] }])
+  assert.doesNotMatch(buildDesignArtwork(noLocal, { products: [priceItem], exchangeRate: rate }), /Bs\./)
+})
+
+test('priceLocal inherits ordinary text color, size and saved translations', () => {
+  const source = design(priceLayers())
+  const local = source.document.layers[0].children[0].children[0].children[1]
+  Object.assign(local, { fill: '#123456', positionOffsetX: 17, positionOffsetY: 9 })
+  let svg = buildDesignArtwork(source, { products: [priceItem], exchangeRate: { currency: 'usd', amount: 100 }, includeLayerMetadata: true })
+  assert.match(svg, /data-source-id="product-price-local"/)
+  assert.match(svg, /fill="#123456"/)
+  assert.match(svg, /font-size="23"/)
+  source.document.brandOverrides = { textColors: { price: '#abcdef' } }
+  svg = buildDesignArtwork(source, { products: [priceItem], exchangeRate: { currency: 'usd', amount: 100 } })
+  assert.match(svg, /fill="#abcdef"/)
+  assert.equal(local.positionOffsetX, 17)
+  assert.equal(local.positionOffsetY, 9)
+})
+
+test('empty local prices collapse in preview flow but remain editable as metatags', () => {
+  const layers = priceLayers()[0].children[0].children[0].children
+  const data = { product: { price: '$10.00' } }
+  assert.equal(expandTemplateLayers(layers, data).length, 1)
+  const authoring = expandTemplateLayers(layers, data, { preserveTextBindings: true })
+  assert.equal(authoring.length, 2)
+  assert.equal(authoring[1].text, '{{product.priceLocal}}')
+  assert.throws(() => parseTemplateDocument(document([{ ...layers[1], hideIfEmpty: 'true' }])), /booleano/)
 })
 
 test('real services use the singular template alias and per-template maximum in device/mobile views', () => {

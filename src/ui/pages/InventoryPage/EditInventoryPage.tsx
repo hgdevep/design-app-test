@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft2, ImagePlus } from 'reicon-react'
 import { Input } from '@/ui/components/Input'
 import { ValidatedInput } from '@/ui/components/ValidatedInput'
@@ -46,20 +46,32 @@ function GeneralEditor({ item, categories, onSave }: { item: Item; categories: C
   const [error, setError] = useState<string | null>(null)
   const [touched, setTouched] = useState({ category: false, name: false, price: false })
   const hasChanges = useRef(false)
+  const savedValues = useRef({ category: item.categoria, name: item.name, price: item.price })
+  const saveQueue = useRef(Promise.resolve())
   const onSaveRef = useRef(onSave)
   useEffect(() => {
     onSaveRef.current = onSave
   }, [onSave])
   const availableCategories = categories.filter((current) => current.tipo === item.tipo)
-  const draft = useDebounce({ category, name, price }, 700)
+  const values = useMemo(() => ({ category, name, price }), [category, name, price])
+  const draft = useDebounce(values, 700)
 
   useEffect(() => {
     if (!hasChanges.current) return
-    if (!category.trim() || !name.trim() || Number(price) <= 0) return
-    setError(null)
-    void onSaveRef.current({ categoria: draft.category, name: draft.name, price: Number(draft.price), currency: item.currency })
+    const next = { category: draft.category.trim(), name: draft.name.trim(), price: Number(draft.price) }
+    if (!next.category || !next.name || !Number.isFinite(next.price) || next.price <= 0) return
+    saveQueue.current = saveQueue.current.then(async () => {
+      const changes: Omit<UpdateItemInput, 'negocioId' | 'id'> = {}
+      if (next.category !== savedValues.current.category) changes.categoria = next.category
+      if (next.name !== savedValues.current.name) changes.name = next.name
+      if (next.price !== savedValues.current.price) changes.price = next.price
+      if (Object.keys(changes).length === 0) return
+      setError(null)
+      await onSaveRef.current(changes)
+      savedValues.current = next
+    })
       .catch((saveError: unknown) => setError(saveError instanceof Error ? saveError.message : 'No se pudo guardar'))
-  }, [draft, item.currency])
+  }, [draft])
 
   return (
     <div className="mt-8 grid gap-5">

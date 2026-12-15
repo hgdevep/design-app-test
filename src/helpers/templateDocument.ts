@@ -1,14 +1,18 @@
 import type { TemplateBrandOverrides, TemplateData, TemplateDocument, TemplateImageOverride, TemplateInventoryLimits, TemplateLayer, TemplateValue } from '../data/entities/DesignTemplate.ts'
 import { fitAdaptiveTextGroup, isAdaptiveTextGroup, type MeasureTemplateText } from './templateText.ts'
 
-const layerTypes = new Set(['text', 'rect', 'circle', 'image', 'repeat', 'list', 'group', 'polygon', 'line'])
-const numericFields = ['x', 'y', 'width', 'height', 'radius', 'rotation', 'scaleX', 'scaleY', 'opacity', 'fontSize', 'strokeWidth', 'cornerRadius', 'lineHeight', 'letterSpacing', 'columns', 'gap', 'rowHeight', 'limit', 'shadowBlur', 'shadowOffsetX', 'shadowOffsetY', 'contentPaddingX', 'contentPaddingY']
+const layerTypes = new Set(['text', 'rect', 'circle', 'image', 'qrCode', 'repeat', 'list', 'group', 'polygon', 'line'])
+const numericFields = ['x', 'y', 'width', 'height', 'radius', 'rotation', 'scaleX', 'scaleY', 'positionOffsetX', 'positionOffsetY', 'opacity', 'fontSize', 'strokeWidth', 'cornerRadius', 'lineHeight', 'letterSpacing', 'columns', 'gap', 'rowHeight', 'limit', 'shadowBlur', 'shadowOffsetX', 'shadowOffsetY', 'contentPaddingX', 'contentPaddingY']
 const stringFields = ['id', 'name', 'text', 'src', 'tint', 'fill', 'stroke', 'fontFamily', 'fontStyle', 'fontRole', 'align', 'fit', 'source', 'shadowColor']
-const booleanFields = ['visible', 'locked', 'hasShadow', 'listening', 'isLogo', 'fitText']
+const booleanFields = ['visible', 'locked', 'hasShadow', 'listening', 'isLogo', 'fitText', 'hideIfEmpty']
 const forbiddenKeys = new Set(['__proto__', 'prototype', 'constructor'])
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+export function isTemplateTextPath(path: string): boolean {
+  return /^text\.[\w-]+(?:\.[\w-]+)*$/.test(path) && !path.split('.').some((part) => forbiddenKeys.has(part))
 }
 
 export function parseTemplateData(value: unknown): TemplateData {
@@ -71,6 +75,41 @@ export function parseTemplateBrandOverrides(value: unknown): TemplateBrandOverri
     }
     result[key] = target as never
   }
+  for (const key of ['textWeights', 'textLineHeights'] as const) {
+    const raw = value[key]
+    if (raw === undefined) continue
+    if (!isRecord(raw)) throw new Error(`${key} debe ser un objeto.`)
+    const target: Partial<Record<'title' | 'subtitle' | 'body', number>> = {}
+    for (const [role, entry] of Object.entries(raw)) {
+      if (!['title', 'subtitle', 'body'].includes(role)) throw new Error('Rol de texto no válido.')
+      if (typeof entry !== 'number' || !Number.isFinite(entry)) throw new Error('Valor de texto no válido.')
+      if (key === 'textWeights' && ![400, 500, 700].includes(entry)) throw new Error('Grosor de texto no válido.')
+      if (key === 'textLineHeights' && (entry < 0.8 || entry > 3)) throw new Error('El interlineado debe estar entre 0,8 y 3.')
+      target[role as 'title' | 'subtitle' | 'body'] = entry
+    }
+    if (key === 'textWeights') result.textWeights = target as TemplateBrandOverrides['textWeights']
+    else result.textLineHeights = target
+  }
+  if (value.textVariants !== undefined) {
+    if (!isRecord(value.textVariants)) throw new Error('Las variantes de texto deben ser un objeto.')
+    const variants: NonNullable<TemplateBrandOverrides['textVariants']> = {}
+    for (const [role, id] of Object.entries(value.textVariants)) {
+      if (!['title', 'subtitle', 'body'].includes(role) || typeof id !== 'string' || !/^[\w-]{1,128}$/.test(id)) {
+        throw new Error('Variante de texto no válida.')
+      }
+      variants[role as 'title' | 'subtitle' | 'body'] = id
+    }
+    result.textVariants = variants
+  }
+  if (value.textValues !== undefined) {
+    if (!isRecord(value.textValues)) throw new Error('Los textos personalizados deben ser un objeto.')
+    const texts: Record<string, string> = {}
+    for (const [path, text] of Object.entries(value.textValues)) {
+      if (!isTemplateTextPath(path) || typeof text !== 'string') throw new Error('Texto personalizado no válido.')
+      texts[path] = text
+    }
+    result.textValues = texts
+  }
   if (value.imageOverrides !== undefined) {
     if (!isRecord(value.imageOverrides)) throw new Error('Las imágenes personalizadas deben ser un objeto.')
     const images: Record<string, TemplateImageOverride> = {}
@@ -115,6 +154,7 @@ export function parseTemplateDocument(value: unknown): TemplateDocument {
     }
   }
   if (value.background !== undefined && typeof value.background !== 'string') throw new Error('background debe ser un color o metatag.')
+  if (value.showExchangeRate !== undefined && typeof value.showExchangeRate !== 'boolean') throw new Error('showExchangeRate debe ser booleano.')
   const ids = new Set<string>()
   let count = 0
   const parseLayers = (layers: unknown, depth: number, scopeIds = ids): TemplateLayer[] => {
@@ -130,6 +170,19 @@ export function parseTemplateDocument(value: unknown): TemplateDocument {
       scopeIds.add(normalizedId)
       if (typeof raw.type !== 'string' || !layerTypes.has(raw.type)) throw new Error(`Tipo de capa no soportado en ${raw.id}.`)
       const clean = parseTemplateData({ ...raw, id: normalizedId }) as unknown as TemplateLayer
+      // Existing image slots are accepted but become reserved QR layers.
+      if (raw.type === 'qrCode' || (raw.type === 'image' && typeof raw.src === 'string' && /^\{\{\s*design\.qrCode\s*\}\}$/.test(raw.src))) {
+        clean.type = 'qrCode'
+        clean.src = '{{design.qrCode}}'
+        if (typeof raw.width !== 'number' || typeof raw.height !== 'number' || raw.width !== raw.height
+          || (raw.scaleX ?? 1) !== (raw.scaleY ?? 1)) throw new Error('El código QR debe ser cuadrado, con ancho y alto iguales y escala uniforme.')
+        delete clean.tint
+        delete clean.clipPath
+        if (raw.qrBackgroundColor !== undefined && raw.qrBackgroundColor !== ''
+          && (typeof raw.qrBackgroundColor !== 'string' || !/^#[\da-f]{6}$/i.test(raw.qrBackgroundColor))) {
+          throw new Error('El fondo del QR debe ser un color hexadecimal de seis dígitos o vacío para transparente.')
+        }
+      }
       for (const key of numericFields) {
         if (key === 'height' && raw[key] === 'auto') continue
         if (key === 'limit' && raw[key] === null) continue
@@ -193,6 +246,7 @@ export function parseTemplateDocument(value: unknown): TemplateDocument {
     layers: parseLayers(value.layers, 0),
     ...(value.inventoryLimits !== undefined ? { inventoryLimits: parseTemplateInventoryLimits(value.inventoryLimits) } : {}),
     ...(value.brandOverrides !== undefined ? { brandOverrides: parseTemplateBrandOverrides(value.brandOverrides) } : {}),
+    ...(value.showExchangeRate !== undefined ? { showExchangeRate: value.showExchangeRate } : {}),
   })
 }
 
@@ -248,6 +302,8 @@ function inventoryContext(data: TemplateData): TemplateData {
     if (!isRecord(value)) return value
     const record: TemplateData = Object.fromEntries(Object.entries(value).map(([key, child]) => [key, normalize(child as TemplateValue)]))
     if (record.title === undefined && typeof record.name === 'string') record.title = record.name
+    // Optional runtime price: never show a raw metatag when no rate is available.
+    if (record.price !== undefined && record.priceLocal === undefined) record.priceLocal = ''
     const characteristics = record.characteristics ?? record.caracteristicas
     if (record.features === undefined && Array.isArray(characteristics)) {
       record.features = characteristics.map((entry) => typeof entry === 'string'
@@ -275,33 +331,44 @@ function inventoryContext(data: TemplateData): TemplateData {
 }
 
 /** Bounds expansion so a large inventory cannot freeze the editor. */
-export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData, options: { preserveLogoBindings?: boolean; preserveTextBindings?: boolean; preserveImageBindings?: boolean; measureTextHeight?: (layer: TemplateLayer, availableWidth: number) => number; measureTextSize?: MeasureTemplateText; availableWidth?: number; strictInventory?: boolean; fitInventoryToContainer?: boolean } = {}): RenderTemplateLayer[] {
+export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData, options: { preserveLogoBindings?: boolean; preserveTextBindings?: boolean; preserveImageBindings?: boolean; measureTextHeight?: (layer: TemplateLayer, availableWidth: number) => number; measureTextSize?: MeasureTemplateText; availableWidth?: number; strictInventory?: boolean; fitInventoryToContainer?: boolean; compactInventoryText?: string; deferPositionOffsets?: boolean } = {}): RenderTemplateLayer[] {
   let budget = options.strictInventory ? 20000 : 2000
   const spend = () => {
     if (--budget >= 0) return true
     if (options.strictInventory) throw new Error('Paginación: el inventario supera el límite de complejidad. Divide la exportación.')
     return false
   }
-  const expand = (entries: TemplateLayer[], context: TemplateData, prefix: string, availableWidth: number): RenderTemplateLayer[] => {
+  const expand = (entries: TemplateLayer[], context: TemplateData, prefix: string, availableWidth: number, compactText = false): RenderTemplateLayer[] => {
     const result: RenderTemplateLayer[] = []
     for (const entry of entries) {
       if (!spend()) break
       const layer = { ...entry, id: prefix + entry.id, sourceId: entry.id } as RenderTemplateLayer
+      const compact = compactText || entry.id === options.compactInventoryText
       if (options.fitInventoryToContainer && entry.children && typeof entry.height === 'number') layer.containerHeight = entry.height
       for (const [key, value] of Object.entries(entry)) {
         // Keep logo bindings visible in the authoring canvas. A customer logo
         // is account data, not an editor demo asset; the final renderer will
         // resolve {{brand.logoUrl}} when the account context is available.
         const keepBinding = (options.preserveLogoBindings !== false && entry.type === 'image' && entry.isLogo === true && key === 'src')
-          || (options.preserveImageBindings === true && entry.type === 'image' && key === 'src')
+          || (options.preserveImageBindings === true && ['image', 'qrCode'].includes(entry.type) && key === 'src')
           || (options.preserveTextBindings === true && entry.type === 'text' && key === 'text')
         if (typeof value === 'string' && !['id', 'type', 'source'].includes(key) && !keepBinding) layer[key] = resolveTemplateString(value, context)
       }
       if (entry.fontRole && entry.fontRole !== 'custom') {
         layer.fontFamily = String(templateValue(context, `brand.${entry.fontRole}Font`) ?? entry.fontFamily ?? 'Inter')
       }
+      // Print-only reflow, before measuring: keep all details and the chosen
+      // font size, but do not reserve a widely spaced line per characteristic.
+      // Match semantic bindings, never template IDs, names or business/category.
+      if (compact && entry.type === 'text' && !options.preserveTextBindings
+        && /\{\{\s*(?:product|service|item)\.(?:features|description|characteristics|caracteristicas)\s*\}\}/.test(entry.text ?? '')) {
+        layer.text = (layer.text ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean).join('; ')
+        layer.lineHeight = Math.min(layer.lineHeight ?? 1.2, 1.2)
+        layer.height = 'auto'
+      }
+      if (entry.type === 'text' && entry.hideIfEmpty && !options.preserveTextBindings && !layer.text?.trim()) continue
       if (entry.type === 'text' && options.measureTextHeight) {
-        layer.height = Math.max(typeof entry.height === 'number' ? entry.height : 0, options.measureTextHeight(layer, availableWidth))
+        layer.height = Math.max(typeof layer.height === 'number' ? layer.height : 0, options.measureTextHeight(layer, availableWidth))
       }
       if (entry.type === 'repeat' || entry.type === 'list') {
         const sourceItems = repeatItems(entry.source ?? '', context)
@@ -323,7 +390,7 @@ export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData
             product: item, service: item,
             category: isRecord(item) && Array.isArray(item.products) ? item : context.category ?? null,
           }
-          const children = expand(entry.children ?? [], scoped, `${layer.id}:${index}:`, cellWidth)
+          const children = expand(entry.children ?? [], scoped, `${layer.id}:${index}:`, cellWidth, compact)
           if (entry.layout === 'flow') layoutFlow(children, entry.direction ?? 'vertical', Number(entry.itemTemplateGap ?? 8))
           // A saved row height is a minimum, never permission to overlap the
           // following item when real text, nested groups or lists grow.
@@ -344,7 +411,7 @@ export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData
         }
         if (entry.height === 'auto') layer.height = items.length ? rowY + currentRowHeight : 0
       } else if (entry.children) {
-        layer.children = expand(entry.children, context, `${layer.id}:`, typeof entry.width === 'number' ? entry.width : availableWidth)
+        layer.children = expand(entry.children, context, `${layer.id}:`, typeof entry.width === 'number' ? entry.width : availableWidth, compact)
         // Detect against the original blueprint (whose category tag is intact).
         if (isAdaptiveTextGroup(entry)) {
           layer.fitText = true
@@ -359,7 +426,20 @@ export function expandTemplateLayers(layers: TemplateLayer[], data: TemplateData
     }
     return result
   }
-  return expand(layers, inventoryContext(data), '', options.availableWidth ?? 8192)
+  const expanded = expand(layers, inventoryContext(data), '', options.availableWidth ?? 8192)
+  if (!options.deferPositionOffsets) applyTemplatePositionOffsets(expanded)
+  return expanded
+}
+
+/** Manual translations happen once, after automatic layout and mobile policy. */
+export function applyTemplatePositionOffsets(layers: TemplateLayer[]): void {
+  for (const layer of layers) {
+    layer.x += layer.positionOffsetX ?? 0
+    layer.y += layer.positionOffsetY ?? 0
+    delete layer.positionOffsetX
+    delete layer.positionOffsetY
+    if (layer.children) applyTemplatePositionOffsets(layer.children)
+  }
 }
 
 function layerHeight(layer: TemplateLayer): number {
@@ -420,6 +500,25 @@ export function collectTemplateImageBindings(document: TemplateDocument): string
   }
   visit(document.layers)
   return [...paths].sort()
+}
+
+/** Only reserved bindings used by text layers become preview text fields. */
+export function collectTemplateTextBindings(document: TemplateDocument): string[] {
+  const paths = new Set<string>()
+  const visit = (layers: TemplateLayer[]) => {
+    for (const layer of layers) {
+      if (layer.type === 'text') {
+        for (const match of (layer.text ?? '').matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g)) {
+          const path = match[1].trim()
+          if (/^text\.(?:title|subtitle|paragraph(?:0|[1-9]\d*))$/.test(path)) paths.add(path)
+        }
+      }
+      if (layer.children) visit(layer.children)
+    }
+  }
+  visit(document.layers)
+  const order = (path: string) => path === 'text.title' ? 0 : path === 'text.subtitle' ? 1 : 2
+  return [...paths].sort((a, b) => order(a) - order(b) || a.localeCompare(b, 'en', { numeric: true }))
 }
 
 export function mapTemplateLayer(layers: TemplateLayer[], id: string, patch: Partial<TemplateLayer>): TemplateLayer[] {

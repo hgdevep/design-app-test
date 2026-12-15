@@ -5,6 +5,10 @@ import type { TemplateData, TemplateDocument, TemplateLayer } from '@/data/entit
 import { expandTemplateLayers, resolveTemplateString, safeImageSource } from '@/helpers/templateDocument'
 import { templateTextContent } from '@/helpers/templateText'
 import { configureTemplateInventory } from '@/helpers/templatePublication'
+import { designPositionPatch } from '@/helpers/designPosition'
+import { isQrCodeUrl, qrGeometry, resolveQrBackgroundColor } from '@/helpers/designQrCode'
+import type { TemplatePrintConfiguration } from '@/data/entities/TemplateExportConfiguration'
+import { flatPrintGeometry, flatShapeSvg } from '@/helpers/flatPrintGeometry'
 
 function color(value: unknown, fallback = 'transparent'): string {
   return typeof value === 'string' && CSS.supports('color', value) && !value.startsWith('var(') ? value : fallback
@@ -74,9 +78,10 @@ interface EditorCanvasProps {
   scale: number
   preview: boolean
   resolveMedia?: boolean
+  printConfiguration?: TemplatePrintConfiguration | null
 }
 
-export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPatch, stageRef, scale, preview, resolveMedia = false }: EditorCanvasProps) {
+export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPatch, stageRef, scale, preview, resolveMedia = false, printConfiguration }: EditorCanvasProps) {
   const transformerRef = useRef<Konva.Transformer>(null)
   const contentRef = useRef<Konva.Group>(null)
   const [contentHeight, setContentHeight] = useState(document.height)
@@ -117,16 +122,20 @@ export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPat
     },
   }), [document.layers, document.width, document.inventoryLimits, sampleData, preview, resolveMedia, fontRevision])
   const backgroundLayer = rendered.find((layer) => layer.id === 'background' && ['rect', 'image'].includes(layer.type))
-  const sourceLayers = useMemo(() => {
+  const { sourceLayers, flowLayerIds } = useMemo(() => {
     const layersById = new Map<string, TemplateLayer>()
+    const flowLayerIds = new Set<string>()
     const visit = (layers: TemplateLayer[], parentLocked = false) => {
       for (const layer of layers) {
         if (!layersById.has(layer.id)) layersById.set(layer.id, parentLocked ? { ...layer, locked: true } : layer)
-        if (layer.children) visit(layer.children, parentLocked || Boolean(layer.locked))
+        if (layer.children) {
+          if (layer.layout === 'flow') layer.children.forEach((child) => flowLayerIds.add(child.id))
+          visit(layer.children, parentLocked || Boolean(layer.locked))
+        }
       }
     }
     visit(document.layers)
-    return layersById
+    return { sourceLayers: layersById, flowLayerIds }
   }, [document.layers])
   const selected = selectedId ? sourceLayers.get(selectedId) : undefined
   useLayoutEffect(() => {
@@ -135,10 +144,10 @@ export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPat
       const content = contentRef.current
       if (!stage || !content) return
       const bounds = content.getClientRect({ relativeTo: content.getParent() ?? stage })
-      setContentHeight(Math.max(document.height, Math.ceil(bounds.y + bounds.height + 24)))
+      setContentHeight(printConfiguration?.flatArtwork ? document.height : Math.max(document.height, Math.ceil(bounds.y + bounds.height + 24)))
     }
     measure()
-  }, [rendered, document.height, scale, stageRef, fontRevision])
+  }, [rendered, document.height, scale, stageRef, fontRevision, printConfiguration?.flatArtwork])
   useEffect(() => {
     const node = stageRef.current?.findOne((candidate: Konva.Node) => candidate.getAttr('sourceId') === selectedId || candidate.id() === selectedId)
     transformerRef.current?.nodes(node && !selected?.locked && selected?.visible !== false ? [node] : [])
@@ -153,6 +162,11 @@ export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPat
     const selectable = sourceLayers.has(sourceId) && sourceId !== backgroundLayer?.id
     const selectedContainer = selectedLayer && entry.type === 'group'
     const textWidth = entry.type === 'text' && typeof entry.width !== 'number' ? parentWidth : undefined
+    // Flow recalculates x/y on every render. Keep manual placement separate so
+    // dragging either price remains effective after reflow, preview and reload.
+    const positionPatch = (node: Konva.Node): Partial<TemplateLayer> => flowLayerIds.has(sourceId)
+      ? designPositionPatch(sourceLayers.get(sourceId) ?? entry, node.x() - entry.x, node.y() - entry.y)
+      : { x: Math.round(node.x()), y: Math.round(node.y()) }
     const common = {
       id: entry.id, x: entry.x, y: entry.y,
       width: typeof entry.width === 'number' ? entry.width : textWidth,
@@ -170,15 +184,16 @@ export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPat
       } : undefined,
       onDragEnd: interactive ? (event: Konva.KonvaEventObject<DragEvent>) => {
         if (event.target !== event.currentTarget) return
-        onPatch(sourceId, { x: Math.round(event.currentTarget.x()), y: Math.round(event.currentTarget.y()) })
+        onPatch(sourceId, positionPatch(event.currentTarget))
       } : undefined,
       onTransformEnd: interactive ? (event: Konva.KonvaEventObject<Event>) => {
         if (event.target !== event.currentTarget) return
         event.cancelBubble = true
         const node = event.currentTarget
         onPatch(sourceId, {
-          x: Math.round(node.x()), y: Math.round(node.y()), rotation: Math.round(node.rotation()),
+          ...positionPatch(node), rotation: Math.round(node.rotation()),
           scaleX: Number(node.scaleX().toFixed(4)), scaleY: Number(node.scaleY().toFixed(4)),
+          ...(entry.type === 'qrCode' ? { scaleY: Number(node.scaleX().toFixed(4)) } : {}),
         })
       } : undefined,
     }
@@ -193,6 +208,15 @@ export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPat
       shadowOpacity: 0.25,
     }
     switch (entry.type) {
+      case 'qrCode': {
+        const qr = isQrCodeUrl(entry.src ?? '') ? qrGeometry(entry.src!) : null
+        const side = Math.min(Number(entry.width ?? 240), Number(entry.height ?? 240))
+        return <Group key={entry.id} {...common}>
+          <Rect width={side} height={side} fill={resolveQrBackgroundColor(entry.qrBackgroundColor) ?? 'transparent'} stroke="#111111" strokeWidth={qr ? 0 : 1} />
+          {qr ? <Group scaleX={side / qr.size} scaleY={side / qr.size}>{qr.runs.map((run, index) => <Rect key={index} x={run.x} y={run.y} width={run.width} height={1} fill="#000000" />)}</Group>
+            : <Text width={side} y={side / 2 - 12} text="{{design.qrCode}}" align="center" fontSize={Math.min(20, side / 12)} fill="#111111" />}
+        </Group>
+      }
       case 'rect': return <Rect key={entry.id} {...common} {...paint} cornerRadius={entry.cornerRadius ?? 0} />
       case 'circle': return <Circle key={entry.id} {...common} width={undefined} height={undefined} {...paint} radius={entry.radius ?? 100} />
       case 'polygon': return <Line key={entry.id} {...common} {...paint} points={(entry.points ?? []).flatMap((point) => point)} closed fill={color(entry.fill)} />
@@ -217,6 +241,7 @@ export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPat
   }
 
   return (
+    <div style={{ position: 'relative', width: document.width * scale, height: document.height * scale }}>
     <div className="ae-artboard-scroll" aria-label="Hoja del diseño" tabIndex={0} onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)} style={{ width: document.width * scale, height: document.height * scale }}>
     <div style={{ height: contentHeight * scale }}>
     <div style={{ position: 'sticky', top: 0 }}>
@@ -236,5 +261,24 @@ export function EditorCanvas({ document, sampleData, selectedId, onSelect, onPat
     </div>
     </div>
     </div>
+    {printConfiguration?.flatArtwork && <FlatPrintGuides document={document} print={printConfiguration} scale={scale} />}
+    </div>
   )
+}
+
+function FlatPrintGuides({ document, print, scale }: { document: TemplateDocument; print: TemplatePrintConfiguration; scale: number }) {
+  const size = print.sizes.presets[0]
+  if (!size) return null
+  let g: ReturnType<typeof flatPrintGeometry>
+  try {
+    g = flatPrintGeometry(size.width, size.height, print.shapes[0], print.bleedMm, print.safeZoneMm, print.flatArtwork!.cornerRadiusMm)
+  } catch { return null }
+  const k = document.width * scale / size.width
+  return <svg data-role="editor-guide" aria-label="Guías: corte continuo, seguridad discontinua, sangrado exterior punteado"
+      viewBox={`${g.bleed.x} ${g.bleed.y} ${g.bleed.width} ${g.bleed.height}`}
+      style={{ position: 'absolute', pointerEvents: 'none', overflow: 'visible', left: -print.bleedMm * k, top: -print.bleedMm * k, width: g.bleed.width * k, height: g.bleed.height * k }}>
+      <g fill="none" stroke="var(--color-creative-purple)" strokeWidth={1.5 / k} dangerouslySetInnerHTML={{ __html: flatShapeSvg(g.shape, g.trim) }} />
+      <g fill="none" stroke="var(--color-ink)" strokeWidth={1 / k} strokeDasharray={`${4 / k} ${4 / k}`} dangerouslySetInnerHTML={{ __html: flatShapeSvg(g.shape, g.safe) }} />
+      <g fill="none" stroke="var(--color-muted)" strokeWidth={1 / k} strokeDasharray={`${1 / k} ${4 / k}`} dangerouslySetInnerHTML={{ __html: flatShapeSvg(g.shape, g.bleed) }} />
+    </svg>
 }

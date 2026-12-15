@@ -46,7 +46,7 @@ export class SupabaseBusinessProfileRepository implements BusinessProfileReposit
       visualResult.data?.fuenteTextosId,
     ].filter((fontId): fontId is string => Boolean(fontId))
     const fontsResult = selectedFontIds.length > 0
-      ? await supabase.from('FuentesTipograficas').select('id, negocioId, proveedor, claveProveedor, nombre, familiaCss, variantes:VariantesFuentes(id, peso, estilo, formato, rutaStorage)').eq('negocioId', business.id).eq('estado', 'ACTIVE').in('id', selectedFontIds)
+      ? await supabase.from('FuentesTipograficas').select('id, proveedor, claveProveedor, nombre, familiaCss, variantes:VariantesFuentes(id, peso, estilo, formato, rutaStorage)').eq('estado', 'ACTIVE').in('id', selectedFontIds)
       : { data: [], error: null }
     if (fontsResult.error) throw fontsResult.error
 

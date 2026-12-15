@@ -287,6 +287,25 @@ palette swatches and the existing `react-colorful` picker. These colors are
 artwork data, not additions to application tokens. The panel explicitly explains
 that changes affect only this design. Más uses a smaller non-modal sheet.
 
+### Orden del inventario en el diseño
+
+Mostrar Inventario solo si el documento tiene un listado visible de
+productos/servicios/inventario y no es de elemento único. Con categorías, mostrar
+un agarrador de seis puntos en la cabecera y otro en cada artículo; sin categorías,
+mostrar directamente las filas ordenables. El agarrador tiene área táctil de
+44 × 44 px y `touch-action: none`; el resto de la lista conserva scroll normal.
+No se arrastra desde el interruptor ni desde el nombre del artículo.
+El bloque activo usa borde creative-purple y la fila activa purple-soft, sin
+sombras ni elementos nuevos. Incluir la ayuda breve para arrastrar o usar ↑/↓.
+Auto-scroll al acercar el dedo al borde, y Escape/cancelación sin guardar.
+
+La vista previa cambia mientras se mueve y se guarda al soltar. Mostrar
+«Guardando inventario…» sin backdrop; bloquear cierre, pestañas y otras
+herramientas hasta terminar. Ante un error restaurar la vista anterior y ofrecer
+Reintentar. Con búsqueda activa deshabilitar los agarradores y mostrar
+«Borra la búsqueda para ordenar». Una lista general permite mezclar productos y
+servicios; solo las plantillas con listas separadas muestran pestañas por tipo.
+
 ### Image assets in BasicEditor
 
 White assets use an ink preview tile and black assets a paper tile, in both list

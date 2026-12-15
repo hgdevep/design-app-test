@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { SetStateAction } from 'react'
 
 type UseFetchOptions = {
   enabled?: boolean
@@ -12,7 +13,7 @@ type UseFetchResult<T> = {
   error: Error | null
   isLoading: boolean
   refetch: () => void
-  setData: (data: T | null) => void
+  setData: (data: SetStateAction<T | null>) => void
 }
 
 /**
@@ -76,7 +77,7 @@ export function useFetch<T>(fetcher: () => Promise<T>, { enabled = true, cacheKe
     }
   }, [cacheKey, enabled, loadedKey, refreshIntervalMs])
 
-  const updateData = (value: T | null) => {
+  const updateData = (value: SetStateAction<T | null>) => {
     setData(value)
     setError(null)
     setLoadedKey(cacheKey)

@@ -4,6 +4,7 @@ import type { Design } from '@/data/entities/Design'
 import type { Item } from '@/data/entities/Item'
 import { Input } from '@/ui/components/Input'
 import { useDebounce } from '@/ui/hooks/useDebounce'
+import { orderInventoryItems } from '@/helpers/designInventoryOrder'
 
 type DesignInventoryPageProps = {
   design: Design
@@ -22,10 +23,12 @@ export function DesignInventoryPage({ design, items, onBack, onSave }: DesignInv
   const debouncedSelectedIds = useDebounce(selectedIds, 650)
   const isFirstSelection = useRef(true)
   const onSaveRef = useRef(onSave)
+  const inventoryOrderRef = useRef(design.inventoryProductIds)
 
   useEffect(() => {
     onSaveRef.current = onSave
-  }, [onSave])
+    inventoryOrderRef.current = design.inventoryProductIds
+  }, [onSave, design.inventoryProductIds])
 
   useEffect(() => {
     if (isFirstSelection.current) {
@@ -34,7 +37,7 @@ export function DesignInventoryPage({ design, items, onBack, onSave }: DesignInv
     }
 
     setError(null)
-    void onSaveRef.current(items.filter((item) => debouncedSelectedIds.has(item.id)))
+    void onSaveRef.current(orderInventoryItems(items, inventoryOrderRef.current).filter((item) => debouncedSelectedIds.has(item.id)))
       .catch((saveError: unknown) => {
         setError(saveError instanceof Error ? saveError.message : 'No se pudo actualizar el inventario')
       })

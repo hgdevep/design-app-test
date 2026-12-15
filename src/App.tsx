@@ -60,6 +60,7 @@ import { SupabaseFontRepository } from '@/data/repositories/supabase/SupabaseFon
 import { DesignsPage, DesignDetailPage } from '@/ui/pages/DesignsPage/DesignsPage'
 import { BasicEditor } from '@/ui/pages/BasicEditor/BasicEditor'
 import { SaveDesignDocument } from '@/data/useCases/SaveDesignDocument'
+import { SaveDesignInventory } from '@/data/useCases/SaveDesignInventory'
 import { buildDesignMiniatures } from '@/helpers/designMiniatures'
 import { DesignExportPage } from '@/ui/pages/DesignsPage/DesignExportPage'
 import { DesignExportPreviewPage } from '@/ui/pages/DesignsPage/DesignExportPreviewPage'
@@ -131,6 +132,7 @@ const getDesigns = new GetDesigns(designRepository)
 const getDesign = new GetDesign(designRepository)
 const getDesignInventory = new GetDesignInventory(designRepository)
 const saveDesignDocument = new SaveDesignDocument(designRepository)
+const saveDesignInventory = new SaveDesignInventory(designRepository)
 const getRecentDesigns = new GetRecentDesigns(designRepository)
 const designKitRepository = new SupabaseDesignKitRepository()
 const getDesignKits = new GetDesignKits(designKitRepository)
@@ -523,7 +525,7 @@ function AppRoutes() {
               navigate(fromKit ? `/designs/kits/${fromKit}` as RoutePath : RoutePath.IndividualDesigns)
             }} onView={() => navigate(`/designs/${currentDesign.id}/editor` as RoutePath)} onExport={() => navigate(`/designs/${currentDesign.id}/export` as RoutePath)} onOpenItem={(id) => navigate(`/manage/inventory/item/${id}` as RoutePath)} onDelete={() => designRepository.delete(currentDesign.id, businessProfile.id)} />}
            {path === RoutePath.DesignInventory && currentDesign && businessProfile && itemsFetch.data && <DesignInventoryPage design={currentDesign} items={itemsFetch.data} onBack={() => navigate(`/designs/${currentDesign.id}` as RoutePath)} onSave={async (items) => {
-              await designRepository.saveInventory(currentDesign.id, businessProfile.id, items)
+              await saveDesignInventory.execute(businessProfile.id, currentDesign.id, items)
               viewedDesignFetch.refetch()
               viewedInventoryFetch.refetch()
              designsFetch.setData((designsFetch.data ?? []).map((design) => design.id === currentDesign.id
@@ -548,8 +550,10 @@ function AppRoutes() {
               onBack={() => navigate(`/designs/${currentDesign.id}` as RoutePath)}
               onExport={() => navigate(`/designs/${currentDesign.id}/export` as RoutePath)}
              onSaveInventory={async (items) => {
-               await designRepository.saveInventory(currentDesign.id, businessProfile.id, items)
-               viewedDesignFetch.setData({ ...currentDesign, document: currentDesign.document, inventoryProductIds: items.map((item) => item.id), hasInventory: items.length > 0 })
+               await saveDesignInventory.execute(businessProfile.id, currentDesign.id, items)
+               viewedDesignFetch.setData((latest) => latest?.id === currentDesign.id
+                 ? { ...latest, inventoryProductIds: items.map((item) => item.id), hasInventory: items.length > 0 }
+                 : latest)
                viewedInventoryFetch.setData({ designId: currentDesign.id, items })
               }}
                onSavePaymentMethodsVisibility={async (visible) => {
@@ -566,7 +570,7 @@ function AppRoutes() {
                 const updated = { ...currentDesign, document, fonts: fonts ?? currentDesign.fonts }
                 const documentMiniatures = buildDesignMiniatures(updated, currentDesignItems)
                 await saveDesignDocument.execute(businessProfile.id, currentDesign.id, document, documentMiniatures)
-                viewedDesignFetch.setData({ ...updated, documentMiniatures })
+                viewedDesignFetch.setData((latest) => latest?.id === currentDesign.id ? { ...latest, document, fonts: updated.fonts, documentMiniatures } : latest)
                 if (designsFetch.data) designsFetch.setData(designsFetch.data.map((design) => design.id === currentDesign.id ? { ...design, document, fonts: updated.fonts, documentMiniatures } : design))
               recentDesignsFetch.refetch()
             }} />}

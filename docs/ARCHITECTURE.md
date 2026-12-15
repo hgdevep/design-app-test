@@ -562,6 +562,50 @@ que ninguna consulta pública envía el token privado.
 
 ### BasicEditor de cuenta
 
+#### Orden de inventario por diseño
+
+`getInventoryListLayout` descubre bindings reales en listas/repetidores visibles:
+`product.productList(s)`, `service.serviceList(s)`, `inventory.inventoryList(s)` y
+sus variantes `*WithCategories`. Inventario no aparece para elementos únicos ni
+para un documento sin colecciones, aunque tenga artículos asignados. La detección
+no depende del slug de la categoría ni de la existencia de artículos seleccionados.
+
+`InventorySheet` mantiene selección y orden independientes del catálogo. Con
+categorías, cada categoría es un bloque y los artículos solo se mueven dentro de
+su categoría; sin categorías se ordenan las filas directamente. Las listas de
+inventario permiten intercalar productos/servicios; las listas por tipo mantienen
+las posiciones del otro tipo. La búsqueda deshabilita ordenar. `useInventorySort`
+usa Pointer Events, captura en el agarrador, auto-scroll limitado al panel y una
+sola sesión para ambos niveles; cancelar/Escape restaura el snapshot sin escribir.
+El teclado usa flechas. No utiliza drag-and-drop HTML nativo ni nuevas dependencias.
+
+La vista previa optimista llega al lienzo de BasicEditor, pero se persiste solo al
+soltar o cambiar selección. Durante la escritura se bloquea cerrar/cambiar de panel;
+un error restaura el último estado confirmado y permite reintentar. Vacío es una
+selección válida: no reactiva automáticamente el catálogo. No cambia categorías,
+productos, plantillas ni otros diseños.
+
+Flujo: UI → `SaveDesignInventory` → `DesignRepository.saveInventory` →
+`guardarInventarioDiseno`, añadida por
+`20261215130000_atomic_design_inventory.sql`. Una sola transacción autenticada,
+`SECURITY INVOKER`, con RLS y comprobación explícita de acceso, bloquea el diseño,
+valida IDs distintos/activos del negocio/tipo y actualiza selección y `orden`.
+No añade tablas/columnas ni backfill. Recupera la configuración congelada al
+reactivar una selección vacía, porque el trigger existente limpia sus flags.
+Los consumidores de `useFetch.setData` pueden usar actualizaciones funcionales
+para que respuestas de documento/inventario no sobrescriban campos ajenos.
+
+El renderer compartido conserva el orden canónico de `inventory.inventoryList(s)`,
+sin volver a separar productos de servicios. Las categorías siguen la primera
+aparición y los artículos su orden interno. `service.serviceWithCategories` e
+`inventory.inventoryWithCategories` usan el mismo contrato que productos:
+encabezado `category.name`, hijos mediante `item.products`. Los alias, límites y
+selecciones no modifican los documentos almacenados.
+
+Pruebas: `npm run test:inventory-order`, `designInventoryOrder.integration.sql`
+(PostgreSQL descartable, aislamiento y rollback de fallo parcial) y
+`tests/browser/inventoryOrder.html` (BasicEditor real, sin escrituras remotas).
+
 `DisenosCategoriasConfiguraciones` declara los controles habilitados por categoría
 (`PAYMENT_METHODS`, `ORDER_REQUESTS`, `EXCHANGE_RATE`), con PK UUIDv7, FK a
 `CategoriasDisenos`, orden y unicidad categoría/control. Solo administración
@@ -599,8 +643,8 @@ El sheet de «Marca y color» ocupa 50dvh sobre la barra
 inferior, sin backdrop, sin `aria-modal` bloqueante ni trampa de foco. El lienzo
 continúa recibiendo puntero/scroll; se amplía su espacio desplazable al abrir el
 panel. Los logos proceden exclusivamente de recursos `LOGO`/`ACTIVE` ya cargados
-en el perfil de negocio. «Inventario» solo aparece si el diseño usa inventario
-y no es de elemento único. «Más» muestra las opciones futuras; «Vista previa»
+en el perfil de negocio. «Inventario» solo aparece si el documento tiene un listado
+visible de inventario y no es de elemento único. «Más» muestra las opciones futuras; «Vista previa»
 guarda antes de abrir `VITE_LIVE_PUBLIC_APP_URL/{slug}/{codigo}` en `_blank`,
 sin publicar ni cambiar la modalidad y manteniendo el editor operativo.
 

@@ -34,6 +34,28 @@ const { SupabasePaymentMethodRepository } = await import('../src/data/repositori
 const { SupabaseOrderRepository } = await import('../src/data/repositories/supabase/SupabaseOrderRepository.ts')
 hooks.deregister()
 
+test('inventory selection/order uses one atomic RPC, preserving IDs and never falling back to destructive REST writes', async () => {
+  const original = globalThis.fetch
+  const calls = []
+  let denied = false
+  globalThis.fetch = async (input, init) => {
+    calls.push({ url: new URL(input instanceof Request ? input.url : input), method: init.method, body: JSON.parse(init.body) })
+    return denied ? Response.json({ code: '42501', message: 'Denied' }, { status: 403 }) : new Response(null, { status: 204 })
+  }
+  try {
+    const repository = new SupabaseDesignRepository(supabase)
+    await repository.saveInventory('design', 'business', [{ id: 'two' }, { id: 'one' }])
+    assert.equal(calls[0].url.pathname, '/rest/v1/rpc/guardarInventarioDiseno')
+    assert.equal(calls[0].method, 'POST')
+    assert.deepEqual(calls[0].body, { p_diseno_id: 'design', p_negocio_id: 'business', p_producto_ids: ['two', 'one'] })
+    await repository.saveInventory('design', 'business', [])
+    assert.deepEqual(calls[1].body.p_producto_ids, [])
+    denied = true
+    await assert.rejects(repository.saveInventory('design', 'business', [{ id: 'one' }]), /No se pudo guardar/)
+    assert.equal(calls.length, 3)
+  } finally { globalThis.fetch = original }
+})
+
 test('QR rollout preserves legacy public reads only when its relation is missing, without hiding permission failures', async () => {
   const previous = globalThis.fetch
   const calls = []

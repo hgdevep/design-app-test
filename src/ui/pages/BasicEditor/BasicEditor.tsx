@@ -29,6 +29,7 @@ import { QrTargetSheet, type LoadQrTargets } from './QrTargetSheet'
 import { hasDesignQrCode, publicDesignUrl } from '@/helpers/designQrCode'
 import { withPublicDesignSource } from '@/helpers/publicDesignSource'
 import { usesReferenceArtwork } from '@/helpers/designArtworkMode'
+import { getInventoryListLayout } from '@/helpers/designInventoryOrder'
 import './BasicEditor.css'
 
 type Props = {
@@ -59,6 +60,12 @@ export function BasicEditor({ design, business, products, inventoryItems, loadFo
   const [controlsVisible, setControlsVisible] = useState(true)
   const [selectedPositionId, setSelectedPositionId] = useState<string | null>(null)
   const [chosenFonts, setChosenFonts] = useState<BusinessFont[]>([])
+  const [inventoryPreview, setInventoryPreview] = useState<Item[] | null>(null)
+  const [inventoryBusy, setInventoryBusy] = useState(false)
+  const currentProducts = inventoryPreview ?? products
+  const locked = leaving || inventoryBusy
+  // The catalog can still be loading/capped; never drop already selected rows on save.
+  const availableInventoryItems = useMemo(() => [...new Map([...products, ...inventoryItems].map((item) => [item.id, item])).values()], [products, inventoryItems])
   const fonts = useMemo(() => mergeDesignFonts(business.availableFonts, design.fonts ?? [], chosenFonts), [business.availableFonts, design.fonts, chosenFonts])
   const editor = useBasicEditorDocument(design.document, (document) => onSave(document, fonts))
   const businessColors = useMemo(() => [...business.visualIdentity.colors].sort((a, b) => a.order - b.order).map((color) => color.value), [business.visualIdentity.colors])
@@ -105,9 +112,9 @@ export function BasicEditor({ design, business, products, inventoryItems, loadFo
   const logos = useMemo(() => business.resources.filter((resource) => resource.type === 'LOGO' && resource.status === 'ACTIVE').sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary) || a.order - b.order), [business.resources])
   const fontsUrl = buildGoogleFontStylesheetUrl(fonts)
   const artwork = useMemo(() => {
-    const current = { ...design, document: editor.document }
+    const current = { ...design, document: editor.document, hasInventory: inventoryPreview !== null ? currentProducts.length > 0 : design.hasInventory }
     const options = {
-      products, exchangeRate, fonts, typography: business.visualIdentity.typography,
+      products: currentProducts, exchangeRate, fonts, typography: business.visualIdentity.typography,
       colors: businessColors, businessName: business.name, logoUrl: business.visualIdentity.logoUrl,
       useBusinessBranding: true,
       fitInventoryToContainer: true,
@@ -117,14 +124,13 @@ export function BasicEditor({ design, business, products, inventoryItems, loadFo
       reference: buildDesignArtwork(current, { ...options, svgIdPrefix: 'basic-reference' }),
       mobile: buildDesignArtwork(current, { ...options, ...(usesReferenceArtwork(design) ? {} : mobileDesignArtworkOptions), svgIdPrefix: 'basic-mobile' }),
     }
-  }, [design, editor.document, products, exchangeRate, business, businessColors, fonts])
+  }, [design, editor.document, currentProducts, inventoryPreview, exchangeRate, business, businessColors, fonts])
   const leave = async (action: () => void) => {
     setLeaving(true)
     try { await editor.flush(); action() }
     catch { setLeaving(false) }
   }
-  const hasConfiguredInventory = design.hasInventory || design.previewDocument?.configuration.hasInventory === true
-  const showInventory = hasConfiguredInventory && !design.uniqueProductService
+  const showInventory = getInventoryListLayout({ ...design, document: editor.document }).hasList
   const isDigital = design.modality === 'DIGITAL' || design.modality === 'BOTH'
   const publicUrl = publicDesignUrl(design.publicCode, business.slug)
   const preview = async () => {
@@ -162,7 +168,7 @@ export function BasicEditor({ design, business, products, inventoryItems, loadFo
     <main className={`be-root${flatArtwork ? ' be-flat-artwork' : ''}`} style={{ backgroundColor: canvasBackground }}>
       {fontsUrl && <link rel="stylesheet" href={fontsUrl} />}
       <header className={`be-editor-chrome pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-3 p-3 ${controlsVisible ? '' : 'be-editor-chrome-hidden'}`}>
-        <button type="button" disabled={leaving} onClick={() => void leave(onBack)} aria-label="Volver al diseño" className="pointer-events-auto rounded-xl border border-border bg-paper p-3 text-ink shadow-sm disabled:opacity-50"><ArrowLeft2 size={18} weight="Outline" /></button>
+        <button type="button" disabled={locked} onClick={() => void leave(onBack)} aria-label="Volver al diseño" className="pointer-events-auto rounded-xl border border-border bg-paper p-3 text-ink shadow-sm disabled:opacity-50"><ArrowLeft2 size={18} weight="Outline" /></button>
         {editor.error && <button type="button" onClick={() => void editor.retry().catch(() => undefined)} className="pointer-events-auto rounded-xl border border-border bg-paper px-3 py-2 text-xs font-semibold shadow-sm">Reintentar guardado</button>}
       </header>
       <section aria-label="Diseño editable" tabIndex={0} onClick={(event) => {
@@ -216,7 +222,7 @@ export function BasicEditor({ design, business, products, inventoryItems, loadFo
         onClose={() => setPanel(null)}
       />}
       {panel === 'position' && <PositionSheet onReset={() => editor.change(resetPositions(editor.document, design.previewDocument?.templateDocument ?? design.document))} onClose={() => { setSelectedPositionId(null); setPanel(null) }} />}
-      {panel === 'inventory' && <InventorySheet design={design} items={inventoryItems} selectedItemIds={products.map((item) => item.id)} onSave={onSaveInventory} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
+      {panel === 'inventory' && showInventory && <InventorySheet design={{ ...design, document: editor.document }} items={availableInventoryItems} selectedItemIds={currentProducts.map((item) => item.id)} onSave={onSaveInventory} onPreview={setInventoryPreview} onBusyChange={setInventoryBusy} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
       {panel === 'share' && isDigital && publicUrl && <ShareSheet url={withPublicDesignSource(publicUrl, 'app')} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
       {panel === 'qr' && isDigital && onLoadQrUrl && <QrSheet loadUrl={onLoadQrUrl} onBack={() => setPanel('more')} onClose={() => setPanel(null)} />}
       {panel === 'qrTarget' && loadQrTargets && onSaveQrTarget && <QrTargetSheet binding={design.qrCode ?? null} loadTargets={loadQrTargets} loadDesign={loadQrTargetDesign} business={business} onBack={() => setPanel('more')}
@@ -237,11 +243,11 @@ export function BasicEditor({ design, business, products, inventoryItems, loadFo
         </section>
       )}
        <nav aria-label="Herramientas del editor básico" className={`be-toolbar be-editor-chrome ${controlsVisible ? '' : 'be-editor-chrome-hidden'}`} style={{ gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' }}>
-        <button type="button" disabled={leaving} aria-expanded={panel === 'brand'} aria-controls="basic-brand-sheet" onClick={() => setPanel(panel === 'brand' ? null : 'brand')} className={panel === 'brand' ? 'be-tool-active' : ''}><Palette size={22} weight="Outline" /><span>Marca y color</span></button>
-         <button type="button" disabled={leaving} aria-expanded={panel === 'text'} aria-controls="basic-text-sheet" onClick={() => setPanel(panel === 'text' ? null : 'text')} className={panel === 'text' ? 'be-tool-active' : ''}><Text size={22} weight="Outline" /><span>Textos</span></button>
-         <button type="button" disabled={leaving} aria-expanded={panel === 'images'} aria-controls="basic-image-sheet" onClick={() => setPanel(panel === 'images' ? null : 'images')} className={panel === 'images' ? 'be-tool-active' : ''}><Image size={22} weight="Outline" /><span>Imágenes</span></button>
-          <button type="button" disabled={leaving} aria-expanded={panel === 'position'} aria-controls="basic-position-sheet" onClick={() => setPanel(panel === 'position' ? null : 'position')} className={panel === 'position' ? 'be-tool-active' : ''}><Maximize7 size={22} weight="Outline" /><span>Posición</span></button>
-        <button type="button" disabled={leaving} aria-expanded={panel === 'more'} onClick={() => setPanel(panel === 'more' ? null : 'more')} className={panel === 'more' ? 'be-tool-active' : ''}><MoreH size={22} weight="Outline" /><span>Más</span></button>
+        <button type="button" disabled={locked} aria-expanded={panel === 'brand'} aria-controls="basic-brand-sheet" onClick={() => setPanel(panel === 'brand' ? null : 'brand')} className={panel === 'brand' ? 'be-tool-active' : ''}><Palette size={22} weight="Outline" /><span>Marca y color</span></button>
+         <button type="button" disabled={locked} aria-expanded={panel === 'text'} aria-controls="basic-text-sheet" onClick={() => setPanel(panel === 'text' ? null : 'text')} className={panel === 'text' ? 'be-tool-active' : ''}><Text size={22} weight="Outline" /><span>Textos</span></button>
+         <button type="button" disabled={locked} aria-expanded={panel === 'images'} aria-controls="basic-image-sheet" onClick={() => setPanel(panel === 'images' ? null : 'images')} className={panel === 'images' ? 'be-tool-active' : ''}><Image size={22} weight="Outline" /><span>Imágenes</span></button>
+          <button type="button" disabled={locked} aria-expanded={panel === 'position'} aria-controls="basic-position-sheet" onClick={() => setPanel(panel === 'position' ? null : 'position')} className={panel === 'position' ? 'be-tool-active' : ''}><Maximize7 size={22} weight="Outline" /><span>Posición</span></button>
+        <button type="button" disabled={locked} aria-expanded={panel === 'more'} onClick={() => setPanel(panel === 'more' ? null : 'more')} className={panel === 'more' ? 'be-tool-active' : ''}><MoreH size={22} weight="Outline" /><span>Más</span></button>
       </nav>
     </main>
   )

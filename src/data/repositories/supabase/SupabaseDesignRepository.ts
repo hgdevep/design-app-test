@@ -251,30 +251,10 @@ export class SupabaseDesignRepository implements DesignRepository {
   }
 
   async saveInventory(designId: string, businessId: string, items: Item[]): Promise<void> {
-    const { error: updateError } = await this.client
-      .from('DisenosInventario')
-      .update({ estado: 'DELETED' })
-      .eq('disenoId', designId)
-    if (updateError) throw updateError
-
-    if (items.length > 0) {
-      const { error: upsertError } = await this.client
-        .from('DisenosInventario')
-        .upsert(items.map((item, index) => ({
-          disenoId: designId,
-          productoServicioId: item.id,
-          orden: index,
-          estado: 'ACTIVE',
-        })), { onConflict: 'disenoId,productoServicioId' })
-      if (upsertError) throw upsertError
-    }
-
-    const { error: designError } = await this.client
-      .from('Disenos')
-      .update({ tieneInventario: items.length > 0 })
-      .eq('id', designId)
-      .eq('negocioId', businessId)
-    if (designError) throw designError
+    const { error } = await this.client.rpc('guardarInventarioDiseno', {
+      p_negocio_id: businessId, p_diseno_id: designId, p_producto_ids: items.map((item) => item.id),
+    })
+    if (error) throw new Error('No se pudo guardar el inventario del diseño. Inténtalo de nuevo.', { cause: error })
   }
 
   async savePaymentMethodsVisibility(designId: string, businessId: string, visible: boolean): Promise<void> {

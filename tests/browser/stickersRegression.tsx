@@ -133,7 +133,7 @@ async function run() {
     button('Descargar').click()
     await until(() => completed === 1)
     check(downloads.length === 1 && downloads[0].endsWith('.pdf') && !downloads[0].includes('contorno-corte'),
-      'Un clic descarga un solo PDF con arte y corte y completa la exportación')
+      'Un clic descarga un solo PDF de arte limpio y completa la exportación')
   } finally { HTMLAnchorElement.prototype.click = anchorClick }
   if (previousStored === null) sessionStorage.removeItem(storageKey)
   else sessionStorage.setItem(storageKey, previousStored)
@@ -148,8 +148,9 @@ async function run() {
   check(doc.querySelector('[data-flat-face]')?.getAttribute('data-content-scale') === '1',
     'Una composición que ya cabe no cambia de tamaño ni posición')
   const vectors = collectPdfPrintVectors(doc)
-  check(vectors.filter((v) => v.kind === 'polygon').length > 100 && vectors.filter((v) => v.kind === 'contour').length === 1,
-    'QR vectorial y un borde de corte vectorial por pieza en el mismo PDF')
+  check(vectors.length > 100 && vectors.every((v) => v.kind === 'polygon')
+    && !doc.querySelector('[data-print-contour]'),
+    'El PDF conserva el QR vectorial sin añadir un borde de corte imprimible')
   const face = doc.querySelector<SVGSVGElement>('svg[data-flat-face]')!, m = face.getScreenCTM()!
   check(Math.abs(Math.hypot(m.a, m.b) * 50 * 25.4 / 96 - 50) < 0.01, 'Corte circular de 50 mm a escala física 1:1')
   check(buildDesignArtwork(design, branding).includes('-finished'), 'La vista del negocio muestra el contorno acabado, sin guías')
@@ -177,9 +178,9 @@ async function run() {
     fills += (decoded.match(/\nf\b/g) ?? []).length
   }
   check(fills > 100, 'El archivo final contiene operaciones vectoriales del QR')
-  check(contentStream.includes('0. G') && contentStream.includes('[2.83464567 2.83464567] 0. d')
-    && (contentStream.match(/ c\n/g) ?? []).length === 4 && contentStream.includes('\nS'),
-    'El PDF final conserva un círculo vectorial negro con cuatro curvas, guiones de 1 mm y trazo visible')
+  check(!contentStream.includes('[2.83464567 2.83464567] 0. d') && !/\nS\b/.test(contentStream)
+    && !/ c\n/.test(contentStream),
+    'El PDF final no dibuja círculos negros, guiones ni trazos de corte sobre el arte')
   preview.remove()
   const large = { ...design, document: { ...source, layers: [{ id: 'name', type: 'text' as const, x: 10, y: 10, width: 400, fontSize: 100, text: 'FUERA' }] } }
   const badFrame = await load(buildExportPages(large, [], config, [], undefined, branding)[0].html)
@@ -232,10 +233,9 @@ async function run() {
   fitFlatPrintContent(fittedFrame.contentDocument!)
   check(frozenTransform === fittedFrame.contentDocument!.querySelector('[data-print-content]')!.getAttribute('transform'),
     'La vista previa usa el mismo ajuste con fuentes congeladas y sin scripts')
-  const previewContour = fittedFrame.contentDocument!.querySelector('[data-print-contour]')!
-  check(previewContour.querySelector('circle')?.getAttribute('r') === '25'
-    && previewContour.getAttribute('stroke') === '#000000' && previewContour.getAttribute('stroke-dasharray') === '1 1'
-    && adaptedPage.html.includes('data-print-contour'), 'La vista previa y el arte incluyen el mismo borde negro discontinuo de corte')
+  check(!fittedFrame.contentDocument!.querySelector('[data-print-contour], [stroke-dasharray]')
+    && !adaptedPage.html.includes('data-print-contour'),
+    'La vista previa y el arte adaptado permanecen limpios, sin borde negro discontinuo de corte')
   const adaptedPdf = await buildDirectPdf([adaptedPage], 300, 'Logo adaptado')
   const adaptedRaw = new TextDecoder('latin1').decode(await adaptedPdf.arrayBuffer())
   check(adaptedRaw.includes('/TrimBox [8.50393701') && adaptedPdf.size > 1000, 'PDF circular real con logo adaptado conserva el corte de 50 mm')

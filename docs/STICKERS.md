@@ -124,17 +124,16 @@ sobrescribir documentos, textos, logos ni datos publicados de los diseños.
   Se rechaza invasión de esa reserva por otro texto/logo/QR crítico.
   No se oculta un QR silenciosamente por tamaño.
 - Marcas exteriores solo si se permiten/solicitan; no equivalen a CutContour.
-- Vista previa y PDF incluyen siempre el mismo borde de corte **negro
-  discontinuo**, de 0,0882 mm y guiones/espacios de 1 mm como las guías del
-  hablador. Se coloca sobre el tamaño terminado, no sobre el borde del
-  sangrado, y no se reduce al adaptar el contenido.
-  Ø30 → círculo de 30 mm a 3 mm del borde de la página de 36 mm.
-  El trazo se conserva vectorial en el PDF, con curvas Bézier cerradas para
-  círculos y esquinas redondeadas, también en copias giradas de un pliego.
-  Es independiente de `cropMarks`, que solo controla las marcas exteriores.
-  No hay PDF/card de corte separado ni descargas dobles: **Descargar** produce
-  un archivo con arte y borde. Este borde se imprime; no es tinta plana
-  `CutContour` ni un archivo automático específico de una cortadora/RIP.
+- Vista previa y PDF llevan **arte limpio**, sin contornos negros continuos
+  ni punteados sobre el tamaño terminado, tanto en pieza única como en pliegos.
+  Una línea dibujada sobre el arte se imprime; no sirve como guía de plotter.
+  Se conservan tamaño físico, sangrado, zona segura y cajas PDF:
+  Ø30 → corte de 30 mm dentro de una página de 36 mm con 3 mm de sangrado.
+  `cropMarks` solo controla marcas exteriores, nunca el borde de la pieza.
+  **Descargar** produce un único PDF de impresión; no genera capa `CutContour`,
+  archivo de troquel ni un archivo automático específico de una cortadora/RIP.
+  El corte se acuerda con la imprenta, por ejemplo:
+  «Son stickers redondos de 3 × 3 cm, corte circular al ras del diseño».
 - Mientras se prepara el ajuste, la vista previa muestra skeletons, sin el
   texto visible «Adaptando contenido».
 - PDF híbrido RGB: arte raster a los ppp configurados, QR/marcas vectoriales.

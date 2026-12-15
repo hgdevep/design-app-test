@@ -97,7 +97,7 @@ test('grid matches Carta, Tabloide, A4 and A3 examples; centers bleed inside mar
   }
 })
 
-test('100 labels generate exactly 28+28+28+16, each with its black dashed cut border', () => {
+test('100 labels generate exactly 28+28+28+16 without printable cut borders', () => {
   const c = caps(), d = design(c)
   const conf = { ...createExportConfiguration(c, 'PRINT_PDF'), composition: 'REPEATED_GRID', quantity: 100, sheetSizeId: 'TABLOID' }
   assert.equal(validateExportConfiguration(conf, c), true)
@@ -105,8 +105,7 @@ test('100 labels generate exactly 28+28+28+16, each with its black dashed cut bo
   assert.equal(pages.length, 4)
   assert.deepEqual(pages.map((p) => (p.html.match(/data-flat-copy=/g) ?? []).length), [28, 28, 28, 16])
   assert.ok(pages.every((p) => p.width === 279.4 && p.height === 431.8 && p.vectorPrint && !p.printBoxes))
-  assert.doesNotMatch(pages[0].html, /editor-guide|CutContour|data-print-mark/)
-  assert.deepEqual(pages.map((p) => (p.html.match(/data-print-contour=/g) ?? []).length), [28, 28, 28, 16])
+  for (const page of pages) assert.doesNotMatch(page.html, /editor-guide|CutContour|data-print-mark|data-print-contour|stroke-dasharray/)
   for (const quantity of [0, -1, 1.5, Infinity, 10001]) assert.equal(validateExportConfiguration({ ...conf, quantity }, c), false)
   assert.equal(validateExportConfiguration({ ...conf, pages: [0] }, c), false)
   assert.equal(validateExportConfiguration({ ...conf, finish: 'OTHER' }, c), false)
@@ -133,30 +132,37 @@ test('single PDF extends background, not foreground; boxes are physical and sour
   assert.throws(() => buildExportPages({ ...d, document: createStickerDocument(60, 40) }, [], conf), /proporción/)
 })
 
-test('the same artwork always includes an exact black dashed trim contour, independent of exterior crop marks', () => {
+test('print artwork stays clean in every shape and finish; crop marks stay outside the bleed', () => {
   for (const shape of ['CIRCLE', 'SQUARE', 'ROUNDED', 'RECTANGLE']) {
     const c = caps(shape, 30, 30), conf = { ...createExportConfiguration(c, 'PRINT_PDF'),
       width: 30, height: 30, sizeId: c.print.sizes.presets.find((s) => s.width === 30 && s.height === 30).id }
-    const page = buildExportPages(design(c, 30, 30), [], conf)[0]
-    assert.equal(page.width, 36); assert.equal(page.height, 36)
-    assert.match(page.html, /data-print-contour="" data-width-mm="30" data-height-mm="30"/)
-    assert.match(page.html, /fill="none" stroke="#000000" stroke-width="0.0882" stroke-dasharray="1 1"/)
-    assert.doesNotMatch(page.html, /#ff00ff|data-cut-preview/)
-    assert.deepEqual(page.printBoxes.trim, { x: 3, y: 3, width: 30, height: 30 })
+    for (const finish of c.print.flatArtwork.finishes) {
+      const page = buildExportPages(design(c, 30, 30), [], { ...conf, finish })[0]
+      assert.equal(page.width, 36); assert.equal(page.height, 36)
+      assert.doesNotMatch(page.html, /data-print-contour|stroke-dasharray|#ff00ff|data-cut-preview|data-print-mark/)
+      assert.deepEqual(page.printBoxes.trim, { x: 3, y: 3, width: 30, height: 30 })
+    }
     const radius = shape === 'CIRCLE' ? 15 : shape === 'ROUNDED' ? c.print.flatArtwork.cornerRadiusMm : 0
     const path = flatCutPath(30, 30, radius)
     assert.equal(path.at(-1).op, 'h')
     assert.equal(path.filter((s) => s.op === 'c').length, radius ? 4 : 0)
     const offCaps = { ...c, print: { ...c.print, cropMarks: 'OFF' } }
     const offPage = buildExportPages(design(offCaps, 30, 30), [], { ...conf, cropMarks: false })[0]
-    assert.match(offPage.html, /data-print-contour=/)
+    assert.doesNotMatch(offPage.html, /data-print-contour|data-print-mark|stroke-dasharray/)
+    const markCaps = { ...c, print: { ...c.print, cropMarks: 'OPTIONAL' } }
+    const markedPage = buildExportPages(design(markCaps, 30, 30), [], { ...conf, cropMarks: true })[0]
+    assert.equal((markedPage.html.match(/data-print-mark="cut"/g) ?? []).length, 8)
+    assert.match(markedPage.html, /x1="-7" y1="0" x2="-4" y2="0"/)
+    assert.doesNotMatch(markedPage.html, /data-print-contour|stroke-dasharray/)
+    assert.deepEqual(markedPage.printBoxes.trim, { x: 8, y: 8, width: 30, height: 30 })
   }
   const c = caps('CIRCLE'), conf = { ...createExportConfiguration(c, 'PRINT_PDF'), composition: 'REPEATED_GRID', quantity: 100, sheetSizeId: 'TABLOID' }
   const pages = buildExportPages(design(c), [], conf)
-  assert.deepEqual(pages.map((p) => (p.html.match(/data-print-contour=/g) ?? []).length), [28, 28, 28, 16])
+  for (const page of pages) assert.doesNotMatch(page.html, /data-print-contour|stroke-dasharray/)
   const rotated = caps('ROUNDED', 60, 40), rotatedConf = { ...createExportConfiguration(rotated, 'PRINT_PDF'), composition: 'REPEATED_GRID', sheetSizeId: 'A4' }
   const rotatedPage = buildExportPages(design(rotated, 60, 40), [], rotatedConf)[0]
   assert.match(rotatedPage.html, /translate\(40 0\) rotate\(90\)/)
-  assert.match(rotatedPage.html, /data-width-mm="60" data-height-mm="40"/)
+  assert.match(rotatedPage.html, /width="60" height="40" viewBox="0 0 60 40"/)
+  assert.doesNotMatch(rotatedPage.html, /data-print-contour|stroke-dasharray/)
   for (const args of [[0, 30, 0], [30, 30, -1], [30, 30, 16], [NaN, 30, 0]]) assert.throws(() => flatCutPath(...args))
 })

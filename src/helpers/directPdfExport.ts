@@ -79,7 +79,7 @@ async function rasterizePdfSheet(page: ExportPage, pixels: { width: number; heig
     const vectors = page.vectorPrint ? collectPdfPrintVectors(doc) : []
     const svg = composeSheetSvg(doc, viewport)
     // Keep QR modules and technical marks vector-sharp, not JPEG-compressed.
-    if (page.vectorPrint) svg.querySelectorAll('[data-qr-code], [data-print-mark], [data-print-contour]').forEach((node) => node.remove())
+    if (page.vectorPrint) svg.querySelectorAll('[data-qr-code], [data-print-mark]').forEach((node) => node.remove())
     const style = doc.createElementNS(svgNamespace, 'style')
     style.textContent = css
     svg.prepend(style)
@@ -126,10 +126,7 @@ export function applyPdfPrintBoxes(pdf: jsPDF, page: ExportPage) {
 
 function drawPrintVectors(pdf: jsPDF, vectors: PdfPrintVector[]) {
   for (const vector of vectors) {
-    if (vector.kind === 'contour') {
-      pdf.setDrawColor(vector.stroke); pdf.setLineWidth(vector.width); pdf.setLineDashPattern([1, 1], 0)
-      pdf.path(vector.path); pdf.stroke()
-    } else if (vector.kind === 'line') {
+    if (vector.kind === 'line') {
       const [start, ...rest] = vector.points
       pdf.setDrawColor(vector.stroke); pdf.setLineWidth(vector.width); pdf.setLineDashPattern(vector.dashed ? [1, 1] : [], 0)
       pdf.line(start.x, start.y, rest[0].x, rest[0].y)

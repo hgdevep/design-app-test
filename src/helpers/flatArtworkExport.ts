@@ -43,14 +43,14 @@ export function buildFlatArtworkPages(design: Design, products: Item[], config: 
       const artwork = art.replaceAll('clip-flat-art', `clip-${id}`)
         .replace(/^<svg\b[^>]*>/, (root) => root.replace(/\s(?:width|height|style)="[^"]*"/g, '')
           .replace('>', ` x="${-b}" y="${-b}" width="${w + 2 * b}" height="${h + 2 * b}" style="overflow:hidden;font-synthesis:none;text-rendering:optimizeLegibility">`))
-      // Boundary belongs to the bleed, never to trim. QR vector preflight measures trim separately.
+      // Clip at bleed, without a printed trim outline: any stroke here becomes ink.
+      // QR vector preflight measures trim separately.
       return `<g data-flat-copy="${page * capacity + slot}" transform="translate(${x} ${y})"><g transform="${rotation}">
         <defs><clipPath id="${id}-bleed">${flatShapeSvg(config.shape, geometry.bleed)}</clipPath></defs>
         <svg data-flat-face="" data-shape="${config.shape}" data-radius-mm="${flat.cornerRadiusMm}" data-safe-mm="${print.safeZoneMm}"
           width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="overflow:visible">
           <g clip-path="url(#${id}-bleed)">${artwork}</g>
-        </svg><g data-print-contour="" data-width-mm="${w}" data-height-mm="${h}" data-radius-mm="${geometry.trim.radius}"
-          fill="none" stroke="#000000" stroke-width="0.0882" stroke-dasharray="1 1">${flatShapeSvg(config.shape, geometry.trim)}</g>
+        </svg>
         ${config.cropMarks ? flatCropMarks(w, h, b) : ''}</g></g>`
     }).join('')
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${copies}</svg>`

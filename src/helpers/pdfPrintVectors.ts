@@ -1,10 +1,8 @@
 import { minimumQrModuleMm, qrGeometry, resolveQrBackgroundColor } from './designQrCode.ts'
-import { flatCutPath, type FlatCutPathOp } from './flatCutPath.ts'
 
 export type PdfPoint = { x: number; y: number }
 export type PdfPrintVector = { kind: 'polygon'; points: PdfPoint[]; fill: string }
   | { kind: 'line'; points: PdfPoint[]; dashed: boolean; stroke: string; width: number }
-  | { kind: 'contour'; path: FlatCutPathOp[]; dashed: boolean; stroke: string; width: number }
 
 /** Measure the exact nested SVG transforms used by preview; PDF uses mm. */
 export function collectPdfPrintVectors(doc: Document): PdfPrintVector[] {
@@ -68,20 +66,6 @@ export function collectPdfPrintVectors(doc: Document): PdfPrintVector[] {
     result.push({ kind: 'line', dashed: Boolean(node.getAttribute('stroke-dasharray') && node.getAttribute('stroke-dasharray') !== 'none'),
       stroke: /^#[\da-f]{6}$/i.test(stroke) ? stroke : '#000000', width: Number.isFinite(width) && width > 0 ? width : 0.0882,
       points: [point(node.x1.baseVal.value, node.y1.baseVal.value), point(node.x2.baseVal.value, node.y2.baseVal.value)] })
-  }
-  for (const node of doc.querySelectorAll<SVGGraphicsElement>('[data-print-contour]')) {
-    const matrix = node.getScreenCTM()
-    if (!matrix) throw new Error('No se pudo medir el borde de corte.')
-    const path = flatCutPath(Number(node.dataset.widthMm), Number(node.dataset.heightMm), Number(node.dataset.radiusMm))
-      .map((step) => {
-        const c: number[] = []
-        for (let i = 0; i < step.c.length; i += 2) {
-          const p = new DOMPoint(step.c[i], step.c[i + 1]).matrixTransform(matrix)
-          c.push((p.x - origin.left) * mm, (p.y - origin.top) * mm)
-        }
-        return { op: step.op, c }
-      })
-    result.push({ kind: 'contour', path, dashed: true, stroke: '#000000', width: 0.0882 })
   }
   return result
 }

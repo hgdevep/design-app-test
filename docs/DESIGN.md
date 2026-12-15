@@ -130,6 +130,9 @@ de autoría distingue corte continuo en creative-purple, seguridad discontinua
 en ink y sangrado exterior punteado en muted; no se incluye en el PNG de autoría.
 La exportación del negocio ofrece PDF individual por defecto o **Pliegos ·
 cantidad exacta**, acabado, papel, cantidad y resumen de tamaño real/sangrado.
+Vista previa y PDF de piezas planas llevan arte limpio, sin contornos de corte
+negros continuos ni punteados, también en pliegos; solo se conservan las marcas
+exteriores cuando están habilitadas. El corte se acuerda con la imprenta.
 Indicar imprimir al 100 % sin ajustar, y no presentar el PDF RGB como
 CutContour/PDF-X/CMYK. No añade tokens ni modifica el estilo de otras categorías.
 En BasicEditor, solo las piezas planas se presentan sobre neutral con espacio

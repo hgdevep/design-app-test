@@ -101,7 +101,7 @@ export class SupabaseDesignTemplateRepository implements DesignTemplateRepositor
     return (data ?? []).map((row) => ({
       id: row.id, designCategoryId: row.disenoCategoriaId,
       type: row.tipo as TemplateInventoryItem['type'], category: row.categoria,
-      name: row.nombre, price: Number(row.precio), currency: row.moneda,
+      name: row.nombre, price: row.precio == null ? null : Number(row.precio), currency: row.moneda,
       characteristics: Array.isArray(row.caracteristicas) ? row.caracteristicas.filter((item): item is string => typeof item === 'string') : [],
       images: Array.isArray(row.imagenes) ? row.imagenes.filter((item): item is string => typeof item === 'string') : [],
       order: row.orden,

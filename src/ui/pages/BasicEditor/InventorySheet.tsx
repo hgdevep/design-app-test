@@ -66,6 +66,7 @@ function InventoryItem({ item, selected, onToggle }: { item: Item; selected: boo
   return <article className="flex items-center gap-3 py-3"><div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-neutral">{item.images[0]?.url ? <img src={item.images[0].url} alt="" className="h-full w-full object-cover" /> : item.tipo === 'SERVICE' ? <Sparkles size={24} weight="Outline" className="text-creative-purple" /> : <Box size={24} weight="Outline" className="text-creative-purple" />}</div><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{item.name}</p><p className="text-xs text-muted">{formatPrice(item.price, item.currency)}</p></div><button type="button" role="switch" aria-checked={selected} aria-label={`${selected ? 'Quitar' : 'Agregar'} ${item.name} al diseño`} onClick={onToggle} className={`relative h-6 w-11 shrink-0 rounded-full p-0.5 transition ${selected ? 'bg-creative-purple' : 'bg-border'}`}><span className={`block h-5 w-5 rounded-full bg-paper shadow-sm transition-transform ${selected ? 'translate-x-5' : ''}`} /></button></article>
 }
 
-function formatPrice(price: number, currency: string): string {
+function formatPrice(price: number | null, currency: string): string {
+  if (price === null) return ''
   return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(price)
 }

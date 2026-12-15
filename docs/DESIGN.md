@@ -32,6 +32,13 @@ Use semantic classes such as `bg-ink`, `text-muted`, `border-border`, and `bg-ac
 
 ## Composition and accessibility
 
+El precio de productos/servicios es opcional: alta y edición muestran
+**Precio (USD) · opcional**, placeholder **Sin precio**, sin requisito obligatorio.
+Vacío es válido; cero/negativos no se guardan y muestran validación. En listados,
+detalle, revisión y diseños un precio `null` queda vacío, sin `0`, moneda ni
+equivalente Bs. Los artículos sin precio siguen en el arte; en Mi pedido no
+muestran importe y sus controles de cantidad están deshabilitados.
+
 - Aim for the visual balance of approximately 65% white/neutral, 20% black, 10% green, and 5% purple.
 - Use black text on green and purple surfaces, and white text on black surfaces.
 - Do not use small green or purple text on white backgrounds.

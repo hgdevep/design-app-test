@@ -123,6 +123,67 @@ No se deben crear llamadas a Supabase dentro de `src/ui`.
 
 ## Repositorios y mappers
 
+### Escaneo de inventario
+
+`/manage/inventory/add` monta `InventoryAddFlow`: elección de método, alta manual
+existente o cámara → revisión → confirmación. El negocio siempre procede del
+perfil autenticado en `App.tsx`, nunca de un ID fijo de diagnóstico. La
+fotografía se mantiene en memoria y se libera la cámara al salir,
+revisar o desmontar, incluyendo peticiones de permisos resueltas tras desmontar.
+
+Flujo de extracción: UI → `ScanCatalog` → `CatalogScanRepository` →
+`SupabaseCatalogScanRepository` → `ScannedCatalogMapper`. Se invoca únicamente
+`structure-catalog` con `{ businessId, imageDataUrl }`; no se despliega ni modifica
+la función. Contrato de respuesta 3.3: `schemaVersion: "3.3"`,
+`requiresConfirmation: true`, `items`, `inventorySummary`, `warnings`,
+`currencyReview`, `model`.
+Cada elemento contiene `type`, `name`, `category`, `price`, `currency`,
+`characteristics`, `sourceDescription`, `evidence`, `priceEvidence`,
+`requiresReview`, `issues`, `inventoryMatch` (`action: CREATE|UPDATE`,
+`existingItemId`, `existingCategoryId`, `existingPrice`, `existingCurrency`).
+El mapper valida la respuesta, traduce avisos y
+conserva los `null`; una respuesta vacía o inválida vuelve al error de cámara.
+No se acepta 3.2 ni se asume CREATE si falta una coincidencia válida. Si
+`category` es `null`, el mapper usa el nombre del artículo como categoría
+editable para que la confirmación no quede bloqueada. UPDATE
+exige el UUID existente; CREATE exige `existingItemId: null`. El ID local de
+la fila sigue separado del ID persistido para no perder la selección al editar.
+La captura JPEG usa el área visible de la cámara, máximo 2400 px y 4 MiB.
+
+Flujo de guardado: UI → `ImportInventory` → `InventoryImportRepository` →
+`SupabaseItemRepository.importItems`. Solo se envían elementos seleccionados,
+con nombre, categoría y moneda confirmados; el precio puede ser `null`.
+No se convierte VES a USD ni se inventa una categoría. El mapper asigna UUID
+estables a filas locales y características. CREATE usa ese UUID como PK y
+`ON CONFLICT(id) DO NOTHING` para reintentos. UPDATE usa exclusivamente
+`existingItemId`: verifica primero que todos los destinos estén ACTIVE y
+pertenezcan al negocio, después hace PATCH filtrado por ID/negocio/estado y
+exige un registro devuelto. Un destino inexistente/inaccesible nunca se inserta
+como reemplazo. No se pueden confirmar dos filas con el mismo destino.
+
+UPDATE guarda nombre, tipo, categoría, precio, moneda y características
+confirmados; conserva PK, imágenes, referencias desde diseños y fecha de creación.
+Las categorías se resuelven por nombre/tipo/negocio, no se confía ciegamente en
+`existingCategoryId` si el usuario cambió el dato. Las características nuevas
+usan IDs estables y se instalan sin duplicados; después se eliminan lógicamente
+solo las antiguas del destino, sin retirar las ya guardadas por el mismo intento.
+Una lista nueva vacía retira todas las características anteriores. Todo sigue
+bajo las RLS existentes, sin nuevas migraciones ni permisos.
+
+**Límite transaccional:** altas, actualizaciones y características usan varias
+peticiones REST; no constituyen una transacción única. Un fallo puede dejar
+productos creados/actualizados o características pendientes de reconciliar.
+La UI lo informa, congela
+la selección/datos y reintenta con los mismos IDs para completarlos sin duplicar;
+solo muestra éxito cuando todas las escrituras terminan. Salir o recargar abandona
+ese reintento en memoria, no revierte elementos ya guardados. Se refrescan
+inventario y categorías tras cada intento. No requiere migraciones nuevas.
+
+Pruebas: `npm run test:catalog-scan` y `/tests/browser/catalogScan.html`
+(cámara simulada, StrictMode, errores/reintentos, selección CREATE/UPDATE,
+rechazo de destinos ausentes/inaccesibles, características y éxito con totales
+separados, sin llamadas ni escrituras remotas).
+
 ### Precios opcionales de inventario
 
 `Item.price`, `TemplateInventoryItem.price` y `ProductosServicios.precio` /

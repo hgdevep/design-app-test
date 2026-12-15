@@ -12,6 +12,13 @@ export interface CreateItemInput {
   images?: File[]
 }
 
+export interface ImportItemInput extends Omit<CreateItemInput, 'images' | 'characteristics'> {
+  id: string
+  action: 'CREATE' | 'UPDATE'
+  currency: string
+  characteristics: { id: string; text: string }[]
+}
+
 export interface UpdateItemInput {
   negocioId: string
   id: string

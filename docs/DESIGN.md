@@ -32,6 +32,38 @@ Use semantic classes such as `bg-ink`, `text-muted`, `border-border`, and `bg-ac
 
 ## Composition and accessibility
 
+El alta `/manage/inventory/add` empieza con **¿Cómo deseas agregar?** y dos
+tarjetas del estilo existente: **Escanear inventario** y **Agregar de cero**.
+La segunda conserva los pasos Producto/Servicio, datos, fotos y revisión.
+El escaneo muestra la cámara trasera a pantalla completa, Volver y disparador
+circular con área táctil amplia, sobre superficies ink/paper. No usa QR ni
+decoración nueva. Reutiliza `LoadingBackdrop`: **Escaneando inventario** y,
+al confirmar, **Agregando inventario**. Ante un fallo muestra en la cámara
+**No hemos podido escanear tu inventario. Vuelve a intentarlo** y permite otra
+foto. Los fallos de permisos ofrecen **Reintentar cámara**.
+
+**Confirma tu inventario** usa las categorías, filas e iconos Producto/Servicio
+existentes, con switches púrpura activados por defecto y contador de selección.
+Cada fila muestra **Nuevo** (CREATE) o **Se actualizará** (UPDATE), y el resumen
+separa nuevos de elementos por actualizar según los switches, no según los
+totales sin filtrar de la respuesta. UPDATE conserva el mismo registro, no crea
+otro. Su revisión explica esta acción y muestra el precio/moneda anteriores.
+**Revisar información** despliega datos editables, características y evidencia
+detectada; marca las incertidumbres sin inventar precios, categorías o moneda.
+Si faltan datos obligatorios, explica qué completar o permite excluir la fila.
+Si la función no detecta categoría, la revisión usa inicialmente el nombre del
+producto/servicio como categoría para que el flujo no se bloquee. La tarjeta
+morada indica: **Completa o corrige la información de tu inventario. Aveces se
+pueden cometer errores en el escaneo.** **Revisar información** es una card
+táctil con borde redondeado. **Agregar inventario** queda fijo abajo, permanece
+activo durante la revisión y muestra el mismo icono verde de **Agregar** que el
+listado de productos y servicios; solo se bloquea mientras guarda.
+Durante el guardado se bloquean reenvíos/ediciones; ante un fallo se conserva la
+misma selección y se explica el posible guardado parcial, con reintento seguro.
+El éxito reutiliza `InventoryCreatedScreen` con cantidades creadas y actualizadas,
+usando **¡Inventario actualizado!** si se actualizó algún elemento,
+**Agregar más inventario** e **Ir a productos y servicios**.
+
 El precio de productos/servicios es opcional: alta y edición muestran
 **Precio (USD) · opcional**, placeholder **Sin precio**, sin requisito obligatorio.
 Vacío es válido; cero/negativos no se guardan y muestran validación. En listados,

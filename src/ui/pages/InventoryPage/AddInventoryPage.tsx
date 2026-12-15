@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft2, ArrowRight, Box, ImagePlus, Sparkles, TickCircle } from 'reicon-react'
+import { ArrowLeft2, ArrowRight, Box, ImagePlus, Sparkles } from 'reicon-react'
 import { Button } from '@/ui/components/Button'
 import { Input } from '@/ui/components/Input'
 import { ValidatedInput } from '@/ui/components/ValidatedInput'
@@ -9,17 +9,19 @@ import type { Item } from '@/data/entities/Item'
 import type { CreateItemInput } from '@/data/repositories/ItemRepository'
 import { useReorderableList } from '@/ui/hooks/useReorderableList'
 import { isValidInventoryPriceInput, parseInventoryPrice } from '@/helpers/inventoryPrice'
+import { InventoryCreatedScreen } from './InventoryCreatedScreen'
 
 type AddInventoryPageProps = {
   categories: Category[]
   onBack: () => void
+  onGoToInventory?: () => void
   onSave: (input: Omit<CreateItemInput, 'negocioId'>) => Promise<Item>
   initialStep?: number
   isEditing?: boolean
 }
 type ItemType = 'Producto' | 'Servicio'
 
-export function AddInventoryPage({ categories, onBack, onSave, initialStep = 1, isEditing = false }: AddInventoryPageProps) {
+export function AddInventoryPage({ categories, onBack, onGoToInventory = onBack, onSave, initialStep = 1, isEditing = false }: AddInventoryPageProps) {
   const [step, setStep] = useState(initialStep)
   const [type, setType] = useState<ItemType>('Producto')
   const [category, setCategory] = useState(isEditing ? 'Hamburguesas' : '')
@@ -97,7 +99,7 @@ export function AddInventoryPage({ categories, onBack, onSave, initialStep = 1, 
   }
 
   if (isCreated) {
-    return <CreatedProductScreen item={createdItem} onAddAnother={resetForm} onGoToInventory={onBack} />
+    return <InventoryCreatedScreen item={createdItem} onAddAnother={resetForm} onGoToInventory={onGoToInventory} />
   }
 
   return (
@@ -255,35 +257,4 @@ function ReviewStep({ type, category, name, price, onModify }: { type: ItemType;
       <Button type="button" variant="secondary" onClick={onModify} className="mt-4 h-14 w-full">Modificar {type === 'Servicio' ? 'servicio' : 'producto'}</Button>
     </section>
   )
-}
-
-function CreatedProductScreen({ item, onAddAnother, onGoToInventory }: { item: Item | null; onAddAnother: () => void; onGoToInventory: () => void }) {
-  const image = item?.images.find((currentImage) => currentImage.isPrimary) ?? item?.images[0]
-  const isService = item?.tipo === 'SERVICE'
-
-  return (
-    <main className="screen-transition-forward min-h-screen bg-paper px-4 py-8 text-ink sm:px-8 sm:py-12">
-      <div className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-3xl flex-col items-center justify-center">
-        <span className="flex h-24 w-24 items-center justify-center rounded-full bg-acid-green"><TickCircle size={42} weight="Filled" /></span>
-        <h1 className="mt-5 text-center text-3xl font-bold tracking-[-0.04em] sm:text-4xl">¡{isService ? 'Servicio' : 'Producto'} creado!</h1>
-        <p className="mt-3 text-center text-sm text-muted">{item?.name || `Tu ${isService ? 'servicio' : 'producto'}`} ya está disponible para utilizar en tus diseños.</p>
-        <div className="mt-5 flex w-full items-center gap-3 rounded-2xl bg-neutral p-4">
-          <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-paper text-creative-purple" aria-hidden>
-            {image?.url ? <img src={image.url} alt="" className="h-full w-full object-cover" /> : isService ? <Sparkles size={27} weight="Outline" /> : <Box size={27} weight="Outline" />}
-          </span>
-          <div className="min-w-0 flex-1"><h2 className="truncate text-base font-bold">{item?.name || (isService ? 'Servicio' : 'Producto')}</h2><p className="mt-1 text-xs text-muted">{item?.categoria || 'Sin categoría'}</p></div>
-          <strong className="text-base">{item ? formatPrice(item.price, item.currency) : ''}</strong>
-        </div>
-        <div className="mt-4 grid w-full gap-3">
-          <button type="button" onClick={onAddAnother} className="h-14 w-full rounded-xl bg-ink text-sm font-bold text-paper transition hover:bg-ink/85">Agregar otro {isService ? 'servicio' : 'producto'}</button>
-          <Button type="button" variant="secondary" onClick={onGoToInventory} className="h-14 w-full">Ir a productos y servicios</Button>
-        </div>
-      </div>
-    </main>
-  )
-}
-
-function formatPrice(price: number | null, currency: string): string {
-  if (price === null) return ''
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(price)
 }

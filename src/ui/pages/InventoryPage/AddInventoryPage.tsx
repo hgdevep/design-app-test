@@ -8,6 +8,7 @@ import type { Category, ItemType as DatabaseItemType } from '@/data/entities/Cat
 import type { Item } from '@/data/entities/Item'
 import type { CreateItemInput } from '@/data/repositories/ItemRepository'
 import { useReorderableList } from '@/ui/hooks/useReorderableList'
+import { isValidInventoryPriceInput, parseInventoryPrice } from '@/helpers/inventoryPrice'
 
 type AddInventoryPageProps = {
   categories: Category[]
@@ -45,7 +46,7 @@ export function AddInventoryPage({ categories, onBack, onSave, initialStep = 1, 
     setStep((current) => current - 1)
   }
   const visibleStep = Math.min(step, 3)
-  const isDetailsValid = category.trim().length > 0 && name.trim().length > 0 && Number(price) > 0
+  const isDetailsValid = category.trim().length > 0 && name.trim().length > 0 && isValidInventoryPriceInput(price)
   const canContinue = step !== 2 || isDetailsValid
   const databaseType: DatabaseItemType = type === 'Producto' ? 'PRODUCT' : 'SERVICE'
   const categorySuggestions = categories.filter((item) => item.tipo === databaseType)
@@ -73,6 +74,7 @@ export function AddInventoryPage({ categories, onBack, onSave, initialStep = 1, 
   }
 
   const handleSave = async () => {
+    if (!isDetailsValid) return
     setIsSaving(true)
     setError(null)
     try {
@@ -80,7 +82,7 @@ export function AddInventoryPage({ categories, onBack, onSave, initialStep = 1, 
         tipo: databaseType,
         categoria: category,
         name,
-        price: Number(price),
+        price: parseInventoryPrice(price),
         currency: 'USD',
         characteristics,
         images,
@@ -171,7 +173,7 @@ function DetailsStep({ editing, type, categories, category, name, price, charact
   const [touched, setTouched] = useState({ category: false, name: false, price: false })
   const categoryValid = category.trim().length > 0
   const nameValid = name.trim().length > 0
-  const priceValid = Number(price) > 0
+  const priceValid = isValidInventoryPriceInput(price)
 
   return (
     <section className="mt-8">
@@ -187,7 +189,7 @@ function DetailsStep({ editing, type, categories, category, name, price, charact
           </div>
         </div>
         <Field label="Nombre"><ValidatedInput value={name} onChange={(event) => { setTouched((current) => ({ ...current, name: true })); onNameChange(event.target.value) }} placeholder={isService ? 'Ej. Masaje relajante' : 'Ej. Hamburguesa clásica'} required aria-required="true" valid={nameValid} touched={touched.name} error="Introduce un nombre." /></Field>
-        <Field label="Precio (USD)"><ValidatedInput value={price} onChange={(event) => { setTouched((current) => ({ ...current, price: true })); onPriceChange(event.target.value) }} type="number" min="0.01" step="0.01" inputMode="decimal" placeholder={isService ? '35.00' : '0.00'} required aria-required="true" valid={priceValid} touched={touched.price} error="El precio debe ser mayor que cero." /></Field>
+        <Field label="Precio (USD) · opcional"><ValidatedInput value={price} onChange={(event) => { setTouched((current) => ({ ...current, price: true })); onPriceChange(event.target.value) }} type="number" min="0.01" step="0.01" inputMode="decimal" placeholder="Sin precio" valid={priceValid} touched={touched.price} error="Deja el precio vacío o introduce un importe mayor que cero." /></Field>
       </div>
       <div className="mt-8 border-t border-border pt-6">
         <div className="flex items-center justify-between">
@@ -249,7 +251,7 @@ function ReviewStep({ type, category, name, price, onModify }: { type: ItemType;
     <section className="mt-8">
       <h1 className="text-3xl font-bold tracking-[-0.04em] sm:text-4xl">Casi listo.</h1>
       <p className="mt-2 text-sm text-muted">Revisa la información antes de crear.</p>
-      <div className="mt-7 rounded-2xl bg-neutral p-5"><span className="rounded-full bg-acid-green px-2.5 py-1 text-xs font-semibold">{type}</span><p className="mt-5 text-sm text-muted">{category || 'Sin categoría'}</p><h2 className="mt-1 text-xl font-bold">{name || 'Sin nombre'}</h2><p className="mt-2 text-xl font-bold">{price ? `$${price}` : '$0.00'} <span className="text-xs font-medium text-muted">USD</span></p></div>
+      <div className="mt-7 rounded-2xl bg-neutral p-5"><span className="rounded-full bg-acid-green px-2.5 py-1 text-xs font-semibold">{type}</span><p className="mt-5 text-sm text-muted">{category || 'Sin categoría'}</p><h2 className="mt-1 text-xl font-bold">{name || 'Sin nombre'}</h2>{price.trim() !== '' && <p className="mt-2 text-xl font-bold">${price} <span className="text-xs font-medium text-muted">USD</span></p>}</div>
       <Button type="button" variant="secondary" onClick={onModify} className="mt-4 h-14 w-full">Modificar {type === 'Servicio' ? 'servicio' : 'producto'}</Button>
     </section>
   )
@@ -270,7 +272,7 @@ function CreatedProductScreen({ item, onAddAnother, onGoToInventory }: { item: I
             {image?.url ? <img src={image.url} alt="" className="h-full w-full object-cover" /> : isService ? <Sparkles size={27} weight="Outline" /> : <Box size={27} weight="Outline" />}
           </span>
           <div className="min-w-0 flex-1"><h2 className="truncate text-base font-bold">{item?.name || (isService ? 'Servicio' : 'Producto')}</h2><p className="mt-1 text-xs text-muted">{item?.categoria || 'Sin categoría'}</p></div>
-          <strong className="text-base">{item ? formatPrice(item.price, item.currency) : '$0.00'}</strong>
+          <strong className="text-base">{item ? formatPrice(item.price, item.currency) : ''}</strong>
         </div>
         <div className="mt-4 grid w-full gap-3">
           <button type="button" onClick={onAddAnother} className="h-14 w-full rounded-xl bg-ink text-sm font-bold text-paper transition hover:bg-ink/85">Agregar otro {isService ? 'servicio' : 'producto'}</button>
@@ -281,6 +283,7 @@ function CreatedProductScreen({ item, onAddAnother, onGoToInventory }: { item: I
   )
 }
 
-function formatPrice(price: number, currency: string): string {
+function formatPrice(price: number | null, currency: string): string {
+  if (price === null) return ''
   return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(price)
 }

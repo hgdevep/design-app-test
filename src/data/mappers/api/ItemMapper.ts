@@ -7,7 +7,7 @@ export type ItemApiResponse = {
   type?: ItemType | 'PRODUCTO' | 'SERVICIO'
   category?: string
   name: string
-  price?: number
+  price?: number | null
   currency?: string
   created_at: string
 }
@@ -21,7 +21,7 @@ export class ItemMapper {
       tipo: response.type === 'SERVICE' || response.type === 'SERVICIO' ? 'SERVICE' : 'PRODUCT',
       categoria: response.category ?? '',
       name: response.name,
-      price: response.price ?? 0,
+      price: response.price ?? null,
       currency: response.currency ?? 'USD',
       status: 'ACTIVE',
       createdAt: response.created_at,

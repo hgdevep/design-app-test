@@ -236,7 +236,8 @@ function SingleProductCard({ item, onOpen }: { item: Item; onOpen: () => void })
   )
 }
 
-function formatItemPrice(price: number, currency: string): string {
+function formatItemPrice(price: number | null, currency: string): string {
+  if (price === null) return ''
   return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(price)
 }
 

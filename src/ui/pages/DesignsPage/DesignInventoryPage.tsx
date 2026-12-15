@@ -142,7 +142,8 @@ function DesignInventoryItem({ item, selected, onToggle }: { item: Item; selecte
   )
 }
 
-function formatPrice(price: number, currency: string): string {
+function formatPrice(price: number | null, currency: string): string {
+  if (price === null) return ''
   return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(price)
 }
 

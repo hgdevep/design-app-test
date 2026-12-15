@@ -123,6 +123,24 @@ No se deben crear llamadas a Supabase dentro de `src/ui`.
 
 ## Repositorios y mappers
 
+### Precios opcionales de inventario
+
+`Item.price`, `TemplateInventoryItem.price` y `ProductosServicios.precio` /
+`DisenosPlantillasInventario.precio` admiten `null`: significa sin precio, no gratis.
+`20261215120000_nullable_inventory_prices.sql` convierte ceros del catálogo a
+`null`, elimina el default cero y exige importes positivos finitos si hay precio.
+No modifica snapshots ni totales históricos de pedidos. Los mappers conservan
+`null` sin convertirlo mediante `Number(null)` ni usar un fallback cero.
+Alta/edición usan `inventoryPrice`: vacío guarda `null`, un importe debe ser
+al menos 0,01; las actualizaciones parciales distinguen `undefined` de `null`.
+Los casos de uso validan antes de persistir y PostgreSQL protege escrituras directas.
+Arte, miniaturas y exportaciones resuelven ambos precios a texto vacío; sin
+precio tampoco existe equivalente en Bs. El visor live conserva el mismo contrato.
+Los artículos siguen visibles, pero no seleccionables en pedidos sin precio;
+el trigger REST rechaza explícitamente esos artículos sin crear datos parciales.
+Pruebas: `npm run test:prices`, `nullablePrices.integration.sql` y
+`tests/browser/inventoryEditing.html`.
+
 - El contrato del repositorio vive en `data/repositories/<Name>Repository.ts`.
 - La implementación de Supabase vive en `data/repositories/supabase/`.
 - La implementación HTTP futura vive en `data/repositories/api/`.

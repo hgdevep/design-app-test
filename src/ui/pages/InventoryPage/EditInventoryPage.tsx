@@ -8,6 +8,7 @@ import type { Item } from '@/data/entities/Item'
 import type { UpdateItemInput } from '@/data/repositories/ItemRepository'
 import { useDebounce } from '@/ui/hooks/useDebounce'
 import { useReorderableList } from '@/ui/hooks/useReorderableList'
+import { isValidInventoryPriceInput, parseInventoryPrice } from '@/helpers/inventoryPrice'
 
 type EditInventoryPageProps = {
   item: Item
@@ -42,7 +43,7 @@ export function EditInventoryPage({ item, categories, section, onBack, onSave, o
 function GeneralEditor({ item, categories, onSave }: { item: Item; categories: Category[]; onSave: EditInventoryPageProps['onSave'] }) {
   const [category, setCategory] = useState(item.categoria)
   const [name, setName] = useState(item.name)
-  const [price, setPrice] = useState(String(item.price))
+  const [price, setPrice] = useState(item.price === null ? '' : String(item.price))
   const [error, setError] = useState<string | null>(null)
   const [touched, setTouched] = useState({ category: false, name: false, price: false })
   const hasChanges = useRef(false)
@@ -58,8 +59,8 @@ function GeneralEditor({ item, categories, onSave }: { item: Item; categories: C
 
   useEffect(() => {
     if (!hasChanges.current) return
-    const next = { category: draft.category.trim(), name: draft.name.trim(), price: Number(draft.price) }
-    if (!next.category || !next.name || !Number.isFinite(next.price) || next.price <= 0) return
+    const next = { category: draft.category.trim(), name: draft.name.trim(), price: parseInventoryPrice(draft.price) }
+    if (!next.category || !next.name || !isValidInventoryPriceInput(draft.price)) return
     saveQueue.current = saveQueue.current.then(async () => {
       const changes: Omit<UpdateItemInput, 'negocioId' | 'id'> = {}
       if (next.category !== savedValues.current.category) changes.categoria = next.category
@@ -78,7 +79,7 @@ function GeneralEditor({ item, categories, onSave }: { item: Item; categories: C
       <label className="grid gap-2 text-sm font-semibold">Categoría<ValidatedInput value={category} onChange={(event) => { hasChanges.current = true; setTouched((current) => ({ ...current, category: true })); setCategory(event.target.value) }} list="inventory-categories" valid={category.trim().length > 0} touched={touched.category} error="Introduce una categoría." /></label>
       <datalist id="inventory-categories">{availableCategories.map((current) => <option key={current.id} value={current.name} />)}</datalist>
       <label className="grid gap-2 text-sm font-semibold">Nombre<ValidatedInput value={name} onChange={(event) => { hasChanges.current = true; setTouched((current) => ({ ...current, name: true })); setName(event.target.value) }} valid={name.trim().length > 0} touched={touched.name} error="Introduce un nombre." /></label>
-      <label className="grid gap-2 text-sm font-semibold">Precio (USD)<ValidatedInput value={price} onChange={(event) => { hasChanges.current = true; setTouched((current) => ({ ...current, price: true })); setPrice(event.target.value) }} type="number" min="0.01" step="0.01" valid={Number(price) > 0} touched={touched.price} error="El precio debe ser mayor que cero." /></label>
+      <label className="grid gap-2 text-sm font-semibold">Precio (USD) · opcional<ValidatedInput value={price} onChange={(event) => { hasChanges.current = true; setTouched((current) => ({ ...current, price: true })); setPrice(event.target.value) }} type="number" min="0.01" step="0.01" placeholder="Sin precio" valid={isValidInventoryPriceInput(price)} touched={touched.price} error="Deja el precio vacío o introduce un importe mayor que cero." /></label>
       {error && <p className="text-sm text-red-600" role="alert">{error}</p>}
     </div>
   )

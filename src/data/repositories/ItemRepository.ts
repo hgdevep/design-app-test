@@ -6,7 +6,7 @@ export interface CreateItemInput {
   tipo: ItemType
   categoria: string
   name: string
-  price: number
+  price: number | null
   currency?: string
   characteristics?: string[]
   images?: File[]
@@ -17,7 +17,7 @@ export interface UpdateItemInput {
   id: string
   categoria?: string
   name?: string
-  price?: number
+  price?: number | null
   currency?: string
   characteristics?: string[]
 }

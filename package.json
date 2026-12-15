@@ -9,6 +9,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "test:db": "python3 tests/runDatabaseTests.py",
+    "test:prices": "node --experimental-transform-types --test tests/inventoryPrice.test.mjs tests/nullablePrices.test.mjs",
     "test:orders": "node --experimental-transform-types --test tests/orders.test.mjs tests/publicDesignAccess.test.mjs",
     "test:exchange-rate": "node --experimental-transform-types --test tests/exchangeRate.test.mjs",
     "test:editor": "node --experimental-transform-types --test tests/templateDocument.test.mjs tests/templateDraft.test.mjs",

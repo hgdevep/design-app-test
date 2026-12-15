@@ -103,7 +103,8 @@ function InventoryItem({ item, onOpen }: { item: Item; onOpen: () => void }) {
   )
 }
 
-function formatPrice(price: number, currency: string): string {
+function formatPrice(price: number | null, currency: string): string {
+  if (price === null) return ''
   return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(price)
 }
 
